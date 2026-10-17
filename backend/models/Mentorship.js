@@ -21,5 +21,6 @@ const mentorshipSchema = new mongoose.Schema({
 // Indexes for performance
 mentorshipSchema.index({ student: 1, status: 1 });
 mentorshipSchema.index({ alumni: 1, status: 1 });
+mentorshipSchema.index({ student: 1, alumni: 1, status: 1 });
 
 module.exports = mongoose.model('Mentorship', mentorshipSchema);

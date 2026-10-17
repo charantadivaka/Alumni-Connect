@@ -118,6 +118,12 @@ const validateResendOtp = validateZod(z.object({
     })
 }));
 
+const validateToggle2FA = validateZod(z.object({
+    body: z.object({
+        isEnabled: z.boolean({ required_error: 'isEnabled (boolean) is required' })
+    })
+}));
+
 module.exports = {
     validateZod,
     validateLogin,
@@ -132,4 +138,5 @@ module.exports = {
     validateCreateStory,
     validateVerifyOtp,
     validateResendOtp,
+    validateToggle2FA,
 };

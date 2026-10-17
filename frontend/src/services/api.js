@@ -34,8 +34,17 @@ const request = async (method, path, body = null, signal = null) => {
   const json = contentType?.includes('application/json') ? await res.json() : null;
 
   if (!res.ok) {
+    if (res.status === 403 && json?.code === 'COLLEGE_SUBSCRIPTION_EXPIRED') {
+      if (typeof window !== 'undefined' && !window.location.pathname.includes('/college-locked')) {
+        window.location.href = '/college-locked';
+      }
+    }
     const message = json?.message || `Request failed: ${res.status}`;
-    throw new Error(message);
+    const error = new Error(message);
+    error.status = res.status;
+    error.code = json?.code;
+    error.data = json;
+    throw error;
   }
 
   // Unwrap the standard envelope: { success, data, message, timestamp, requestId }
@@ -49,9 +58,14 @@ const request = async (method, path, body = null, signal = null) => {
 };
 
 export const api = {
-  get:    (path, signal)       => request('GET',    path, null, signal),
-  post:   (path, body, signal) => request('POST',   path, body, signal),
-  put:    (path, body, signal) => request('PUT',    path, body, signal),
-  patch:  (path, body, signal) => request('PATCH',  path, body, signal),
-  delete: (path, signal)       => request('DELETE', path, null, signal),
+  get:    (path, signal)                      => request('GET',    path, null, signal),
+  post:   (path, body, signal)                => request('POST',   path, body, signal),
+  put:    (path, body, signal)                => request('PUT',    path, body, signal),
+  patch:  (path, body, signal)                => request('PATCH',  path, body, signal),
+  delete: (path, body = null, signal = null)  => {
+    if (body instanceof AbortSignal) {
+      return request('DELETE', path, null, body);
+    }
+    return request('DELETE', path, body, signal);
+  },
 };

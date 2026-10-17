@@ -9,7 +9,7 @@
 const User = require('../../models/User');
 const { getMatchedAlumni } = require('../../utils/matchingAlgorithm');
 const { escapeRegex }       = require('../../shared/utils/escapeRegex');
-const { esClient }          = require('../../config/elasticsearch');
+const { getEsClient }       = require('../../config/elasticsearch');
 
 async function applySearchAndFilters(filter, query, excludeUserId) {
     const { industry, availability, skill, search } = query;
@@ -21,6 +21,7 @@ async function applySearchAndFilters(filter, query, excludeUserId) {
     // Try Elasticsearch first for fast fuzzy search, fall back to MongoDB regex on error
     if (search) {
         let userIds = null;
+        const esClient = getEsClient();
         if (esClient) {
             try {
                 const { hits } = await esClient.search({

@@ -159,7 +159,7 @@ const getAnalytics = async () => {
         User.countDocuments(),
         User.countDocuments({ role: 'student' }),
         User.countDocuments({ role: 'alumni' }),
-        Job.countDocuments({ isActive: true }),
+        Job.countDocuments({ status: 'Active' }),
         Mentorship.countDocuments(),
         MockInterview.countDocuments(),
         JobApplication.countDocuments(),
@@ -254,19 +254,28 @@ const getUserGrowth = async (days = 30) => {
     return Object.values(dateMap);
 };
 
+const REPORT_MODEL_MAP = {
+    job:   { model: Job,   getAuthor: target => target.postedBy,  name: 'Job' },
+    event: { model: Event, getAuthor: target => target.createdBy, name: 'Event' },
+    forum: { model: Forum, getAuthor: target => target.author,    name: 'Forum' },
+    story: { model: Story, getAuthor: target => target.author,    name: 'Story' },
+    user:  { model: User,  getAuthor: target => target._id,       name: 'User' },
+};
+
 /** Resolve a report by taking an action */
 const resolveReport = async (type, targetId, reportId, action, adminUser, ip) => {
-    const Model = type === 'job' ? Job : Event;
-    if (!Model) throw Object.assign(new Error('Invalid report type'), { statusCode: 400 });
+    const entry = REPORT_MODEL_MAP[type?.toLowerCase()];
+    if (!entry) throw Object.assign(new Error(`Invalid report type: ${type}`), { statusCode: 400 });
 
+    const { model: Model, getAuthor, name: modelName } = entry;
     const target = await Model.findById(targetId);
     if (!target) throw Object.assign(new Error(`${type} not found`), { statusCode: 404 });
 
-    const report = target.reports.id(reportId);
+    const report = target.reports?.id(reportId);
     if (!report) throw Object.assign(new Error('Report not found'), { statusCode: 404 });
 
-    const authorId = type === 'job' ? target.postedBy : target.createdBy;
-    const author = await User.findById(authorId);
+    const authorId = getAuthor(target);
+    const author = authorId ? await User.findById(authorId) : null;
     const Message = require('../../models/Message');
 
     if (action === 'dismiss') {
@@ -278,6 +287,10 @@ const resolveReport = async (type, targetId, reportId, action, adminUser, ip) =>
         report.status = 'Resolved';
         await target.save();
         if (author) {
+            // NOTE: Admin system messages intentionally bypass the Connection
+            // requirement enforced in message.service.js. This is a privileged
+            // admin action — the admin does not need an Accepted connection to
+            // send warnings to users.
             await Message.create({
                 sender: adminUser._id,
                 receiver: author._id,
@@ -302,7 +315,7 @@ const resolveReport = async (type, targetId, reportId, action, adminUser, ip) =>
         adminId: adminUser._id,
         action: `RESOLVE_REPORT_${action.toUpperCase()}`,
         targetId,
-        targetModel: type === 'job' ? 'Job' : 'Event',
+        targetModel: modelName,
         details: `Report ${reportId} resolved with action: ${action}`,
         ip,
     });

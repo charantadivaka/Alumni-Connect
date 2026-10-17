@@ -131,7 +131,7 @@ const initiateSendOtp = async (data) => {
         college: collegeId || null,
         skills:  skills || [],
         department, bio,
-        ...(role === 'alumni' && { graduationYear, company, designation, industry, linkedin, idProof, profilePicture: idProof }),
+        ...(role === 'alumni' && { graduationYear, company, designation, industry, linkedin, idProof }),
         ...(role === 'student' && { currentYear, gpa }),
     };
 
@@ -237,7 +237,7 @@ const registerDirectly = async (data) => {
         college: collegeId || null,
         skills:  skills || [],
         department, bio,
-        ...(role === 'alumni' && { graduationYear, company, designation, industry, linkedin, idProof, profilePicture: idProof }),
+        ...(role === 'alumni' && { graduationYear, company, designation, industry, linkedin, idProof }),
         ...(role === 'student' && { currentYear, gpa }),
     });
 

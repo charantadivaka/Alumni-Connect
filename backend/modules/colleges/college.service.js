@@ -103,7 +103,7 @@ const getCollegeFeeStatus = async (name) => {
     const escapedName = name.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const college = await College.findOne({
         name: { $regex: new RegExp(`^${escapedName}$`, 'i') },
-    }).select('name feesPaid feePaidUntil isActive');
+    }).select('name feesPaid feePaidUntil isActive subscriptionStatus subscriptionPlan subscriptionExpiry');
 
     if (!college) {
         return { found: false };

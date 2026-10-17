@@ -1,4 +1,5 @@
 const jwt = require('jsonwebtoken');
+const config = require('../shared/config');
 
 /**
  * Generate a signed JWT for the given userId.
@@ -9,8 +10,8 @@ const jwt = require('jsonwebtoken');
  * @returns {string} Signed JWT token
  */
 const generateToken = (userId) => {
-    return jwt.sign({ id: userId }, process.env.JWT_SECRET, {
-        expiresIn: '30d',
+    return jwt.sign({ id: userId }, config.jwt.secret || process.env.JWT_SECRET, {
+        expiresIn: config.jwt.expiresIn || '30d',
     });
 };
 

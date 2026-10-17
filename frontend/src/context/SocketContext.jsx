@@ -9,12 +9,15 @@ export const SocketProvider = ({ children }) => {
   const [socket, setSocket] = useState(null);
   const [onlineUsers, setOnlineUsers] = useState([]);
 
+  const userId = user?._id;
+
   useEffect(() => {
-    if (!user) {
-      if (socket) {
-        socket.disconnect();
-        setSocket(null);
-      }
+    if (!userId) {
+      setSocket(prev => {
+        if (prev) prev.disconnect();
+        return null;
+      });
+      setOnlineUsers([]);
       return;
     }
 
@@ -23,7 +26,12 @@ export const SocketProvider = ({ children }) => {
     setSocket(newSocket);
 
     newSocket.on('connect', () => {
-      newSocket.emit('user_online', user._id);
+      newSocket.emit('user_online', userId);
+    });
+
+    // Re-register as online after a reconnect (e.g. after a network drop)
+    newSocket.on('reconnect', () => {
+      newSocket.emit('user_online', userId);
     });
 
     newSocket.on('online_users', (users) => {
@@ -32,8 +40,9 @@ export const SocketProvider = ({ children }) => {
 
     return () => {
       newSocket.disconnect();
+      setSocket(null);
     };
-  }, [user]);
+  }, [userId]);
 
   const isOnline = (userId) => onlineUsers.includes(userId);
 

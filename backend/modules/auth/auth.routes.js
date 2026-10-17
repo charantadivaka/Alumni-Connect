@@ -13,14 +13,14 @@ router.post('/verify-otp', validate.validateVerifyOtp, authController.verifyOtp)
 router.post('/resend-otp', validate.validateResendOtp, authController.resendOtp);
 router.post('/login', validate.validateLogin, authController.login);
 router.post('/verify-2fa-login', authController.verify2FALogin);
-router.post('/forgot-password', authController.forgotPassword);
-router.post('/reset-password', authController.resetPassword);
+router.post('/forgot-password', validate.validateForgotPassword, authController.forgotPassword);
+router.post('/reset-password', validate.validateResetPassword, authController.resetPassword);
 router.post('/admin/login', authController.adminLogin);
 router.post('/logout', authController.logout);
 router.get('/me', protect, authController.getMe);          // session check
 
 // Protected routes
 router.put('/change-password', protect, validate.validateChangePassword, authController.changePassword);
-router.post('/toggle-2fa', protect, authController.toggle2FA);
+router.post('/toggle-2fa', protect, validate.validateToggle2FA, authController.toggle2FA);
 
 module.exports = router;

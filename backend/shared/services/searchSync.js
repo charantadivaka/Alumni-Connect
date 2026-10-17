@@ -1,6 +1,7 @@
-const { esClient } = require('../../config/elasticsearch');
+const { getEsClient } = require('../../config/elasticsearch');
 
 const syncToElasticsearch = async (index, id, body) => {
+    const esClient = getEsClient();
     if (!esClient) return;
     try {
         await esClient.index({
@@ -14,6 +15,7 @@ const syncToElasticsearch = async (index, id, body) => {
 };
 
 const removeFromElasticsearch = async (index, id) => {
+    const esClient = getEsClient();
     if (!esClient) return;
     try {
         await esClient.delete({

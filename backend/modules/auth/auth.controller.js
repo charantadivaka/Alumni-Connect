@@ -54,9 +54,15 @@ const resendOtp = async (req, res, next) => {
     }
 };
 
-/** Legacy registration without OTP */
+/** Legacy registration without OTP (disabled in production to enforce email verification) */
 const register = async (req, res, next) => {
     try {
+        if (process.env.NODE_ENV === 'production') {
+            return res.status(403).json({
+                success: false,
+                message: 'Direct registration is disabled. Please register using email OTP verification.',
+            });
+        }
         const user = await authService.registerDirectly(req.body);
         const token = generateToken(user._id);
         

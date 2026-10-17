@@ -184,22 +184,35 @@ const deleteConversation = async (userId, partnerId) => {
 const blockUser = async (userId, targetId) => {
     const user = await User.findById(userId);
     if (!user) throw new Error('User not found');
-    
-    const idx = user.blockedUsers.indexOf(targetId);
-    if (idx > -1) {
-        user.blockedUsers.splice(idx, 1);
+
+    const targetIdStr = targetId.toString();
+    const isBlocked = user.blockedUsers.some(id => id.toString() === targetIdStr);
+
+    if (isBlocked) {
+        // Remove from blocked list
+        user.blockedUsers = user.blockedUsers.filter(id => id.toString() !== targetIdStr);
     } else {
         user.blockedUsers.push(targetId);
     }
-    
+
     await user.save();
-    return { blocked: idx === -1 };
+    return { blocked: !isBlocked };
 };
 
 const reportUser = async (userId, targetId, reason) => {
+    if (userId.toString() === targetId.toString()) {
+        throw Object.assign(new Error('You cannot report yourself'), { statusCode: 400 });
+    }
     const user = await User.findById(targetId);
-    if (!user) throw new Error('User not found');
+    if (!user) throw Object.assign(new Error('User not found'), { statusCode: 404 });
     
+    const alreadyReported = user.reports && user.reports.some(
+        r => r.reportedBy && r.reportedBy.toString() === userId.toString()
+    );
+    if (alreadyReported) {
+        throw Object.assign(new Error('You have already reported this user'), { statusCode: 400 });
+    }
+
     user.reports.push({ reportedBy: userId, reason });
     await user.save();
 };

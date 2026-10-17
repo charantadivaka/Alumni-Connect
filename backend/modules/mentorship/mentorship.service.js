@@ -21,6 +21,31 @@ const { sendMentorshipAcceptedEmail } = require('../../utils/emailService');
 const requestSession = async (data, studentUser) => {
     const { alumniId, slotId, topic, goals } = data;
 
+    if (studentUser._id.toString() === alumniId.toString()) {
+        throw Object.assign(new Error('You cannot request mentorship from yourself'), { statusCode: 400 });
+    }
+
+    // Check for existing pending or accepted mentorship request with this mentor
+    const existing = await Mentorship.findOne({
+        student: studentUser._id,
+        alumni: alumniId,
+        status: { $in: ['Pending', 'Accepted'] }
+    });
+    if (existing) {
+        throw Object.assign(
+            new Error('You already have a pending or active mentorship session with this mentor.'),
+            { statusCode: 400 }
+        );
+    }
+
+    // Verify slot is available if one was specified
+    if (slotId) {
+        const slot = await MentorSlot.findById(slotId);
+        if (!slot || slot.isBooked) {
+            throw Object.assign(new Error('Selected mentorship slot is no longer available.'), { statusCode: 400 });
+        }
+    }
+
     const session = await Mentorship.create({
         student: studentUser._id,
         alumni:  alumniId,

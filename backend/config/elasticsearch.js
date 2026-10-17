@@ -1,31 +1,38 @@
+'use strict';
+
 const { Client } = require('@elastic/elasticsearch');
 
 const ELASTICSEARCH_NODE = process.env.ELASTICSEARCH_NODE || 'http://localhost:9200';
 
 let esClient = null;
-
-try {
-    esClient = new Client({
-        node: ELASTICSEARCH_NODE,
-        auth: {
-            apiKey: process.env.ELASTICSEARCH_API_KEY // <-- Add this auth block!
-        },
-        maxRetries: process.env.NODE_ENV === 'test' ? 0 : 5,
-        requestTimeout: process.env.NODE_ENV === 'test' ? 1000 : 60000,
-    });
-} catch (error) {
-    console.error('Failed to initialize Elasticsearch client', error);
-}
+let isConnected = false;
 
 /**
- * Ensures the required indices exist.
+ * Initializes and verifies the Elasticsearch client and required indices.
  */
 const initElasticsearch = async () => {
-    if (!esClient) return;
+    // If not in production and no explicit node provided, skip to avoid spamming connection errors
+    if (!process.env.ELASTICSEARCH_NODE && process.env.NODE_ENV !== 'production') {
+        console.log('📦 Elasticsearch not configured. Search sync is disabled for development.');
+        esClient = null;
+        isConnected = false;
+        return;
+    }
+
     try {
-        const jobsIndexExists = await esClient.indices.exists({ index: 'jobs' });
+        const client = new Client({
+            node: ELASTICSEARCH_NODE,
+            auth: process.env.ELASTICSEARCH_API_KEY ? { apiKey: process.env.ELASTICSEARCH_API_KEY } : undefined,
+            maxRetries: process.env.NODE_ENV === 'test' ? 0 : 3,
+            requestTimeout: process.env.NODE_ENV === 'test' ? 1000 : 5000,
+        });
+
+        // Ping to test connectivity before assuming client is alive
+        await client.ping();
+
+        const jobsIndexExists = await client.indices.exists({ index: 'jobs' });
         if (!jobsIndexExists) {
-            await esClient.indices.create({
+            await client.indices.create({
                 index: 'jobs',
                 body: {
                     mappings: {
@@ -36,7 +43,7 @@ const initElasticsearch = async () => {
                             location: { type: 'keyword' },
                             jobType: { type: 'keyword' },
                             skills: { type: 'keyword' },
-                            isActive: { type: 'boolean' }
+                            status: { type: 'keyword' }
                         }
                     }
                 }
@@ -44,9 +51,9 @@ const initElasticsearch = async () => {
             console.log('✅ Created "jobs" index in Elasticsearch');
         }
 
-        const usersIndexExists = await esClient.indices.exists({ index: 'users' });
+        const usersIndexExists = await client.indices.exists({ index: 'users' });
         if (!usersIndexExists) {
-            await esClient.indices.create({
+            await client.indices.create({
                 index: 'users',
                 body: {
                     mappings: {
@@ -63,17 +70,26 @@ const initElasticsearch = async () => {
             });
             console.log('✅ Created "users" index in Elasticsearch');
         }
+
+        esClient = client;
+        isConnected = true;
     } catch (error) {
         if (!process.env.ELASTICSEARCH_NODE && process.env.NODE_ENV !== 'production') {
             console.log('📦 Elasticsearch not configured. Search sync is disabled for development.');
         } else {
             console.error('⚠️ Elasticsearch initialization failed. Is it running?', error.message);
         }
-        esClient = null; // Disable ES if it's down
+        esClient = null;
+        isConnected = false;
     }
 };
 
+const getEsClient = () => (isConnected ? esClient : null);
+
 module.exports = {
-    esClient,
+    get esClient() {
+        return isConnected ? esClient : null;
+    },
+    getEsClient,
     initElasticsearch
 };

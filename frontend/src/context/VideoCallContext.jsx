@@ -58,6 +58,14 @@ export const VideoCallProvider = ({ children }) => {
     const [isBeingRecorded, setIsBeingRecorded] = useState(false);
     const [remoteUserName, setRemoteUserName]   = useState('');
     const [sessionInfo, setSessionInfoState]    = useState(null);
+    const [errorMessage, setErrorMessage]       = useState(null);
+
+    const showError = useCallback((msg) => {
+        setErrorMessage(msg);
+        setTimeout(() => setErrorMessage(null), 5000);
+    }, []);
+
+    const clearError = useCallback(() => setErrorMessage(null), []);
 
     // ── Refs (stable mutable values — no re-render side effects) ─────────────
     const peerRef              = useRef(null);   // RTCPeerConnection instance
@@ -257,7 +265,7 @@ export const VideoCallProvider = ({ children }) => {
             });
         } catch (err) {
             console.error('[VideoCall] startCall error:', err);
-            alert(err.message || 'Could not access camera/microphone. Please allow permissions and try again.');
+            showError(err.message || 'Could not access camera/microphone. Please allow permissions and try again.');
             cleanupCall();
         }
     }, [socket, user, acquireMedia, buildPeer, cleanupCall, setCallStatus, setSessionInfo]);
@@ -290,7 +298,7 @@ export const VideoCallProvider = ({ children }) => {
             socket.emit('answer_call', { to: incoming.callerSocket, signal: answer });
         } catch (err) {
             console.error('[VideoCall] answerCall error:', err);
-            alert(err.message || 'Failed to join the call. Please check your camera and microphone.');
+            showError(err.message || 'Failed to join the call. Please check your camera and microphone.');
             cleanupCall();
         }
     }, [socket, acquireMedia, buildPeer, flushCandidates, cleanupCall, setCallStatus]);
@@ -331,9 +339,11 @@ export const VideoCallProvider = ({ children }) => {
         if (!pc || !socket) return;
 
         const renegotiate = async () => {
+            const currentPc = peerRef.current;
+            if (!currentPc || !socket) return;
             try {
-                const offer = await pc.createOffer();
-                await pc.setLocalDescription(offer);
+                const offer = await currentPc.createOffer();
+                await currentPc.setLocalDescription(offer);
                 const targetUserId = activeSocketIdRef.current || sessionInfoRef.current?.targetUserId || incomingDataRef.current?.from;
                 if (targetUserId) socket.emit('renegotiate_offer', { to: targetUserId, signal: offer });
             } catch (err) {
@@ -343,8 +353,8 @@ export const VideoCallProvider = ({ children }) => {
 
         if (isScreenSharing) {
             // Stop sharing
-            if (screenSenderRef.current) {
-                pc.removeTrack(screenSenderRef.current);
+            if (screenSenderRef.current && peerRef.current) {
+                peerRef.current.removeTrack(screenSenderRef.current);
                 screenSenderRef.current = null;
             }
             setScreenStream(prev => {
@@ -361,13 +371,15 @@ export const VideoCallProvider = ({ children }) => {
                 const screenTrack = newScreenStream.getVideoTracks()[0];
                 
                 // Add the screen track as a NEW track so both camera and screen are sent
-                screenSenderRef.current = pc.addTrack(screenTrack, newScreenStream);
+                if (peerRef.current) {
+                    screenSenderRef.current = peerRef.current.addTrack(screenTrack, newScreenStream);
+                }
                 await renegotiate();
 
                 // Auto-revert when user stops sharing from browser UI
                 screenTrack.onended = async () => {
-                    if (screenSenderRef.current) {
-                        pc.removeTrack(screenSenderRef.current);
+                    if (screenSenderRef.current && peerRef.current) {
+                        peerRef.current.removeTrack(screenSenderRef.current);
                         screenSenderRef.current = null;
                     }
                     setScreenStream(null);
@@ -390,7 +402,7 @@ export const VideoCallProvider = ({ children }) => {
         if (user?.role !== 'alumni') return;
         const stream = remoteStreamRef.current;
         if (!stream) {
-            alert('Remote video is not yet available. Please wait a moment and try again.');
+            showError('Remote video is not yet available. Please wait a moment and try again.');
             return;
         }
 
@@ -428,7 +440,7 @@ export const VideoCallProvider = ({ children }) => {
             if (targetId && socket) socket.emit('recording_started', { to: targetId });
         } catch (err) {
             console.error('[Recording]', err);
-            alert('Recording failed to start. Your browser may not support this feature.');
+            showError('Recording failed to start. Your browser may not support this feature.');
         }
     }, [user, socket]);
 
@@ -556,6 +568,8 @@ export const VideoCallProvider = ({ children }) => {
                 isBeingRecorded,
                 remoteUserName,
                 sessionInfo,
+                errorMessage,
+                clearError,
                 startCall,
                 answerCall,
                 rejectCall,

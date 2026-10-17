@@ -11,7 +11,7 @@ const Job = require('../../models/Job');
 const JobApplication = require('../../models/JobApplication');
 const { invalidatePattern } = require('../../config/redis');
 const { escapeRegex }       = require('../../shared/utils/escapeRegex');
-const { esClient }          = require('../../config/elasticsearch');
+const { getEsClient }       = require('../../config/elasticsearch');
 
 const JOB_CACHE_PATTERN = '__express__:*:/api/jobs*';
 
@@ -50,6 +50,7 @@ const getAllJobs = async (query) => {
     const skip   = (page - 1) * limit;
 
     const filter = buildJobFilter(query);
+    const esClient = getEsClient();
 
     // Override text-search part with ES results if ES is available
     if (query.search && esClient) {
@@ -160,7 +161,10 @@ const updateJob = async (jobId, data, user) => {
         }
     }
 
-    const updated = await Job.findByIdAndUpdate(jobId, data, { new: true });
+    // Strip protected internal fields to prevent privilege escalation or report tampering
+    const { postedBy, reports, _id, createdAt, updatedAt, __v, ...safeData } = data;
+
+    const updated = await Job.findByIdAndUpdate(jobId, safeData, { new: true, runValidators: true });
     await invalidatePattern(JOB_CACHE_PATTERN);
     return updated;
 };

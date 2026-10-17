@@ -1,5 +1,6 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
+const College = require('../models/College');
 
 const protect = async (req, res, next) => {
     try {
@@ -29,10 +30,11 @@ const protect = async (req, res, next) => {
 
         // Student Access Control: check college subscription status
         if (user.role === 'student' && user.college) {
-            // Populate college to check status
-            const college = await require('../models/College').findById(user.college);
+            // Populate college to check status — stored on req.college, NOT on user.college,
+            // to avoid replacing the ObjectId reference and breaking downstream comparisons.
+            const college = await College.findById(user.college);
             if (college) {
-                user.college = college; // Populate it for req.user
+                req.college = college; // Available to routes that need the full college document
                 if (college.subscriptionStatus !== 'Active') {
                     // Allow /api/auth/me and /api/auth/logout so the user can still be loaded and log out
                     const path = req.originalUrl || req.url;

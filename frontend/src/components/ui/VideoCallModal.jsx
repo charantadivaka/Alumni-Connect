@@ -47,6 +47,7 @@ const VideoCallModal = () => {
         isCameraOn, isMicOn, isScreenSharing,
         isRecording, isBeingRecorded,
         remoteUserName,
+        errorMessage, clearError,
         answerCall, rejectCall, endCall,
         toggleCamera, toggleMic, toggleScreenShare,
         startRecording, stopRecording,
@@ -55,68 +56,117 @@ const VideoCallModal = () => {
     const { user } = useAuth();
     const isAlumni = user?.role === 'alumni';
 
+    const errorToast = errorMessage ? (
+        <div
+            className="toast toast-error"
+            style={{
+                position: 'fixed',
+                bottom: '24px',
+                right: '24px',
+                zIndex: 99999,
+                backgroundColor: 'var(--clr-surface, #1e293b)',
+                color: 'var(--clr-text, #fff)',
+                boxShadow: '0 10px 25px rgba(0,0,0,0.5)',
+                borderRadius: '8px',
+                padding: '12px 18px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '12px',
+                maxWidth: '400px',
+                borderLeft: '4px solid var(--clr-danger, #ef4444)'
+            }}
+            role="alert"
+        >
+            <span>⚠️</span>
+            <span style={{ fontSize: '0.9rem', flex: 1 }}>{errorMessage}</span>
+            <button
+                onClick={clearError}
+                style={{
+                    background: 'none',
+                    border: 'none',
+                    color: '#94a3b8',
+                    cursor: 'pointer',
+                    fontSize: '1.1rem',
+                    padding: 0,
+                    lineHeight: 1
+                }}
+                aria-label="Dismiss error"
+            >
+                ✕
+            </button>
+        </div>
+    ) : null;
+
     // ── Incoming call panel ───────────────────────────────────────────────────
     if (callStatus === 'incoming') {
         return (
-            <div className="vc-backdrop" role="dialog" aria-modal="true" aria-label="Incoming video call">
-                <div className="vc-panel">
-                    <div className="vc-panel-ring-icon">📹</div>
-                    <p className="vc-panel-sub">Incoming Video Call</p>
-                    <h2 className="vc-panel-title">{remoteUserName}</h2>
-                    <div className="vc-panel-actions">
-                        <button
-                            id="vc-accept-btn"
-                            className="vc-accept-btn"
-                            onClick={answerCall}
-                            aria-label="Accept call"
-                        >
-                            <span>📞</span> Accept
-                        </button>
-                        <button
-                            id="vc-reject-btn"
-                            className="vc-reject-btn"
-                            onClick={rejectCall}
-                            aria-label="Decline call"
-                        >
-                            <span>✕</span> Decline
-                        </button>
+            <>
+                {errorToast}
+                <div className="vc-backdrop" role="dialog" aria-modal="true" aria-label="Incoming video call">
+                    <div className="vc-panel">
+                        <div className="vc-panel-ring-icon">📹</div>
+                        <p className="vc-panel-sub">Incoming Video Call</p>
+                        <h2 className="vc-panel-title">{remoteUserName}</h2>
+                        <div className="vc-panel-actions">
+                            <button
+                                id="vc-accept-btn"
+                                className="vc-accept-btn"
+                                onClick={answerCall}
+                                aria-label="Accept call"
+                            >
+                                <span>📞</span> Accept
+                            </button>
+                            <button
+                                id="vc-reject-btn"
+                                className="vc-reject-btn"
+                                onClick={rejectCall}
+                                aria-label="Decline call"
+                            >
+                                <span>✕</span> Decline
+                            </button>
+                        </div>
                     </div>
                 </div>
-            </div>
+            </>
         );
     }
 
     // ── Calling (waiting for answer) panel ────────────────────────────────────
     if (callStatus === 'calling') {
         return (
-            <div className="vc-backdrop" role="dialog" aria-modal="true" aria-label="Outgoing video call">
-                <div className="vc-panel">
-                    <div className="vc-panel-ring-icon vc-ring-pulse">📹</div>
-                    <p className="vc-panel-sub">Calling</p>
-                    <h2 className="vc-panel-title">{remoteUserName}</h2>
-                    <div className="vc-calling-dots" aria-label="Waiting for answer">
-                        <span className="vc-dot" />
-                        <span className="vc-dot" />
-                        <span className="vc-dot" />
+            <>
+                {errorToast}
+                <div className="vc-backdrop" role="dialog" aria-modal="true" aria-label="Outgoing video call">
+                    <div className="vc-panel">
+                        <div className="vc-panel-ring-icon vc-ring-pulse">📹</div>
+                        <p className="vc-panel-sub">Calling</p>
+                        <h2 className="vc-panel-title">{remoteUserName}</h2>
+                        <div className="vc-calling-dots" aria-label="Waiting for answer">
+                            <span className="vc-dot" />
+                            <span className="vc-dot" />
+                            <span className="vc-dot" />
+                        </div>
+                        <p className="vc-panel-hint">Waiting for them to answer…</p>
+                        <button
+                            id="vc-cancel-call-btn"
+                            className="vc-reject-btn"
+                            onClick={endCall}
+                            style={{ marginTop: '1.5rem' }}
+                        >
+                            ✕ Cancel
+                        </button>
                     </div>
-                    <p className="vc-panel-hint">Waiting for them to answer…</p>
-                    <button
-                        id="vc-cancel-call-btn"
-                        className="vc-reject-btn"
-                        onClick={endCall}
-                        style={{ marginTop: '1.5rem' }}
-                    >
-                        ✕ Cancel
-                    </button>
                 </div>
-            </div>
+            </>
         );
     }
 
     // ── Active call ───────────────────────────────────────────────────────────
     if (callStatus === 'active') {
         return (
-            <div className="vc-overlay" role="dialog" aria-modal="true" aria-label="Active video call">
+            <>
+                {errorToast}
+                <div className="vc-overlay" role="dialog" aria-modal="true" aria-label="Active video call">
 
                 {/* ── Video stage ── */}
                 <div className="vc-stage">
@@ -251,10 +301,11 @@ const VideoCallModal = () => {
                     />
                 </div>
             </div>
+        </>
         );
     }
 
-    return null;
+    return errorToast;
 };
 
 export default VideoCallModal;

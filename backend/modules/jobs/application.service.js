@@ -24,7 +24,7 @@ const applyForJob = async (data, applicantUser) => {
     } = data;
 
     const job = await Job.findById(jobId).populate('postedBy', 'name email');
-    if (!job || !job.isActive) {
+    if (!job || job.status !== 'Active') {
         throw Object.assign(new Error('Job not found or closed'), { statusCode: 404 });
     }
 
