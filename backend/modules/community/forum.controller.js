@@ -94,7 +94,7 @@ const toggleFollow = async (req, res, next) => {
 
 const reportContent = async (req, res, next) => {
     try {
-        await forumService.reportContent(req.params.id, req.body.replyId, req.user._id);
+        await forumService.reportContent(req.params.id, req.body.replyId, req.user._id, req.body.reason);
         sendSuccess(res, null, 'Content reported successfully');
     } catch (err) { next(err); }
 };

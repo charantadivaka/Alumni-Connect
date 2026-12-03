@@ -234,3 +234,71 @@
 .sidebar-logout-icon {
   font-size: 1.1rem;
 }
+
+/* ─── Real-Time Notification Drawer ──────────────────────────────────────── */
+.sidebar-notif-btn {
+  width: 100%;
+  border: none;
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+}
+
+.sidebar-notif-drawer {
+  position: fixed;
+  left: calc(var(--sidebar-w, 240px) + 12px);
+  bottom: 72px;
+  width: 320px;
+  max-width: calc(100vw - 32px);
+  max-height: 420px;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  z-index: 1000;
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+
+@media (max-width: 768px) {
+  .sidebar-notif-drawer {
+    left: 16px;
+    bottom: 80px;
+  }
+}
+
+.sidebar-notif-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--clr-border);
+}
+
+.sidebar-notif-list {
+  overflow-y: auto;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.sidebar-notif-item {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--clr-border);
+  padding: 10px 14px;
+  color: var(--clr-text);
+  cursor: pointer;
+  font-family: inherit;
+  transition: background var(--tr-fast);
+}
+
+.sidebar-notif-item:hover {
+  background: var(--clr-bg-elevated);
+}
+
+.sidebar-notif-item--unread {
+  background: var(--clr-primary-glow);
+  font-weight: 600;
+}

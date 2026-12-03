@@ -67,6 +67,24 @@ const getReportedEvents = async (req, res, next) => {
     }
 };
 
+const getReportedForums = async (req, res, next) => {
+    try {
+        const forums = await adminService.getReportedForums();
+        sendSuccess(res, forums);
+    } catch (err) {
+        next(err);
+    }
+};
+
+const getReportedUsers = async (req, res, next) => {
+    try {
+        const users = await adminService.getReportedUsers();
+        sendSuccess(res, users);
+    } catch (err) {
+        next(err);
+    }
+};
+
 const getUserGrowth = async (req, res, next) => {
     try {
         const { days } = req.query;
@@ -96,6 +114,8 @@ module.exports = {
     getAnalytics,
     getReportedJobs,
     getReportedEvents,
+    getReportedForums,
+    getReportedUsers,
     getUserGrowth,
     resolveReport
 };

@@ -17,6 +17,8 @@ router.get('/analytics', cacheMiddleware(600), adminController.getAnalytics);
 router.get('/growth', adminController.getUserGrowth);
 router.get('/reports/jobs', adminController.getReportedJobs);
 router.get('/reports/events', adminController.getReportedEvents);
+router.get('/reports/forums', adminController.getReportedForums);
+router.get('/reports/users', adminController.getReportedUsers);
 router.post('/reports/:type/:id/:reportId/resolve', adminController.resolveReport);
 
 module.exports = router;

@@ -7,6 +7,8 @@ const ContentModeration = () => {
   const [activeTab, setActiveTab] = useState('jobs');
   const [jobs, setJobs] = useState([]);
   const [events, setEvents] = useState([]);
+  const [forums, setForums] = useState([]);
+  const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   
   // selected item for review
@@ -17,10 +19,16 @@ const ContentModeration = () => {
     try {
       if (activeTab === 'jobs') {
         const data = await adminService.getReportedJobs();
-        setJobs(data);
-      } else {
+        setJobs(data || []);
+      } else if (activeTab === 'events') {
         const data = await adminService.getReportedEvents();
-        setEvents(data);
+        setEvents(data || []);
+      } else if (activeTab === 'forums') {
+        const data = await adminService.getReportedForums();
+        setForums(data || []);
+      } else {
+        const data = await adminService.getReportedUsers();
+        setUsers(data || []);
       }
     } catch (err) {
       console.error(err);
@@ -34,9 +42,11 @@ const ContentModeration = () => {
     fetchData(); 
   }, [activeTab]);
 
+  const TAB_TYPE_MAP = { jobs: 'job', events: 'event', forums: 'forum', users: 'user' };
+
   const handleAction = async (reportId, action) => {
     try {
-      await adminService.resolveReport(activeTab === 'jobs' ? 'job' : 'event', selectedItem._id, reportId, action);
+      await adminService.resolveReport(TAB_TYPE_MAP[activeTab], selectedItem._id, reportId, action);
       alert(`Report action '${action}' successful.`);
       setSelectedItem(null);
       fetchData(); // Refresh list
@@ -88,10 +98,10 @@ const ContentModeration = () => {
           {/* Content Details */}
           <div style={{ padding: 'var(--sp-md)', backgroundColor: 'var(--clr-bg-alt)', borderRadius: 'var(--rad-md)' }}>
             <h3 style={{ marginTop: 0, marginBottom: '5px', borderBottom: '1px solid var(--clr-border)', paddingBottom: '10px' }}>
-              Reported {activeTab === 'jobs' ? 'Job' : 'Event'}
+              Reported {activeTab === 'jobs' ? 'Job' : activeTab === 'events' ? 'Event' : activeTab === 'forums' ? 'Forum Thread' : 'User'}
             </h3>
             
-            <h2 style={{ marginBottom: '5px' }}>{selectedItem.title}</h2>
+            <h2 style={{ marginBottom: '5px' }}>{selectedItem.title || selectedItem.name}</h2>
             {activeTab === 'jobs' ? (
               <>
                 <p className="text-muted" style={{ marginBottom: '15px' }}>{selectedItem.company} • {selectedItem.location}</p>
@@ -100,19 +110,31 @@ const ContentModeration = () => {
                   {selectedItem.ctc && <span className="badge badge-ghost">CTC: {selectedItem.ctc}</span>}
                 </div>
               </>
-            ) : (
+            ) : activeTab === 'events' ? (
               <>
                 <p className="text-muted" style={{ marginBottom: '15px' }}>📅 {new Date(selectedItem.date).toLocaleString()} • 📍 {selectedItem.location || 'Online'}</p>
                 <span className="badge badge-ghost" style={{ marginBottom: '15px' }}>{selectedItem.category}</span>
               </>
+            ) : activeTab === 'forums' ? (
+              <>
+                <span className="badge badge-ghost" style={{ marginBottom: '15px' }}>{selectedItem.category}</span>
+              </>
+            ) : (
+              <>
+                <p className="text-muted" style={{ marginBottom: '15px' }}>{selectedItem.email} • {selectedItem.role}</p>
+                {selectedItem.isSuspended && <span className="badge badge-danger" style={{ marginBottom: '15px' }}>Suspended</span>}
+              </>
             )}
 
             <div style={{ maxHeight: '200px', overflowY: 'auto', marginBottom: '15px', padding: '10px', backgroundColor: 'var(--clr-bg)', borderRadius: 'var(--rad-sm)' }}>
-              <p className="text-sm" style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{selectedItem.description}</p>
+              <p className="text-sm" style={{ margin: 0, whiteSpace: 'pre-wrap' }}>
+                {selectedItem.description || selectedItem.content || (selectedItem.company ? `${selectedItem.company} — ${selectedItem.department || ''}` : 'User account')}
+              </p>
             </div>
 
             <p className="text-sm">
-              <strong>Posted by:</strong> {(activeTab === 'jobs' ? selectedItem.postedBy?.name : selectedItem.createdBy?.name) || 'Unknown'} 🎓
+              <strong>{activeTab === 'users' ? 'Account:' : 'Posted by:'}</strong>{' '}
+              {(activeTab === 'jobs' ? selectedItem.postedBy?.name : activeTab === 'events' ? selectedItem.createdBy?.name : activeTab === 'forums' ? selectedItem.author?.name : selectedItem.name) || 'Unknown'} 🎓
             </p>
           </div>
 
@@ -143,9 +165,11 @@ const ContentModeration = () => {
                       <button className="btn btn-sm btn-ghost" onClick={() => handleAction(report._id, 'dismiss')} disabled={report.status === 'Dismissed'}>
                         Dismiss Report
                       </button>
-                      <button className="btn btn-sm" style={{ backgroundColor: 'var(--clr-danger)', borderColor: 'var(--clr-danger)' }} onClick={() => handleAction(report._id, 'remove')}>
-                        Remove {activeTab === 'jobs' ? 'Job' : 'Event'}
-                      </button>
+                      {activeTab !== 'users' && (
+                        <button className="btn btn-sm" style={{ backgroundColor: 'var(--clr-danger)', borderColor: 'var(--clr-danger)' }} onClick={() => handleAction(report._id, 'remove')}>
+                          Remove {activeTab === 'jobs' ? 'Job' : activeTab === 'events' ? 'Event' : 'Thread'}
+                        </button>
+                      )}
                       <button className="btn btn-sm" style={{ backgroundColor: '#f59e0b', borderColor: '#f59e0b' }} onClick={() => handleAction(report._id, 'warn')} disabled={report.status === 'Resolved'}>
                         Warn User
                       </button>
@@ -163,7 +187,7 @@ const ContentModeration = () => {
     );
   };
 
-  const currentList = activeTab === 'jobs' ? jobs : events;
+  const currentList = activeTab === 'jobs' ? jobs : activeTab === 'events' ? events : activeTab === 'forums' ? forums : users;
 
   return (
     <div className="dashboard-layout">
@@ -171,7 +195,7 @@ const ContentModeration = () => {
       <main className="dashboard-main fade-in">
         <div className="page-header">
           <h1>Content Moderation</h1>
-          <p>Review and manage community-reported job postings and events</p>
+          <p>Review and manage community-reported jobs, events, forum threads, and users</p>
         </div>
 
         <div className="moderation-tabs">
@@ -187,6 +211,18 @@ const ContentModeration = () => {
           >
             Reported Events ({events.length})
           </button>
+          <button
+            className={`btn ${activeTab === 'forums' ? 'btn-primary' : 'btn-ghost'}`}
+            onClick={() => setActiveTab('forums')}
+          >
+            Reported Forums ({forums.length})
+          </button>
+          <button
+            className={`btn ${activeTab === 'users' ? 'btn-primary' : 'btn-ghost'}`}
+            onClick={() => setActiveTab('users')}
+          >
+            Reported Users ({users.length})
+          </button>
         </div>
 
         {loading ? (
@@ -199,24 +235,28 @@ const ContentModeration = () => {
               <p>No reported {activeTab} found.</p>
             ) : currentList.map(item => {
               const status = getOverallStatus(item);
-              const isJob = activeTab === 'jobs';
               return (
                 <div key={item._id} className="card reported-card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
                   <div className="reported-card-header">
                     <div>
                       <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-                        <h3 className="reported-card-title">{item.title}</h3>
+                        <h3 className="reported-card-title">{item.title || item.name}</h3>
                         <span title={status}>{getStatusIcon(status)}</span>
                       </div>
                       
-                      {isJob ? (
+                      {activeTab === 'jobs' ? (
                         <p className="text-muted reported-card-sub">{item.company} — {item.location}</p>
-                      ) : (
+                      ) : activeTab === 'events' ? (
                         <p className="text-muted reported-card-sub">{new Date(item.date).toLocaleDateString()} — {item.location}</p>
+                      ) : activeTab === 'forums' ? (
+                        <p className="text-muted reported-card-sub">{item.category}</p>
+                      ) : (
+                        <p className="text-muted reported-card-sub">{item.email} — {item.role}</p>
                       )}
                       
                       <p className="text-sm reported-info">
-                        <strong>Posted by:</strong> {(isJob ? item.postedBy?.name : item.createdBy?.name) || 'Unknown User'}
+                        <strong>{activeTab === 'users' ? 'Account:' : 'Posted by:'}</strong>{' '}
+                        {(activeTab === 'jobs' ? item.postedBy?.name : activeTab === 'events' ? item.createdBy?.name : activeTab === 'forums' ? item.author?.name : item.name) || 'Unknown User'}
                       </p>
                       <p className="text-sm reported-count">
                         <strong>Total Reports:</strong> {item.reports?.length || 0}

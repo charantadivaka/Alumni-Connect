@@ -271,7 +271,7 @@ const toggleFollow = async (threadId, userId) => {
     return { isFollowing, count: thread.followers.length };
 };
 
-const reportContent = async (threadId, replyId, userId) => {
+const reportContent = async (threadId, replyId, userId, reason = 'Reported by community member') => {
     const thread = await Forum.findById(threadId);
     if (!thread) throw Object.assign(new Error('Thread not found'), { statusCode: 404 });
     
@@ -280,7 +280,13 @@ const reportContent = async (threadId, replyId, userId) => {
         if (!reply) throw Object.assign(new Error('Reply not found'), { statusCode: 404 });
         if (!reply.reports.includes(userId)) reply.reports.push(userId);
     } else {
-        if (!thread.reports.includes(userId)) thread.reports.push(userId);
+        const alreadyReported = thread.reports.some(
+            r => (r.reportedBy ? r.reportedBy.toString() : r.toString()) === userId.toString()
+        );
+        if (alreadyReported) {
+            throw Object.assign(new Error('You have already reported this thread'), { statusCode: 400 });
+        }
+        thread.reports.push({ reportedBy: userId, reason: reason || 'Reported by community member' });
     }
     await thread.save();
 };

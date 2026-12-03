@@ -1,27 +1,32 @@
 import { useState, useEffect } from 'react';
 import { Sidebar } from '../../components/layout/Sidebar';
-import { referralService } from '../../services/otherServices';
-import { useAuth } from '../../context/AuthContext';
+import AlumniSelector from '../../components/ui/AlumniSelector';
+import { referralService, resumeService } from '../../services/otherServices';
 import '../../styles/Student/MyReferrals.css';
 
 const BADGE = { Pending: 'badge-primary', Submitted: 'badge-success', Rejected: 'badge-danger', 'Not Available': 'badge-ghost' };
 
 const MyReferrals = () => {
-  const { user } = useAuth();
   const [referrals, setReferrals] = useState([]);
+  const [resumes, setResumes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   // Request Referral Modal
   const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState({ alumniId: '', jobTitle: '', company: '', message: '' });
+  const [form, setForm] = useState({ alumniId: '', jobTitle: '', company: '', message: '', resumeId: '' });
+  const [selectedAlumni, setSelectedAlumni] = useState(null);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     const fetchReferrals = async () => {
       try {
-        const data = await referralService.getMy();
-        setReferrals(data);
+        const [refsData, resumesData] = await Promise.all([
+          referralService.getMy(),
+          resumeService.getMy().catch(() => []),
+        ]);
+        setReferrals(Array.isArray(refsData) ? refsData : []);
+        setResumes(Array.isArray(resumesData) ? resumesData : []);
       } catch (err) {
         setError(err.message || 'Failed to load referrals.');
       } finally {
@@ -33,12 +38,26 @@ const MyReferrals = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!form.alumniId || !form.jobTitle || !form.company) { alert('Alumni ID, Job Title, and Company are required.'); return; }
+    if (!form.alumniId || !form.jobTitle || !form.company) {
+      alert('Please select an alumni and fill in Job Title and Company.');
+      return;
+    }
     try {
       setSubmitting(true);
-      const newRef = await referralService.request(form);
-      setReferrals(prev => [{ ...newRef, alumni: { name: 'Alumni', company: form.company } }, ...prev]);
-      setForm({ alumniId: '', jobTitle: '', company: '', message: '' });
+      const payload = {
+        alumniId: form.alumniId,
+        jobTitle: form.jobTitle,
+        company: form.company,
+        message: form.message,
+        ...(form.resumeId ? { resumeId: form.resumeId } : {}),
+      };
+      const newRef = await referralService.request(payload);
+      setReferrals(prev => [{
+        ...newRef,
+        alumni: selectedAlumni || { name: 'Alumni', company: form.company },
+      }, ...prev]);
+      setForm({ alumniId: '', jobTitle: '', company: '', message: '', resumeId: '' });
+      setSelectedAlumni(null);
       setShowForm(false);
     } catch (err) {
       alert(err.message || 'Failed to request referral.');
@@ -66,12 +85,29 @@ const MyReferrals = () => {
         {showForm && (
           <div className="card" style={{ marginBottom: 24 }}>
             <h3 style={{ marginBottom: 16 }}>Request a Referral</h3>
-            <p className="text-sm text-muted" style={{ marginBottom: 16 }}>You need the exact 24-character Alumni ID. Go to the <strong style={{ color: 'var(--clr-primary)' }}>Find Alumni</strong> page, click "View Profile", and copy the User ID shown at the bottom. Do NOT type their name!</p>
             <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 15 }}>
-              <div className="form-group">
-                <label className="form-label">Alumni ID *</label>
-                <input type="text" className="form-input" required value={form.alumniId} onChange={e => setForm(p => ({ ...p, alumniId: e.target.value }))} placeholder="e.g. 64b9a8f27..." />
-              </div>
+              <AlumniSelector
+                alumniId={form.alumniId}
+                onSelectAlumni={(id, alumniObj) => {
+                  setSelectedAlumni(alumniObj);
+                  setForm(p => ({
+                    ...p,
+                    alumniId: id,
+                    company: p.company || alumniObj?.company || '',
+                  }));
+                }}
+              />
+              {resumes.length > 0 && (
+                <div className="form-group">
+                  <label className="form-label">Attach Resume (optional)</label>
+                  <select className="form-input" value={form.resumeId} onChange={e => setForm(p => ({ ...p, resumeId: e.target.value }))}>
+                    <option value="">— No resume attached —</option>
+                    {resumes.map(r => (
+                      <option key={r._id} value={r._id}>{r.name}{r.isDefault ? ' (Default)' : ''}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <div className="grid-2" style={{ gap: 15 }}>
                 <div className="form-group">
                   <label className="form-label">Job Title *</label>

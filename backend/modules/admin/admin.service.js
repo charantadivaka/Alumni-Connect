@@ -217,6 +217,22 @@ const getReportedEvents = async () => {
         .sort({ date: -1 });
 };
 
+/** Get forum threads with at least one report. */
+const getReportedForums = async () => {
+    return Forum.find({ $expr: { $gt: [{ $size: { $ifNull: ['$reports', []] } }, 0] } })
+        .populate('author', 'name email profilePicture')
+        .populate('reports.reportedBy', 'name email')
+        .sort({ createdAt: -1 });
+};
+
+/** Get users with at least one report. */
+const getReportedUsers = async () => {
+    return User.find({ $expr: { $gt: [{ $size: { $ifNull: ['$reports', []] } }, 0] } })
+        .select('name email role company department profilePicture isSuspended reports createdAt')
+        .populate('reports.reportedBy', 'name email')
+        .sort({ createdAt: -1 });
+};
+
 /** Get user growth analytics grouped by date. */
 const getUserGrowth = async (days = 30) => {
     const startDate = new Date();
@@ -325,6 +341,7 @@ const resolveReport = async (type, targetId, reportId, action, adminUser, ip) =>
 
 module.exports = {
     getAllUsers, getVerificationQueue, verifyAlumni,
-    toggleSuspend, getAnalytics, getReportedJobs, getReportedEvents, getUserGrowth,
+    toggleSuspend, getAnalytics, getReportedJobs, getReportedEvents,
+    getReportedForums, getReportedUsers, getUserGrowth,
     resolveReport
 };

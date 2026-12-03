@@ -67,6 +67,7 @@ const userSchema = new mongoose.Schema({
     reports: [{
         reportedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
         reason: { type: String, required: true },
+        status: { type: String, enum: ['Pending', 'Under Review', 'Resolved', 'Dismissed'], default: 'Pending' },
         createdAt: { type: Date, default: Date.now }
     }],
 }, { timestamps: true });

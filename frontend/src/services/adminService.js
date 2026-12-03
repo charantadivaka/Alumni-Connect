@@ -9,6 +9,8 @@ export const adminService = {
   getGrowth:         (days = 30)    => api.get(`/admin/growth?days=${days}`),
   getReportedJobs:   ()             => api.get('/admin/reports/jobs'),
   getReportedEvents: ()             => api.get('/admin/reports/events'),
+  getReportedForums: ()             => api.get('/admin/reports/forums'),
+  getReportedUsers:  ()             => api.get('/admin/reports/users'),
   resolveReport:     (type, id, reportId, action) => api.post(`/admin/reports/${type}/${id}/${reportId}/resolve`, { action }),
   // College management
   getColleges: () => api.get('/colleges/admin'),

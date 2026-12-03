@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Sidebar } from '../../components/layout/Sidebar';
+import AlumniSelector from '../../components/ui/AlumniSelector';
 import { interviewService } from '../../services/mentorshipService';
 import '../../styles/Student/MockInterviews.css';
 
@@ -18,7 +19,8 @@ const MockInterviews = () => {
 
   // Book interview form
   const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState({ alumniId: '', interviewType: 'Technical', targetRole: '' });
+  const [form, setForm] = useState({ alumniId: '', slotId: '', interviewType: 'Technical', targetRole: '' });
+  const [selectedAlumni, setSelectedAlumni] = useState(null);
   const [booking, setBooking] = useState(false);
 
   useEffect(() => {
@@ -37,12 +39,19 @@ const MockInterviews = () => {
 
   const handleBook = async (e) => {
     e.preventDefault();
-    if (!form.alumniId || !form.targetRole) { alert('Alumni ID and Target Role are required.'); return; }
+    if (!form.alumniId || !form.targetRole) { alert('Please select an alumni interviewer and enter a target role.'); return; }
     try {
       setBooking(true);
-      const newInterview = await interviewService.book(form);
-      setInterviews(prev => [{ ...newInterview, alumni: { name: 'Alumni' } }, ...prev]);
-      setForm({ alumniId: '', interviewType: 'Technical', targetRole: '' });
+      const payload = {
+        alumniId: form.alumniId,
+        interviewType: form.interviewType,
+        targetRole: form.targetRole,
+        ...(form.slotId ? { slotId: form.slotId } : {}),
+      };
+      const newInterview = await interviewService.book(payload);
+      setInterviews(prev => [{ ...newInterview, alumni: selectedAlumni || { name: 'Alumni' } }, ...prev]);
+      setForm({ alumniId: '', slotId: '', interviewType: 'Technical', targetRole: '' });
+      setSelectedAlumni(null);
       setShowForm(false);
     } catch (err) {
       alert(err.message || 'Failed to book interview.');
@@ -75,14 +84,17 @@ const MockInterviews = () => {
         {showForm && (
           <div className="card" style={{ marginBottom: 24 }}>
             <h3 style={{ marginBottom: 16 }}>Book a Mock Interview</h3>
-            <p className="text-sm text-muted" style={{ marginBottom: 16 }}>
-              You need the exact 24-character Alumni ID. Go to the <strong style={{ color: 'var(--clr-primary)' }}>Find Alumni</strong> page, click "View Profile", and copy the User ID shown at the bottom. Do NOT type their name!
-            </p>
             <form onSubmit={handleBook} style={{ display: 'flex', flexDirection: 'column', gap: 15 }}>
-              <div className="form-group">
-                <label className="form-label">Alumni ID *</label>
-                <input type="text" className="form-input" required value={form.alumniId} onChange={e => setForm(p => ({ ...p, alumniId: e.target.value }))} placeholder="e.g. 64b9a8f27..." />
-              </div>
+              <AlumniSelector
+                alumniId={form.alumniId}
+                onSelectAlumni={(id, alumniObj) => {
+                  setForm(p => ({ ...p, alumniId: id }));
+                  setSelectedAlumni(alumniObj);
+                }}
+                slotId={form.slotId}
+                onSelectSlot={(slotId) => setForm(p => ({ ...p, slotId }))}
+                slotFilterType="MockInterview"
+              />
               <div className="grid-2" style={{ gap: 15 }}>
                 <div className="form-group">
                   <label className="form-label">Interview Type</label>

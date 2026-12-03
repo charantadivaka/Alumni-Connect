@@ -19,7 +19,12 @@ const forumSchema = new mongoose.Schema({
     replies:     [replySchema],
     replyCount:  { type: Number, default: 0 },
     followers:   [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
-    reports:     [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
+    reports:     [{
+        reportedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+        reason:     { type: String, default: 'Reported by user' },
+        status:     { type: String, enum: ['Pending', 'Under Review', 'Resolved', 'Dismissed'], default: 'Pending' },
+        createdAt:  { type: Date, default: Date.now },
+    }],
     isPinned:    { type: Boolean, default: false },
 }, { timestamps: true });
 

@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Sidebar } from '../../components/layout/Sidebar';
+import AlumniSelector from '../../components/ui/AlumniSelector';
 import { mentorshipService } from '../../services/mentorshipService';
 import '../../styles/Student/MentorshipSessions.css';
 
@@ -19,7 +20,8 @@ const MentorshipSessions = () => {
 
   // Request form
   const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState({ alumniId: '', topic: '', goals: '' });
+  const [form, setForm] = useState({ alumniId: '', slotId: '', topic: '', goals: '' });
+  const [selectedAlumni, setSelectedAlumni] = useState(null);
   const [requesting, setRequesting] = useState(false);
 
 
@@ -40,12 +42,22 @@ const MentorshipSessions = () => {
 
   const handleRequest = async (e) => {
     e.preventDefault();
-    if (!form.alumniId || !form.topic) { alert('Alumni ID and Topic are required.'); return; }
+    if (!form.alumniId || !form.topic) { alert('Please select an alumni mentor and enter a topic.'); return; }
     try {
       setRequesting(true);
-      const newSession = await mentorshipService.request(form);
-      setSessions(prev => [{ ...newSession, alumni: { name: 'Alumni' } }, ...prev]);
-      setForm({ alumniId: '', topic: '', goals: '' });
+      const payload = {
+        alumniId: form.alumniId,
+        topic: form.topic,
+        goals: form.goals,
+        ...(form.slotId ? { slotId: form.slotId } : {}),
+      };
+      const newSession = await mentorshipService.request(payload);
+      setSessions(prev => [{
+        ...newSession,
+        alumni: selectedAlumni || { name: 'Alumni' },
+      }, ...prev]);
+      setForm({ alumniId: '', slotId: '', topic: '', goals: '' });
+      setSelectedAlumni(null);
       setShowForm(false);
     } catch (err) {
       alert(err.message || 'Failed to request mentorship.');
@@ -80,14 +92,17 @@ const MentorshipSessions = () => {
         {showForm && (
           <div className="card" style={{ marginBottom: 24 }}>
             <h3 style={{ marginBottom: 16 }}>Request a Mentorship Session</h3>
-            <p className="text-sm text-muted" style={{ marginBottom: 16 }}>
-              You need the exact 24-character Alumni ID. Go to the <strong style={{ color: 'var(--clr-primary)' }}>Find Alumni</strong> page, click "View Profile", and copy the User ID shown at the bottom. Do NOT type their name!
-            </p>
             <form onSubmit={handleRequest} style={{ display: 'flex', flexDirection: 'column', gap: 15 }}>
-              <div className="form-group">
-                <label className="form-label">Alumni ID *</label>
-                <input type="text" className="form-input" required value={form.alumniId} onChange={e => setForm(p => ({ ...p, alumniId: e.target.value }))} placeholder="e.g. 64b9a8f27..." />
-              </div>
+              <AlumniSelector
+                alumniId={form.alumniId}
+                onSelectAlumni={(id, alumniObj) => {
+                  setForm(p => ({ ...p, alumniId: id }));
+                  setSelectedAlumni(alumniObj);
+                }}
+                slotId={form.slotId}
+                onSelectSlot={(slotId) => setForm(p => ({ ...p, slotId }))}
+                slotFilterType="Mentorship"
+              />
               <div className="form-group">
                 <label className="form-label">Topic *</label>
                 <input type="text" className="form-input" required value={form.topic} onChange={e => setForm(p => ({ ...p, topic: e.target.value }))} placeholder="e.g. Guidance on entering Data Science" />

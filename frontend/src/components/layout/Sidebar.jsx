@@ -1,6 +1,7 @@
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { useEffect, useState } from 'react';
+import { useSocket } from '../../context/SocketContext';
+import { useEffect, useState, useCallback } from 'react';
 import { notificationService, messageService } from '../../services/messageService';
 import './Sidebar.css';
 
@@ -37,8 +38,13 @@ const MOBILE_BREAKPOINT = 768;
 
 export const Sidebar = ({ defaultOpen = true }) => {
   const { user, logout } = useAuth();
+  const socketCtx = useSocket();
+  const socket = socketCtx?.socket;
   const location = useLocation();
+  const navigate = useNavigate();
   const [unread, setUnread] = useState(0);
+  const [notifications, setNotifications] = useState([]);
+  const [notifOpen, setNotifOpen] = useState(false);
   const [isOpen, setIsOpen] = useState(defaultOpen);
   const [isMobile, setIsMobile] = useState(window.innerWidth <= MOBILE_BREAKPOINT);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -58,15 +64,67 @@ export const Sidebar = ({ defaultOpen = true }) => {
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  useEffect(() => {
+  const refreshUnreadMessages = useCallback(() => {
     if (!user) return;
     if (user.role === 'student' || user.role === 'alumni') {
       messageService.getThreads().then(threadsData => {
-        const count = threadsData.reduce((sum, t) => sum + (t.unreadCount || 0), 0);
+        const count = (Array.isArray(threadsData) ? threadsData : []).reduce(
+          (sum, t) => sum + (t.unreadCount || 0),
+          0
+        );
         setUnread(count);
       }).catch(() => {});
     }
-  }, [location.pathname, user]);
+  }, [user]);
+
+  useEffect(() => {
+    refreshUnreadMessages();
+  }, [location.pathname, refreshUnreadMessages]);
+
+  useEffect(() => {
+    if (!user) return;
+    notificationService.getAll().then(res => {
+      const list = Array.isArray(res) ? res : (res?.notifications || []);
+      setNotifications(list);
+    }).catch(() => {});
+  }, [user]);
+
+  useEffect(() => {
+    window.addEventListener('messages:updated', refreshUnreadMessages);
+    return () => window.removeEventListener('messages:updated', refreshUnreadMessages);
+  }, [refreshUnreadMessages]);
+
+  useEffect(() => {
+    if (!socket) return;
+    const onNewNotif = (notif) => {
+      setNotifications(prev => [notif, ...prev]);
+    };
+    const onReceiveMsg = () => {
+      refreshUnreadMessages();
+    };
+    socket.on('new_notification', onNewNotif);
+    socket.on('receive_message', onReceiveMsg);
+    return () => {
+      socket.off('new_notification', onNewNotif);
+      socket.off('receive_message', onReceiveMsg);
+    };
+  }, [socket, refreshUnreadMessages]);
+
+  const unreadNotifCount = notifications.filter(n => !n.isRead).length;
+
+  const handleNotificationClick = async (notif) => {
+    if (!notif.isRead) {
+      setNotifications(prev => prev.map(n => n._id === notif._id ? { ...n, isRead: true } : n));
+      notificationService.markRead(notif._id).catch(() => {});
+    }
+    setNotifOpen(false);
+    if (notif.link) navigate(notif.link);
+  };
+
+  const handleMarkAllNotifsRead = async () => {
+    setNotifications(prev => prev.map(n => ({ ...n, isRead: true })));
+    notificationService.markAllRead().catch(() => {});
+  };
 
   // Close mobile sidebar on route change
   useEffect(() => {
@@ -196,7 +254,65 @@ export const Sidebar = ({ defaultOpen = true }) => {
               </Link>
             );
           })}
+
+          {/* Real-Time Notifications Trigger */}
+          <button
+            type="button"
+            onClick={() => setNotifOpen(v => !v)}
+            title={!showLabel ? 'Notifications' : ''}
+            className={[
+              'sidebar-nav-link',
+              'sidebar-notif-btn',
+              notifOpen ? 'sidebar-nav-link--active' : '',
+              showLabel ? 'sidebar-nav-link--open' : 'sidebar-nav-link--collapsed',
+            ].join(' ')}
+          >
+            <span className="sidebar-nav-icon">🔔</span>
+            {showLabel && <span className="sidebar-nav-label">Notifications</span>}
+            {unreadNotifCount > 0 && showLabel && (
+              <span className="badge badge-primary sidebar-unread-badge">
+                {unreadNotifCount}
+              </span>
+            )}
+            {unreadNotifCount > 0 && !showLabel && (
+              <span className="sidebar-unread-dot" />
+            )}
+          </button>
         </nav>
+
+        {/* Notifications Drawer */}
+        {notifOpen && (
+          <div className="sidebar-notif-drawer card">
+            <div className="sidebar-notif-header">
+              <strong>Notifications</strong>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                {unreadNotifCount > 0 && (
+                  <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '2px 6px', fontSize: '0.75rem' }} onClick={handleMarkAllNotifsRead}>
+                    Mark all read
+                  </button>
+                )}
+                <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '2px 6px' }} onClick={() => setNotifOpen(false)}>✕</button>
+              </div>
+            </div>
+            <div className="sidebar-notif-list">
+              {notifications.length === 0 ? (
+                <p className="text-muted text-sm" style={{ padding: 16, margin: 0, textAlign: 'center' }}>No notifications yet.</p>
+              ) : notifications.slice(0, 20).map(n => (
+                <button
+                  key={n._id}
+                  type="button"
+                  onClick={() => handleNotificationClick(n)}
+                  className={`sidebar-notif-item${n.isRead ? '' : ' sidebar-notif-item--unread'}`}
+                >
+                  <div style={{ fontSize: '0.82rem', lineHeight: 1.4 }}>{n.message}</div>
+                  <div className="text-faint" style={{ fontSize: '0.7rem', marginTop: 4 }}>
+                    {new Date(n.createdAt).toLocaleString()}
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Logout */}
         <div className="sidebar-footer">
