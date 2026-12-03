@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import process from 'node:process';
 import { fileURLToPath, URL } from 'node:url';
 
 export default defineConfig({
@@ -18,6 +19,9 @@ export default defineConfig({
       },
     },
   },
+  // Vitest 1.x bundles Vite 5 (esbuild), whereas @vitejs/plugin-react v6 configures Vite 8's oxc transform.
+  // Explicitly enable the automatic JSX runtime during Vitest runs without affecting Vite 8 builds.
+  ...(process.env.VITEST ? { esbuild: { jsx: 'automatic' } } : {}),
   // ── Vitest configuration ────────────────────────────────────────────
   test: {
     globals: true,
