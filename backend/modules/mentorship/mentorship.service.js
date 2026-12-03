@@ -139,11 +139,11 @@ const respondToSession = async (sessionId, status, slotId, alumniUser) => {
     await session.save();
 
     // Send email if accepted (non-blocking — wrapped in try/catch inside the util)
-    if (status === 'Accepted') {
+    if (status === 'Accepted' && session.student?.email) {
         await sendMentorshipAcceptedEmail(
             session.student.email,
             session.student.name,
-            session.alumni.name,
+            session.alumni?.name || 'Alumni Mentor',
             session.topic
         );
     }

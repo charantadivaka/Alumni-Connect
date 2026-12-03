@@ -12,7 +12,7 @@ let emailWorker = null;
  */
 if (redisClient && !redisClient.isDummy) {
     const initWorker = () => {
-        if (emailWorker) return;
+        if (emailWorker || redisClient.status === 'end' || redisClient.status === 'close') return;
 
         emailWorker = new Worker('EmailQueue', async (job) => {
             const { type, payload } = job.data;
@@ -34,6 +34,8 @@ if (redisClient && !redisClient.isDummy) {
                     console.warn('[BullMQ] Unknown email job type:', type);
             }
         }, { connection: redisClient });
+
+        globalThis[Symbol.for('alumni.emailWorker')] = emailWorker;
 
         emailWorker.on('completed', job => {
             // console.log(`[BullMQ] Email job ${job.id} completed successfully`);

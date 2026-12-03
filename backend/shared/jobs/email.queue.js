@@ -14,6 +14,7 @@ if (redisClient && !redisClient.isDummy) {
     const initQueue = () => {
         if (!emailQueue) {
             emailQueue = new Queue('EmailQueue', { connection: redisClient });
+        globalThis[Symbol.for('alumni.emailQueue')] = emailQueue;
             console.log('📨 BullMQ EmailQueue initialized');
         }
     };

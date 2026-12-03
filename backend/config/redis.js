@@ -63,6 +63,7 @@ try {
         });
         
         redisClient.on('connect', () => console.log('📦 Redis connected successfully'));
+        globalThis[Symbol.for('alumni.redisClient')] = redisClient;
     }
 } catch (e) {
     console.warn('⚠️ ioredis package not available. Caching bypassed.');
