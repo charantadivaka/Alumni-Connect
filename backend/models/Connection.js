@@ -8,5 +8,7 @@ const connectionSchema = new mongoose.Schema({
 
 // Prevent duplicate requests
 connectionSchema.index({ sender: 1, receiver: 1 }, { unique: true });
+connectionSchema.index({ receiver: 1, status: 1 });
+connectionSchema.index({ sender: 1, status: 1 });
 
 module.exports = mongoose.model('Connection', connectionSchema);

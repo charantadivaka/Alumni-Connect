@@ -18,4 +18,7 @@ const interviewSchema = new mongoose.Schema({
     },
 }, { timestamps: true });
 
+interviewSchema.index({ student: 1, createdAt: -1 });
+interviewSchema.index({ alumni: 1, createdAt: -1 });
+
 module.exports = mongoose.model('MockInterview', interviewSchema);

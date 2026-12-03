@@ -1,0 +1,52 @@
+'use strict';
+
+process.env.JWT_SECRET = process.env.JWT_SECRET || 'unit-test-jwt-secret-at-least-32-characters';
+
+const { RedisRateLimitStore } = require('../../shared/middleware/rateLimiter');
+const { getMatchedAlumni } = require('../../utils/matchingAlgorithm');
+
+describe('Performance & Scalability Unit Suite', () => {
+    it('RedisRateLimitStore tracks and resets local fallback counters cleanly', async () => {
+        const store = new RedisRateLimitStore('test:');
+        store.init({ windowMs: 60_000 });
+
+        const first = await store.increment('1.2.3.4');
+        expect(first.totalHits).toBe(1);
+        expect(first.resetTime).toBeInstanceOf(Date);
+
+        const second = await store.increment('1.2.3.4');
+        expect(second.totalHits).toBe(2);
+
+        await store.decrement('1.2.3.4');
+        const third = await store.increment('1.2.3.4');
+        expect(third.totalHits).toBe(2);
+
+        await store.resetKey('1.2.3.4');
+        const afterReset = await store.increment('1.2.3.4');
+        expect(afterReset.totalHits).toBe(1);
+    });
+
+    it('getMatchedAlumni handles plain .lean() objects as well as Mongoose docs', () => {
+        const student = {
+            skills: ['React', 'Node.js'],
+            careerInterests: ['FinTech'],
+            department: 'CSE',
+        };
+        const alumniList = [
+            { _id: 'a1', skills: ['React'], industry: 'FinTech', department: 'CSE', mentorshipAvailability: 'Available' },
+            { _id: 'a2', toObject: () => ({ _id: 'a2', skills: [], industry: 'Other', department: 'ECE' }), skills: [] },
+        ];
+
+        const ranked = getMatchedAlumni(student, alumniList);
+        expect(ranked[0]._id).toBe('a1');
+        expect(ranked[0].matchScore).toBe(11); // 3 (skill) + 5 (industry) + 2 (avail) + 1 (dept)
+        expect(ranked[1]._id).toBe('a2');
+        expect(ranked[1].matchScore).toBe(0);
+    });
+
+    it('server exports app & server cleanly without connecting DB on import', () => {
+        const { app, server } = require('../../server');
+        expect(app).toBeDefined();
+        expect(server).toBeDefined();
+    });
+});

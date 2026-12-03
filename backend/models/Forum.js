@@ -34,5 +34,9 @@ forumSchema.index({ author: 1 });
 forumSchema.index({ isPinned: -1, createdAt: -1 });
 forumSchema.index({ upvoteCount: -1 });
 forumSchema.index({ replyCount: -1 });
+forumSchema.index(
+    { _id: 1, createdAt: -1 },
+    { partialFilterExpression: { 'reports.0': { $exists: true } } }
+);
 
 module.exports = mongoose.model('Forum', forumSchema);

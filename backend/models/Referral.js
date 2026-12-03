@@ -15,4 +15,7 @@ const referralSchema = new mongoose.Schema({
     alumniNote: { type: String, default: '' },
 }, { timestamps: true });
 
+referralSchema.index({ student: 1, createdAt: -1 });
+referralSchema.index({ alumni: 1, createdAt: -1 });
+
 module.exports = mongoose.model('Referral', referralSchema);

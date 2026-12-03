@@ -45,7 +45,10 @@ const getMatchedAlumni = (student, alumniList) => {
     return alumniList
         .map(alumni => ({ alumni, score: scoreAlumni(student, alumni) }))
         .sort((a, b) => b.score - a.score)
-        .map(item => ({ ...item.alumni.toObject(), matchScore: item.score }));
+        .map(item => {
+            const plain = typeof item.alumni?.toObject === 'function' ? item.alumni.toObject() : item.alumni;
+            return { ...plain, matchScore: item.score };
+        });
 };
 
 module.exports = { getMatchedAlumni, scoreAlumni };

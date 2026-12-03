@@ -169,8 +169,8 @@ const getAnalytics = async () => {
         User.countDocuments({ role: 'alumni', verificationStatus: 'Pending' }),
         User.countDocuments({ createdAt: { $gte: weekAgo } }),
         College.countDocuments(),
-        Forum.countDocuments({ $expr: { $gt: [{ $size: { $ifNull: ['$reports', []] } }, 0] } }),
-        User.countDocuments({ $expr: { $gt: [{ $size: { $ifNull: ['$reports', []] } }, 0] } }),
+        Forum.countDocuments({ 'reports.0': { $exists: true } }),
+        User.countDocuments({ 'reports.0': { $exists: true } }),
         Job.countDocuments({ status: 'Active', deadline: { $gte: new Date(), $lte: in7Days } }),
         College.countDocuments({
             $or: [
@@ -203,7 +203,7 @@ const getAnalytics = async () => {
 
 /** Get jobs with at least one report. */
 const getReportedJobs = async () => {
-    return Job.find({ $expr: { $gt: [{ $size: '$reports' }, 0] } })
+    return Job.find({ 'reports.0': { $exists: true } })
         .populate('postedBy', 'name email profilePicture')
         .populate('reports.reportedBy', 'name email')
         .sort({ createdAt: -1 });
@@ -211,7 +211,7 @@ const getReportedJobs = async () => {
 
 /** Get events with at least one report. */
 const getReportedEvents = async () => {
-    return Event.find({ $expr: { $gt: [{ $size: '$reports' }, 0] } })
+    return Event.find({ 'reports.0': { $exists: true } })
         .populate('createdBy', 'name email profilePicture')
         .populate('reports.reportedBy', 'name email')
         .sort({ date: -1 });
@@ -219,7 +219,7 @@ const getReportedEvents = async () => {
 
 /** Get forum threads with at least one report. */
 const getReportedForums = async () => {
-    return Forum.find({ $expr: { $gt: [{ $size: { $ifNull: ['$reports', []] } }, 0] } })
+    return Forum.find({ 'reports.0': { $exists: true } })
         .populate('author', 'name email profilePicture')
         .populate('reports.reportedBy', 'name email')
         .sort({ createdAt: -1 });
@@ -227,7 +227,7 @@ const getReportedForums = async () => {
 
 /** Get users with at least one report. */
 const getReportedUsers = async () => {
-    return User.find({ $expr: { $gt: [{ $size: { $ifNull: ['$reports', []] } }, 0] } })
+    return User.find({ 'reports.0': { $exists: true } })
         .select('name email role company department profilePicture isSuspended reports createdAt')
         .populate('reports.reportedBy', 'name email')
         .sort({ createdAt: -1 });

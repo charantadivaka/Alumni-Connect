@@ -137,41 +137,62 @@ const getCollegeDetails = async (id) => {
     const college = await College.findById(id);
     if (!college) throw Object.assign(new Error('College not found'), { statusCode: 404 });
 
+    const mongoose = require('mongoose');
     const User = require('../../models/User');
     const Job = require('../../models/Job');
     const Connection = require('../../models/Connection');
+    const collegeObjId = new mongoose.Types.ObjectId(id);
 
-    // Stats
-    const studentsCount = await User.countDocuments({ college: id, role: 'student' });
-    const alumniCount = await User.countDocuments({ college: id, role: 'alumni' });
-    const activeUsersCount = await User.countDocuments({ college: id, isSuspended: false });
+    const [userStats, collegeUsers] = await Promise.all([
+        User.aggregate([
+            { $match: { college: collegeObjId } },
+            {
+                $group: {
+                    _id: null,
+                    studentsCount: { $sum: { $cond: [{ $eq: ['$role', 'student'] }, 1, 0] } },
+                    alumniCount: { $sum: { $cond: [{ $eq: ['$role', 'alumni'] }, 1, 0] } },
+                    activeUsersCount: { $sum: { $cond: [{ $eq: ['$isSuspended', false] }, 1, 0] } },
+                    mentorshipsCount: {
+                        $sum: {
+                            $cond: [{ $eq: ['$role', 'alumni'] }, { $ifNull: ['$studentsHelped', 0] }, 0],
+                        },
+                    },
+                },
+            },
+        ]),
+        User.find({ college: id }).select('_id role').lean(),
+    ]);
 
-    // Mentorships & Jobs (Count items owned by alumni of this college)
-    const alumniIds = (await User.find({ college: id, role: 'alumni' }).select('_id')).map(u => u._id);
-    
-    // Total students helped by these alumni
-    const alumniData = await User.find({ college: id, role: 'alumni' }).select('studentsHelped');
-    const mentorshipsCount = alumniData.reduce((acc, curr) => acc + (curr.studentsHelped || 0), 0);
-    
-    const jobsCount = await Job.countDocuments({ postedBy: { $in: alumniIds } });
+    const summary = userStats[0] || {
+        studentsCount: 0,
+        alumniCount: 0,
+        activeUsersCount: 0,
+        mentorshipsCount: 0,
+    };
 
-    // Connections (Count where either sender or receiver is from this college)
-    const allUserIds = (await User.find({ college: id }).select('_id')).map(u => u._id);
-    const connectionsCount = await Connection.countDocuments({
-        $or: [{ sender: { $in: allUserIds } }, { receiver: { $in: allUserIds } }],
-        status: 'Accepted'
-    });
+    const alumniIds = collegeUsers.filter(u => u.role === 'alumni').map(u => u._id);
+    const allUserIds = collegeUsers.map(u => u._id);
+
+    const [jobsCount, connectionsCount] = await Promise.all([
+        alumniIds.length > 0 ? Job.countDocuments({ postedBy: { $in: alumniIds } }) : 0,
+        allUserIds.length > 0
+            ? Connection.countDocuments({
+                $or: [{ sender: { $in: allUserIds } }, { receiver: { $in: allUserIds } }],
+                status: 'Accepted',
+            })
+            : 0,
+    ]);
 
     return {
         college,
         stats: {
-            studentsCount,
-            alumniCount,
-            activeUsersCount,
-            mentorshipsCount,
+            studentsCount: summary.studentsCount,
+            alumniCount: summary.alumniCount,
+            activeUsersCount: summary.activeUsersCount,
+            mentorshipsCount: summary.mentorshipsCount,
             jobsCount,
-            connectionsCount
-        }
+            connectionsCount,
+        },
     };
 };
 

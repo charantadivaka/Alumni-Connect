@@ -14,6 +14,7 @@ const config = require('./shared/config');
 const connectDB = require('./config/db');
 const { errorHandler } = require('./middleware/errorMiddleware');
 const requestId = require('./shared/middleware/requestId');
+const { RedisRateLimitStore } = require('./shared/middleware/rateLimiter');
 const initSocketManager = require('./shared/events/socketManager');
 
 // Try to load optional performance/monitoring dependencies
@@ -56,8 +57,14 @@ if (morgan && logger) {
     app.use(morgan('combined', { stream: { write: message => logger.info(message.trim()) } }));
 }
 
-// ── Rate limiting ─────────────────────────────────────────────────────────────
-const globalLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 300 });
+// ── Rate limiting (Redis-backed when available, graceful local fallback) ───────
+const globalLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 300,
+    standardHeaders: true,
+    legacyHeaders: false,
+    store: new RedisRateLimitStore('rl:global:'),
+});
 // Auth limiter: 10 requests per minute (prevents brute-force attacks)
 const authLimiter = rateLimit({
     windowMs: 1 * 60 * 1000,
@@ -65,6 +72,7 @@ const authLimiter = rateLimit({
     message: { message: 'Too many login attempts. Please wait a minute and try again.' },
     standardHeaders: true,
     legacyHeaders: false,
+    store: new RedisRateLimitStore('rl:auth:'),
 });
 app.use('/api/', globalLimiter);
 

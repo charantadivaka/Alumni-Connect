@@ -39,7 +39,12 @@ const jobSchema = new mongoose.Schema({
 
 // Indexes for performance
 jobSchema.index({ status: 1, createdAt: -1 });
-jobSchema.index({ reports: 1 });           // Finds jobs with any reports (replaces ineffective 'reports.0' index)
+jobSchema.index({ postedBy: 1, createdAt: -1 });
+jobSchema.index({ status: 1, deadline: 1 });
+jobSchema.index(
+    { _id: 1, createdAt: -1 },
+    { partialFilterExpression: { 'reports.0': { $exists: true } } }
+);
 
 // ── Elasticsearch Sync Hooks ─────────────────────────────────────────
 jobSchema.post('save', async function (doc) {

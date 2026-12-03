@@ -21,8 +21,9 @@ export const SocketProvider = ({ children }) => {
       return;
     }
 
-    // Connect to server (Vite proxy handles /socket.io)
-    const newSocket = io('/', { withCredentials: true });
+    // Connect to server (Vite/Nginx proxy handles '/' in dev & Docker; set VITE_SOCKET_URL on split hosting like Vercel+Render)
+    const socketUrl = import.meta.env.VITE_SOCKET_URL || '/';
+    const newSocket = io(socketUrl, { withCredentials: true });
     setSocket(newSocket);
 
     newSocket.on('connect', () => {

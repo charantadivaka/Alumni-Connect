@@ -29,5 +29,7 @@ const applicationSchema = new mongoose.Schema({
 
 // One application per student per job
 applicationSchema.index({ job: 1, applicant: 1 }, { unique: true });
+applicationSchema.index({ applicant: 1, createdAt: -1 });
+applicationSchema.index({ job: 1, isWithdrawn: 1, createdAt: -1 });
 
 module.exports = mongoose.model('JobApplication', applicationSchema);

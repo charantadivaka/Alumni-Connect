@@ -23,6 +23,7 @@ const eventSchema = new mongoose.Schema({
 
 // Indexes for performance
 eventSchema.index({ isActive: 1, date: 1 });
-eventSchema.index({ 'reports.0': 1 });
+eventSchema.index({ college: 1, isActive: 1, date: 1 });
+eventSchema.index({ date: -1 }, { partialFilterExpression: { 'reports.0': { $exists: true } } });
 
 module.exports = mongoose.model('Event', eventSchema);

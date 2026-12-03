@@ -97,7 +97,9 @@ const getMatches = async (studentUser, query) => {
         .populate('college', 'name')
         .select(
             'name profilePicture company designation industry skills careerInterests department location mentorshipAvailability graduationYear badges bio college yearsOfExperience mentorshipsCount studentsHelped rating createdAt'
-        );
+        )
+        .limit(500)
+        .lean();
 
     const matched = getMatchedAlumni(student, alumni);
     
