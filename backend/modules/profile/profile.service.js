@@ -180,6 +180,7 @@ const deleteAccount = async (userId) => {
     const Referral      = require('../../models/Referral');
     const Bookmark      = require('../../models/Bookmark');
     const PasswordReset = require('../../models/PasswordReset');
+    const RefreshToken  = require('../../models/RefreshToken');
 
     const userJobIds = (await Job.find({ postedBy: userId }).select('_id').lean()).map(j => j._id);
 
@@ -199,6 +200,7 @@ const deleteAccount = async (userId) => {
         Referral.deleteMany({ $or: [{ student: userId }, { alumni: userId }] }),
         Bookmark.deleteMany({ user: userId }),
         PasswordReset.deleteMany({ userId }),
+        RefreshToken.deleteMany({ userId }),
     ]);
 
     await User.findByIdAndDelete(userId);

@@ -7,12 +7,9 @@
  */
 
 const Event = require('../../models/Event');
-const { invalidatePattern } = require('../../config/redis');
 const { checkAndAwardBadges } = require('../../utils/badgeService');
-
-const EVENT_CACHE_PATTERN = '__express__:*:/api/events*';
-
 const { escapeRegex } = require('../../shared/utils/escapeRegex');
+const { parsePagination } = require('../../shared/utils/pagination');
 
 /** Build filter scoped to user's college (admins see all). */
 const buildEventFilter = (user, query) => {
@@ -54,9 +51,7 @@ const buildEventFilter = (user, query) => {
 /** Fetch paginated active events. */
 const getAllEvents = async (user, query) => {
     const filter = buildEventFilter(user, query);
-    const page   = parseInt(query.page,  10) || 1;
-    const limit  = parseInt(query.limit, 10) || 20;
-    const skip   = (page - 1) * limit;
+    const { limit, skip } = parsePagination(query, 20, 100);
 
     const [total, events] = await Promise.all([
         Event.countDocuments(filter),
@@ -111,7 +106,6 @@ const createEvent = async (data, user) => {
         college:   user.college || null,
     });
 
-    await invalidatePattern(EVENT_CACHE_PATTERN);
     checkAndAwardBadges(user._id.toString(), 'event_created').catch(() => {});
     return event;
 };
@@ -131,8 +125,6 @@ const updateEvent = async (eventId, data, user) => {
     const safeData = pickFields(data, EVENT_UPDATE_ALLOWED_FIELDS);
     Object.assign(event, safeData);
     await event.save();
-    
-    await invalidatePattern(EVENT_CACHE_PATTERN);
     return event;
 };
 
@@ -148,7 +140,6 @@ const rsvpEvent = async (eventId, userId) => {
         event.rsvps.push(userId);
     }
     await event.save();
-    await invalidatePattern(EVENT_CACHE_PATTERN);
     return { rsvped: !alreadyRsvp, count: event.rsvps.length };
 };
 
@@ -163,7 +154,6 @@ const deleteEvent = async (eventId, user) => {
     }
 
     await event.deleteOne();
-    await invalidatePattern(EVENT_CACHE_PATTERN);
 };
 
 const reportEvent = async (eventId, userId, reason) => {
@@ -179,7 +169,6 @@ const reportEvent = async (eventId, userId, reason) => {
 
     event.reports.push({ reportedBy: userId, reason });
     await event.save();
-    await invalidatePattern(EVENT_CACHE_PATTERN);
 };
 
 module.exports = { getAllEvents, createEvent, updateEvent, rsvpEvent, deleteEvent, reportEvent };

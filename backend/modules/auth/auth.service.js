@@ -19,10 +19,18 @@ const bcrypt = require('bcrypt');
 const User = require('../../models/User');
 const College = require('../../models/College');
 const PasswordReset = require('../../models/PasswordReset');
+const RefreshToken = require('../../models/RefreshToken');
 const { sendOtpEmail, sendPasswordResetEmail } = require('../../utils/emailService');
-const { admin: adminConfig, server: serverConfig } = require('../../shared/config');
+const { jwt: jwtConfig, admin: adminConfig, server: serverConfig } = require('../../shared/config');
 const { compileSafePattern } = require('../../shared/utils/safeRegex');
 const { getRedisClient } = require('../../config/redis');
+const {
+    BadRequestError,
+    UnauthorizedError,
+    ForbiddenError,
+    NotFoundError,
+    TooManyRequestsError,
+} = require('../../shared/utils/AppError');
 
 const otpStore = new Map();       // email -> { otp, attempts, userData, expiresAt }
 const OTP_TTL_MS = 10 * 60 * 1000; // 10 minutes
@@ -350,6 +358,7 @@ const changePassword = async (userId, currentPassword, newPassword) => {
     user.password = newPassword;
     user.passwordChangedAt = new Date();
     await user.save();
+    await RefreshToken.updateMany({ userId: user._id, isRevoked: false }, { isRevoked: true });
 };
 
 /**
@@ -399,6 +408,7 @@ const resetPassword = async (token, newPassword) => {
     user.passwordChangedAt = new Date();
     await user.save();
     await PasswordReset.deleteMany({ userId: user._id });
+    await RefreshToken.updateMany({ userId: user._id, isRevoked: false }, { isRevoked: true });
 };
 
 /**
@@ -427,6 +437,81 @@ const loginAdmin = async (username, password) => {
     return admin;
 };
 
+/**
+ * Issue a new opaque refresh token stored as a SHA-256 hash in MongoDB.
+ */
+const issueRefreshToken = async (userId, existingFamilyId = null) => {
+    const rawToken = crypto.randomBytes(40).toString('hex');
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+    const familyId = existingFamilyId || crypto.randomUUID();
+    const expiresAt = new Date(Date.now() + (jwtConfig.refreshCookieMaxAge || 7 * 24 * 60 * 60 * 1000));
+
+    await RefreshToken.create({
+        userId,
+        tokenHash,
+        familyId,
+        expiresAt,
+    });
+
+    return { rawToken, tokenHash, familyId };
+};
+
+/**
+ * Rotate a refresh token with reuse detection.
+ * If a revoked token is presented again, the entire session family is revoked.
+ */
+const rotateRefreshToken = async (rawToken) => {
+    if (!rawToken || typeof rawToken !== 'string') {
+        throw new UnauthorizedError('Refresh token is required');
+    }
+
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+    const existing = await RefreshToken.findOne({ tokenHash });
+
+    if (!existing) {
+        throw new UnauthorizedError('Invalid refresh token');
+    }
+
+    if (existing.isRevoked) {
+        await RefreshToken.updateMany({ familyId: existing.familyId }, { isRevoked: true });
+        throw new UnauthorizedError('Refresh token reuse detected. Please log in again.');
+    }
+
+    if (existing.expiresAt <= new Date()) {
+        existing.isRevoked = true;
+        await existing.save();
+        throw new UnauthorizedError('Refresh token expired. Please log in again.');
+    }
+
+    const user = await User.findById(existing.userId).select('-password');
+    if (!user) {
+        await RefreshToken.updateMany({ familyId: existing.familyId }, { isRevoked: true });
+        throw new UnauthorizedError('User no longer exists');
+    }
+    if (user.isSuspended) {
+        await RefreshToken.updateMany({ familyId: existing.familyId }, { isRevoked: true });
+        throw new ForbiddenError('Account suspended. Contact admin.');
+    }
+    if (user.passwordChangedAt && existing.createdAt < user.passwordChangedAt) {
+        await RefreshToken.updateMany({ familyId: existing.familyId }, { isRevoked: true });
+        throw new UnauthorizedError('Session invalidated after password change. Please log in again.');
+    }
+
+    const next = await issueRefreshToken(user._id, existing.familyId);
+    existing.isRevoked = true;
+    existing.replacedByHash = next.tokenHash;
+    await existing.save();
+
+    return { user, refreshToken: next.rawToken };
+};
+
+/** Revoke a single refresh token (on logout). */
+const revokeRefreshToken = async (rawToken) => {
+    if (!rawToken || typeof rawToken !== 'string') return;
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+    await RefreshToken.findOneAndUpdate({ tokenHash }, { isRevoked: true });
+};
+
 module.exports = {
     initiateSendOtp,
     verifyAndCreateUser,
@@ -439,4 +524,7 @@ module.exports = {
     initiateForgotPassword,
     resetPassword,
     loginAdmin,
+    issueRefreshToken,
+    rotateRefreshToken,
+    revokeRefreshToken,
 };

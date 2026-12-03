@@ -13,6 +13,7 @@ const { invalidatePattern } = require('../../config/redis');
 const { escapeRegex }       = require('../../shared/utils/escapeRegex');
 const { getEsClient }       = require('../../config/elasticsearch');
 const { syncToElasticsearch } = require('../../shared/services/searchSync');
+const { parsePagination }     = require('../../shared/utils/pagination');
 
 const JOB_CACHE_PATTERN = '__express__:*:/api/jobs*';
 
@@ -64,9 +65,7 @@ const buildJobFilter = ({ search, type, location, skill }) => {
  * Uses Elasticsearch for text search (fast, fuzzy), falls back to MongoDB regex if ES errors.
  */
 const getAllJobs = async (query) => {
-    const page   = parseInt(query.page,  10) || 1;
-    const limit  = parseInt(query.limit, 10) || 50;
-    const skip   = (page - 1) * limit;
+    const { page, limit, skip } = parsePagination(query, 50, 100);
 
     const filter = buildJobFilter(query);
     const esClient = getEsClient();

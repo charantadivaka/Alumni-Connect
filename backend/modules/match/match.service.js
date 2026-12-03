@@ -10,6 +10,7 @@ const User = require('../../models/User');
 const { getMatchedAlumni } = require('../../utils/matchingAlgorithm');
 const { escapeRegex }       = require('../../shared/utils/escapeRegex');
 const { getEsClient }       = require('../../config/elasticsearch');
+const { parsePagination }   = require('../../shared/utils/pagination');
 
 async function applySearchAndFilters(filter, query, excludeUserId) {
     const { industry, availability, skill, search } = query;
@@ -100,8 +101,7 @@ const getMatches = async (studentUser, query) => {
 
     const matched = getMatchedAlumni(student, alumni);
     
-    const page  = parseInt(query.page, 10) || 1;
-    const limit = parseInt(query.limit, 10) || 50;
+    const { page, limit } = parsePagination(query, 50, 100);
     const paginatedMatched = matched.slice((page - 1) * limit, page * limit);
 
     return {
@@ -134,9 +134,7 @@ const getDirectory = async (requesterUser, query) => {
 
     await applySearchAndFilters(filter, query, requesterUser._id);
 
-    const page  = Math.max(1, parseInt(query.page, 10) || 1);
-    const limit = Math.min(100, Math.max(1, parseInt(query.limit, 10) || 50));
-    const skip  = (page - 1) * limit;
+    const { limit, skip } = parsePagination(query, 50, 100);
 
     const [total, alumni] = await Promise.all([
         User.countDocuments(filter),

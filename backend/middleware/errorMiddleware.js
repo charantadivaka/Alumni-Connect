@@ -22,8 +22,20 @@ const errorHandler = (err, req, res, next) => {
     let message = err.message || 'An unexpected error occurred';
     let details = [];
 
+    // ── Malformed JSON Request Body ──────────────────────────────────────────────
+    if (err instanceof SyntaxError && err.status === 400 && 'body' in err) {
+        statusCode = 400;
+        code       = 'INVALID_JSON';
+        message    = 'Malformed JSON in request body';
+    }
+
+    // ── Typed AppError details ───────────────────────────────────────────────────
+    else if (err.isOperational && Array.isArray(err.details)) {
+        details = err.details;
+    }
+
     // ── Mongoose Validation Error ────────────────────────────────────────────────
-    if (err.name === 'ValidationError') {
+    else if (err.name === 'ValidationError') {
         statusCode = 400;
         code       = 'VALIDATION_ERROR';
         message    = 'Validation failed';

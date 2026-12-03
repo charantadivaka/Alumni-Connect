@@ -35,8 +35,8 @@ const sendNotification = async (userId, type, message, link = '') => {
         // Push real-time event via internal bus
         eventBus.emit('send_notification', { userId, notification });
 
-        // Invalidate the cached notifications list for this user
-        await invalidatePattern('__express__:*:/api/notifications*').catch(() => {});
+        // Invalidate only the recipient's cached notifications list
+        await invalidatePattern(`__express__:${userId}:/api/notifications*`).catch(() => {});
 
         return notification;
     } catch (err) {

@@ -1,7 +1,7 @@
 'use strict';
 
 const collegeService = require('./college.service');
-const { sendSuccess } = require('../../shared/utils/response');
+const { sendSuccess, sendError } = require('../../shared/utils/response');
 
 const getColleges = async (req, res, next) => {
     try {
@@ -52,7 +52,7 @@ const validateRollNumber = async (req, res, next) => {
     try {
         const { collegeId, rollNumber } = req.body;
         if (!collegeId || !rollNumber) {
-            return res.status(400).json({ message: 'collegeId and rollNumber are required' });
+            return sendError(res, 'BAD_REQUEST', 'collegeId and rollNumber are required', 400);
         }
         const result = await collegeService.validateRollNumber(collegeId, rollNumber);
         sendSuccess(res, result);
@@ -64,7 +64,7 @@ const validateRollNumber = async (req, res, next) => {
 const getCollegeFeeStatus = async (req, res, next) => {
     try {
         const { name } = req.query;
-        if (!name || !name.trim()) return res.status(400).json({ message: 'College name is required.' });
+        if (!name || !name.trim()) return sendError(res, 'BAD_REQUEST', 'College name is required.', 400);
         
         const result = await collegeService.getCollegeFeeStatus(name);
         if (!result.found) return res.status(404).json(result);

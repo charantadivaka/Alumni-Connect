@@ -1,21 +1,42 @@
 'use strict';
 
 const authService = require('./auth.service');
-const { sendSuccess } = require('../../shared/utils/response');
+const { sendSuccess, sendError } = require('../../shared/utils/response');
 const generateToken = require('../../utils/generateToken');
 const { jwt: jwtConfig, server: serverConfig } = require('../../shared/config');
 
-/** Helper to set JWT cookie — name must match what authMiddleware reads (req.cookies.jwt) */
-const setTokenCookie = (res, token) => {
-    res.cookie('jwt', token, {
+/** Helper to set short-lived access JWT and rotating refresh token cookies */
+const setAuthCookies = (res, accessToken, refreshToken = null) => {
+    const cookieOpts = {
         httpOnly: true,
         secure: serverConfig.isProduction,
-        // Use 'none' in production for cross-domain, keep 'strict' for local dev
         sameSite: serverConfig.isProduction ? 'none' : 'strict',
+    };
+
+    res.cookie('jwt', accessToken, {
+        ...cookieOpts,
         maxAge: jwtConfig.cookieMaxAge,
     });
+
+    if (refreshToken) {
+        res.cookie('refreshToken', refreshToken, {
+            ...cookieOpts,
+            path: '/api/auth',
+            maxAge: jwtConfig.refreshCookieMaxAge,
+        });
+    }
 };
 
+const clearAuthCookies = (res) => {
+    const cookieOpts = {
+        httpOnly: true,
+        secure: serverConfig.isProduction,
+        sameSite: serverConfig.isProduction ? 'none' : 'strict',
+        expires: new Date(0),
+    };
+    res.cookie('jwt', '', cookieOpts);
+    res.cookie('refreshToken', '', { ...cookieOpts, path: '/api/auth' });
+};
 
 /** Initiate OTP registration */
 const sendOtp = async (req, res, next) => {
@@ -33,8 +54,9 @@ const verifyOtp = async (req, res, next) => {
         const { email, otp } = req.body;
         const user = await authService.verifyAndCreateUser(email, otp);
         const token = generateToken(user._id);
-        
-        setTokenCookie(res, token);
+        const { rawToken } = await authService.issueRefreshToken(user._id);
+
+        setAuthCookies(res, token, rawToken);
         sendSuccess(res, { user, token }, 'Registration successful.', 201);
     } catch (err) {
         next(err);
@@ -46,7 +68,7 @@ const resendOtp = async (req, res, next) => {
     try {
         const result = await authService.resendOtp(req.body.email);
         if (!result) {
-            return res.status(400).json({ message: 'Session expired. Please register again.' });
+            return sendError(res, 'SESSION_EXPIRED', 'Session expired. Please register again.', 400);
         }
         sendSuccess(res, { email: req.body.email }, 'OTP resent successfully.');
     } catch (err) {
@@ -58,15 +80,18 @@ const resendOtp = async (req, res, next) => {
 const register = async (req, res, next) => {
     try {
         if (serverConfig.isProduction) {
-            return res.status(403).json({
-                success: false,
-                message: 'Direct registration is disabled. Please register using email OTP verification.',
-            });
+            return sendError(
+                res,
+                'FORBIDDEN',
+                'Direct registration is disabled. Please register using email OTP verification.',
+                403
+            );
         }
         const user = await authService.registerDirectly(req.body);
         const token = generateToken(user._id);
-        
-        setTokenCookie(res, token);
+        const { rawToken } = await authService.issueRefreshToken(user._id);
+
+        setAuthCookies(res, token, rawToken);
         sendSuccess(res, { user, token }, 'Registration successful', 201);
     } catch (err) {
         next(err);
@@ -78,15 +103,16 @@ const login = async (req, res, next) => {
     try {
         const { email, password } = req.body;
         const result = await authService.loginUser(email, password);
-        
+
         if (result.requires2FA) {
             return sendSuccess(res, { requires2FA: true, email: result.email }, '2FA OTP sent to email', 200);
         }
 
         const { user } = result;
         const token = generateToken(user._id);
-        
-        setTokenCookie(res, token);
+        const { rawToken } = await authService.issueRefreshToken(user._id);
+
+        setAuthCookies(res, token, rawToken);
         sendSuccess(res, { user, token }, 'Login successful');
     } catch (err) {
         next(err);
@@ -97,16 +123,28 @@ const login = async (req, res, next) => {
 const verify2FALogin = async (req, res, next) => {
     try {
         const { email, otp } = req.body;
-        if (!email || !otp) {
-            return res.status(400).json({ message: 'Email and OTP are required' });
-        }
-
         const user = await authService.verify2FALogin(email, otp);
         const token = generateToken(user._id);
-        
-        setTokenCookie(res, token);
+        const { rawToken } = await authService.issueRefreshToken(user._id);
+
+        setAuthCookies(res, token, rawToken);
         sendSuccess(res, { user, token }, 'Login successful');
     } catch (err) {
+        next(err);
+    }
+};
+
+/** Rotate refresh token and issue a fresh short-lived access token */
+const refresh = async (req, res, next) => {
+    try {
+        const incoming = req.cookies?.refreshToken || req.body?.refreshToken;
+        const { user, refreshToken } = await authService.rotateRefreshToken(incoming);
+        const token = generateToken(user._id);
+
+        setAuthCookies(res, token, refreshToken);
+        sendSuccess(res, { user, token }, 'Session refreshed');
+    } catch (err) {
+        clearAuthCookies(res);
         next(err);
     }
 };
@@ -127,7 +165,8 @@ const changePassword = async (req, res, next) => {
     try {
         const { currentPassword, newPassword } = req.body;
         await authService.changePassword(req.user._id, currentPassword, newPassword);
-        sendSuccess(res, null, 'Password updated successfully');
+        clearAuthCookies(res);
+        sendSuccess(res, null, 'Password updated successfully. Please log in again.');
     } catch (err) {
         next(err);
     }
@@ -160,23 +199,25 @@ const adminLogin = async (req, res, next) => {
         const { username, password } = req.body;
         const admin = await authService.loginAdmin(username, password);
         const token = generateToken(admin._id);
-        
-        setTokenCookie(res, token);
+        const { rawToken } = await authService.issueRefreshToken(admin._id);
+
+        setAuthCookies(res, token, rawToken);
         sendSuccess(res, { token, user: admin }, 'Admin logged in');
     } catch (err) {
         next(err);
     }
 };
 
-/** Logout */
-const logout = (req, res) => {
-    res.cookie('jwt', '', {
-        httpOnly: true,
-        secure: serverConfig.isProduction,
-        sameSite: serverConfig.isProduction ? 'none' : 'strict',
-        expires: new Date(0),
-    });
-    sendSuccess(res, null, 'Logged out successfully');
+/** Logout — revokes current refresh token and clears auth cookies */
+const logout = async (req, res, next) => {
+    try {
+        const incoming = req.cookies?.refreshToken || req.body?.refreshToken;
+        await authService.revokeRefreshToken(incoming);
+        clearAuthCookies(res);
+        sendSuccess(res, null, 'Logged out successfully');
+    } catch (err) {
+        next(err);
+    }
 };
 
 /** Get current authenticated user (session check) */
@@ -194,6 +235,7 @@ module.exports = {
     register,
     login,
     verify2FALogin,
+    refresh,
     toggle2FA,
     changePassword, forgotPassword, resetPassword,
     adminLogin, logout, getMe

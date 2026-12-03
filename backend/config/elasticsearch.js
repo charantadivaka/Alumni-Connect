@@ -1,8 +1,9 @@
 'use strict';
 
 const { Client } = require('@elastic/elasticsearch');
+const { elasticsearch: esConfig, server: serverConfig } = require('../shared/config');
 
-const ELASTICSEARCH_NODE = process.env.ELASTICSEARCH_NODE || 'http://localhost:9200';
+const ELASTICSEARCH_NODE = esConfig.node || 'http://localhost:9200';
 
 let esClient = null;
 let isConnected = false;
@@ -12,7 +13,7 @@ let isConnected = false;
  */
 const initElasticsearch = async () => {
     // If not in production and no explicit node provided, skip to avoid spamming connection errors
-    if (!process.env.ELASTICSEARCH_NODE && process.env.NODE_ENV !== 'production') {
+    if (!esConfig.node && !serverConfig.isProduction) {
         console.log('📦 Elasticsearch not configured. Search sync is disabled for development.');
         esClient = null;
         isConnected = false;
@@ -20,11 +21,12 @@ const initElasticsearch = async () => {
     }
 
     try {
+        const isTest = serverConfig.nodeEnv === 'test';
         const client = new Client({
             node: ELASTICSEARCH_NODE,
-            auth: process.env.ELASTICSEARCH_API_KEY ? { apiKey: process.env.ELASTICSEARCH_API_KEY } : undefined,
-            maxRetries: process.env.NODE_ENV === 'test' ? 0 : 3,
-            requestTimeout: process.env.NODE_ENV === 'test' ? 1000 : 5000,
+            auth: esConfig.apiKey ? { apiKey: esConfig.apiKey } : undefined,
+            maxRetries: isTest ? 0 : 3,
+            requestTimeout: isTest ? 1000 : 5000,
         });
 
         // Ping to test connectivity before assuming client is alive

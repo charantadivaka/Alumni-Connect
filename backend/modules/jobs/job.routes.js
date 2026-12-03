@@ -7,6 +7,33 @@ const { protect, roleCheck } = require('../../middleware/authMiddleware');
 const validate = require('../../middleware/validate');
 const { cacheMiddleware } = require('../../config/redis');
 
+/**
+ * @swagger
+ * tags:
+ *   name: Jobs
+ *   description: Job board postings and management
+ * /api/jobs:
+ *   get:
+ *     summary: List active jobs with search, filter, and bounded pagination
+ *     tags: [Jobs]
+ *     responses:
+ *       200: { description: Paginated jobs list }
+ *   post:
+ *     summary: Create a job posting (Alumni/Admin only)
+ *     tags: [Jobs]
+ *     responses:
+ *       201: { description: Job created }
+ * /api/jobs/{id}:
+ *   get:
+ *     summary: Get a single active job by ID
+ *     tags: [Jobs]
+ *   put:
+ *     summary: Update an existing job posting (Owner/Admin)
+ *     tags: [Jobs]
+ *   delete:
+ *     summary: Delete a job posting (Owner/Admin)
+ *     tags: [Jobs]
+ */
 // Public endpoints (if caching, adjust accordingly)
 router.get('/', cacheMiddleware(300), jobController.getJobs);
 router.get('/:id', jobController.getJobById);

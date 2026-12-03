@@ -1,6 +1,7 @@
 const nodemailer = require('nodemailer');
 
 const emailQueueModule = require('../shared/jobs/email.queue');
+const { email: emailConfig } = require('../shared/config');
 
 /**
  * Creates a nodemailer transporter.
@@ -8,14 +9,14 @@ const emailQueueModule = require('../shared/jobs/email.queue');
  */
 const createTransporter = async () => {
     // If real SMTP credentials are configured, use them
-    if (process.env.SMTP_USER && process.env.SMTP_PASS) {
+    if (emailConfig.isConfigured) {
         return nodemailer.createTransport({
-            host:   process.env.SMTP_HOST   || 'smtp.gmail.com',
-            port:   Number(process.env.SMTP_PORT) || 587,
-            secure: process.env.SMTP_SECURE === 'true',
+            host:   emailConfig.host,
+            port:   emailConfig.port,
+            secure: emailConfig.secure,
             auth: {
-                user: process.env.SMTP_USER,
-                pass: process.env.SMTP_PASS,
+                user: emailConfig.user,
+                pass: emailConfig.pass,
             },
         });
     }
@@ -100,7 +101,7 @@ const _sendOtpEmail = async (toEmail, otp, name = 'there') => {
 </html>`;
 
     const info = await transporter.sendMail({
-        from:    `"AlumniConnect" <${process.env.SMTP_USER || 'noreply@alumniconnect.dev'}>`,
+        from:    emailConfig.from,
         to:      toEmail,
         subject: 'Your AlumniConnect Verification Code',
         html,
@@ -177,7 +178,7 @@ const _sendPasswordResetEmail = async (toEmail, resetLink, name = 'there') => {
 </html>`;
 
     const info = await transporter.sendMail({
-        from:    `"AlumniConnect" <${process.env.SMTP_USER || 'noreply@alumniconnect.dev'}>`,
+        from:    emailConfig.from,
         to:      toEmail,
         subject: 'Reset Your AlumniConnect Password',
         html,
@@ -196,11 +197,11 @@ const _sendPasswordResetEmail = async (toEmail, resetLink, name = 'there') => {
  * Internal worker function: Sends an email when a mentorship session is accepted.
  */
 const _sendMentorshipAcceptedEmail = async (studentEmail, studentName, alumniName, topic) => {
-    if (!process.env.SMTP_USER) return; // only fire if SMTP is configured
+    if (!emailConfig.isConfigured) return; // only fire if SMTP is configured
     try {
         const transporter = await createTransporter();
         await transporter.sendMail({
-            from:    `"AlumniConnect" <${process.env.SMTP_USER}>`,
+            from:    emailConfig.from,
             to:      studentEmail,
             subject: `Your mentorship session with ${alumniName} is confirmed!`,
             html: `<p>Hi ${studentName},</p>
@@ -217,11 +218,11 @@ const _sendMentorshipAcceptedEmail = async (studentEmail, studentName, alumniNam
  * Internal worker function: Sends an email to alumni when a student applies for their job.
  */
 const _sendJobApplicationEmail = async (alumniEmail, alumniName, studentName, jobTitle) => {
-    if (!process.env.SMTP_USER) return; // only fire if SMTP is configured
+    if (!emailConfig.isConfigured) return; // only fire if SMTP is configured
     try {
         const transporter = await createTransporter();
         await transporter.sendMail({
-            from:    `"AlumniConnect" <${process.env.SMTP_USER}>`,
+            from:    emailConfig.from,
             to:      alumniEmail,
             subject: `New application for "${jobTitle}"`,
             html: `<p>Hi ${alumniName},</p>

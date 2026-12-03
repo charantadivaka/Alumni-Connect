@@ -2,6 +2,26 @@ const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const College = require('../models/College');
 const { jwt: jwtConfig } = require('../shared/config');
+const { getRedisClient } = require('../config/redis');
+
+const COLLEGE_STATUS_TTL_SEC = 60;
+
+const getCollegeStatus = async (collegeId) => {
+    const rc = getRedisClient();
+    const cacheKey = `college:status:${collegeId}`;
+    if (rc && !rc.isDummy) {
+        try {
+            const cached = await rc.get(cacheKey);
+            if (cached) return JSON.parse(cached);
+        } catch (_) { /* fallback to DB */ }
+    }
+
+    const college = await College.findById(collegeId).select('subscriptionStatus name').lean();
+    if (college && rc && !rc.isDummy) {
+        rc.setex(cacheKey, COLLEGE_STATUS_TTL_SEC, JSON.stringify(college)).catch(() => {});
+    }
+    return college;
+};
 
 const protect = async (req, res, next) => {
     try {
@@ -37,11 +57,9 @@ const protect = async (req, res, next) => {
             }
         }
 
-        // Student Access Control: check college subscription status
+        // Student Access Control: check college subscription status (Redis-cached 60s)
         if (user.role === 'student' && user.college) {
-            // Populate college status — stored on req.college, NOT on user.college,
-            // to avoid replacing the ObjectId reference and breaking downstream comparisons.
-            const college = await College.findById(user.college).select('subscriptionStatus name').lean();
+            const college = await getCollegeStatus(user.college);
             if (college) {
                 req.college = college; // Available to routes that need the college status
                 if (college.subscriptionStatus !== 'Active') {

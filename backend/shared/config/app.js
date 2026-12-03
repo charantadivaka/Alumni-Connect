@@ -29,8 +29,10 @@ const config = {
     // ── JWT ───────────────────────────────────────────────────────────────────────
     jwt: {
         secret: process.env.JWT_SECRET,
-        expiresIn: '30d',
-        cookieMaxAge: 30 * 24 * 60 * 60 * 1000, // 30 days in ms
+        expiresIn: process.env.JWT_ACCESS_EXPIRES_IN || '15m',
+        cookieMaxAge: 15 * 60 * 1000, // 15 minutes in ms
+        refreshExpiresInDays: 7,
+        refreshCookieMaxAge: 7 * 24 * 60 * 60 * 1000, // 7 days in ms
     },
 
     // ── Redis ─────────────────────────────────────────────────────────────────────
@@ -38,6 +40,12 @@ const config = {
         url: process.env.REDIS_URL || null,
         host: process.env.REDIS_HOST || 'localhost',
         port: parseInt(process.env.REDIS_PORT, 10) || 6379,
+    },
+
+    // ── Elasticsearch ─────────────────────────────────────────────────────────────
+    elasticsearch: {
+        node: process.env.ELASTICSEARCH_NODE || null,
+        apiKey: process.env.ELASTICSEARCH_API_KEY || null,
     },
 
     // ── Cloudinary ───────────────────────────────────────────────────────────────

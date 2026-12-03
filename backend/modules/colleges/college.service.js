@@ -8,6 +8,14 @@
 
 const College = require('../../models/College');
 const { compileSafePattern } = require('../../shared/utils/safeRegex');
+const { getRedisClient } = require('../../config/redis');
+
+const invalidateCollegeStatusCache = async (collegeId) => {
+    const rc = getRedisClient();
+    if (rc && !rc.isDummy) {
+        await rc.del(`college:status:${collegeId}`).catch(() => {});
+    }
+};
 
 /** Get all active colleges (public use). */
 const getActiveColleges = async () => {
@@ -69,6 +77,7 @@ const updateCollege = async (collegeId, data) => {
     );
 
     if (!college) throw Object.assign(new Error('College not found'), { statusCode: 404 });
+    await invalidateCollegeStatusCache(collegeId);
     return college;
 };
 
@@ -76,6 +85,7 @@ const updateCollege = async (collegeId, data) => {
 const deleteCollege = async (collegeId) => {
     const college = await College.findByIdAndDelete(collegeId);
     if (!college) throw Object.assign(new Error('College not found'), { statusCode: 404 });
+    await invalidateCollegeStatusCache(collegeId);
 };
 
 /** Validate a roll number against a college's pattern (utility). */
@@ -187,6 +197,7 @@ const renewSubscription = async (id, renewalData) => {
     });
 
     await college.save();
+    await invalidateCollegeStatusCache(id);
     return college;
 };
 

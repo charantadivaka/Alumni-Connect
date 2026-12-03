@@ -9,6 +9,7 @@ const mongoSanitize = require('express-mongo-sanitize');
 
 dotenv.config();
 
+const config = require('./shared/config');
 const connectDB = require('./config/db');
 const { errorHandler } = require('./middleware/errorMiddleware');
 const requestId = require('./shared/middleware/requestId');
@@ -68,7 +69,7 @@ app.use('/api/', globalLimiter);
 
 // ── CORS ─────────────────────────────────────────────────────────────────────
 const allowedOrigins = [
-    process.env.CLIENT_URL || 'http://localhost:5173',
+    config.server.clientUrl,
     'http://127.0.0.1:5173',
 ];
 app.use(cors({
@@ -127,20 +128,20 @@ app.use(errorHandler);
 // ── Socket.io logic moved to shared/events/socketManager.js ─────────────────
 
 // ── Startup Warnings ─────────────────────────────────────────────────────────
-if (!process.env.CLOUDINARY_CLOUD_NAME) {
+if (!config.cloudinary.isConfigured) {
     console.warn('⚠️  [WARNING] CLOUDINARY_CLOUD_NAME is not set.');
     console.warn('   Files (profile pics, resumes) will be stored as base64 in MongoDB.');
     console.warn('   This is NOT suitable for production. Set Cloudinary credentials in .env.');
 }
 
-if (!process.env.REDIS_URL && !process.env.REDIS_HOST) {
+if (!config.redis.url && !process.env.REDIS_HOST) {
     console.warn('⚠️  [WARNING] Redis is not configured. OTP store is in-memory (not scalable).');
 }
 
-if (process.env.NODE_ENV !== 'production') {
+if (config.server.isDevelopment) {
     console.warn('⚠️  [WARNING] Running in development mode.');
 }
 
 // ── Start server ───────────────────────────────────────────────────────────────
-const PORT = process.env.PORT || 5000;
+const PORT = config.server.port;
 server.listen(PORT, () => console.log(`🚀 Server: http://localhost:${PORT}`));

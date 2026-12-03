@@ -9,12 +9,11 @@
 
 const Notification = require('../../models/Notification');
 const { invalidatePattern } = require('../../config/redis');
+const { parsePagination } = require('../../shared/utils/pagination');
 
 /** Get notifications for a user (paginated). */
 const getMyNotifications = async (userId, query) => {
-    const page  = parseInt(query.page, 10) || 1;
-    const limit = parseInt(query.limit, 10) || 20;
-    const skip  = (page - 1) * limit;
+    const { limit, skip } = parsePagination(query, 20, 100);
 
     const [total, notifications] = await Promise.all([
         Notification.countDocuments({ user: userId }),
@@ -37,7 +36,7 @@ const markAsRead = async (notificationId, userId) => {
     
     if (!notification) throw Object.assign(new Error('Notification not found'), { statusCode: 404 });
     
-    await invalidatePattern('__express__:*:/api/notifications*').catch(() => {});
+    await invalidatePattern(`__express__:${userId}:/api/notifications*`).catch(() => {});
     return notification;
 };
 
@@ -48,7 +47,7 @@ const markAllAsRead = async (userId) => {
         { isRead: true }
     );
     
-    await invalidatePattern('__express__:*:/api/notifications*').catch(() => {});
+    await invalidatePattern(`__express__:${userId}:/api/notifications*`).catch(() => {});
 };
 
 module.exports = { getMyNotifications, markAsRead, markAllAsRead };

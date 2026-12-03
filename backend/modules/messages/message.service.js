@@ -10,6 +10,17 @@ const Message = require('../../models/Message');
 const Connection = require('../../models/Connection');
 const User = require('../../models/User');
 const mongoose = require('mongoose');
+const { BadRequestError, ForbiddenError, NotFoundError } = require('../../shared/utils/AppError');
+
+const isSafeAttachmentUrl = (url) => {
+    if (!url) return true;
+    if (typeof url !== 'string') return false;
+    return (
+        /^https?:\/\/.+/i.test(url) ||
+        /^data:image\/(jpeg|png|webp|gif);base64,/i.test(url) ||
+        /^data:application\/pdf;base64,/i.test(url)
+    );
+};
 
 /** Get all conversation threads for current user (aggregated). */
 const getThreads = async (userId) => {
@@ -84,9 +95,10 @@ const getThreads = async (userId) => {
     return threads;
 };
 
-/** Get full conversation between two users. */
-const getConversation = async (userId1, userId2) => {
-    return Message.find({
+/** Get full conversation between two users (bounded to latest 200 messages). */
+const getConversation = async (userId1, userId2, limit = 200) => {
+    const safeLimit = Math.min(200, Math.max(1, parseInt(limit, 10) || 200));
+    const msgs = await Message.find({
         $or: [
             { sender: userId1, receiver: userId2 },
             { sender: userId2, receiver: userId1 },
@@ -94,7 +106,10 @@ const getConversation = async (userId1, userId2) => {
         deletedBy: { $ne: userId1 }
     })
     .populate('replyTo', 'text sender fileUrl fileType isDeleted')
-    .sort({ createdAt: 1 });
+    .sort({ createdAt: -1 })
+    .limit(safeLimit);
+
+    return msgs.reverse();
 };
 
 /**
@@ -102,8 +117,16 @@ const getConversation = async (userId1, userId2) => {
  * Enforces that sender and receiver must have an 'Accepted' connection.
  */
 const saveMessage = async (senderId, receiverId, data) => {
+    const { text, replyTo, fileUrl, fileType, fileName } = data;
+    if ((!text || !String(text).trim()) && !fileUrl) {
+        throw new BadRequestError('Message text or attachment is required.');
+    }
+    if (!isSafeAttachmentUrl(fileUrl)) {
+        throw new BadRequestError('Unsupported or unsafe attachment URL.');
+    }
+
     const receiver = await User.findById(receiverId);
-    if (!receiver) throw Object.assign(new Error('Receiver not found'), { statusCode: 404 });
+    if (!receiver) throw new NotFoundError('Receiver not found');
 
     const connection = await Connection.findOne({
         $or: [
@@ -114,21 +137,19 @@ const saveMessage = async (senderId, receiverId, data) => {
     });
 
     if (!connection) {
-        throw Object.assign(new Error('You must be connected to message this person.'), { statusCode: 403 });
+        throw new ForbiddenError('You must be connected to message this person.');
     }
 
     // Check if blocked
     const sender = await User.findById(senderId);
     if (sender.blockedUsers?.includes(receiverId) || receiver.blockedUsers?.includes(senderId)) {
-        throw Object.assign(new Error('Messaging restricted due to block.'), { statusCode: 403 });
+        throw new ForbiddenError('Messaging restricted due to block.');
     }
-
-    const { text, replyTo, fileUrl, fileType, fileName } = data;
 
     const msg = await Message.create({ 
         sender: senderId, 
         receiver: receiverId, 
-        text,
+        text: text ? String(text).trim() : '',
         replyTo: replyTo || null,
         fileUrl: fileUrl || '',
         fileType: fileType || '',

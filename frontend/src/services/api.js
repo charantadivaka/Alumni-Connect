@@ -16,7 +16,37 @@
 
 const BASE = '/api';
 
-const request = async (method, path, body = null, signal = null) => {
+const NO_REFRESH_PATHS = [
+  '/auth/login',
+  '/auth/admin/login',
+  '/auth/refresh',
+  '/auth/logout',
+  '/auth/verify-2fa-login',
+  '/auth/verify-otp',
+  '/auth/send-otp',
+];
+
+let refreshPromise = null;
+
+/**
+ * Deduplicated session refresh — ensures concurrent 401 responses share a
+ * single POST /api/auth/refresh call so refresh token rotation never races.
+ */
+export const refreshSession = async () => {
+  if (refreshPromise) return refreshPromise;
+  refreshPromise = fetch(`${BASE}/auth/refresh`, {
+    method: 'POST',
+    credentials: 'include',
+  })
+    .then((res) => res.ok)
+    .catch(() => false)
+    .finally(() => {
+      refreshPromise = null;
+    });
+  return refreshPromise;
+};
+
+const request = async (method, path, body = null, signal = null, isRetry = false) => {
   const opts = {
     method,
     credentials: 'include',
@@ -29,7 +59,19 @@ const request = async (method, path, body = null, signal = null) => {
     opts.body = JSON.stringify(body);
   }
 
-  const res = await fetch(`${BASE}${path}`, opts);
+  let res = await fetch(`${BASE}${path}`, opts);
+
+  if (
+    res.status === 401 &&
+    !isRetry &&
+    !NO_REFRESH_PATHS.some((p) => path.startsWith(p))
+  ) {
+    const refreshed = await refreshSession();
+    if (refreshed) {
+      return request(method, path, body, signal, true);
+    }
+  }
+
   const contentType = res.headers.get('content-type');
   const json = contentType?.includes('application/json') ? await res.json() : null;
 

@@ -195,6 +195,15 @@ const validateToggle2FA = validateZod(z.object({
     }),
 }));
 
+const validateCreateSlot = validateZod(z.object({
+    body: z.object({
+        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Valid slot date (YYYY-MM-DD) is required'),
+        startTime: z.string().regex(/^([01]\d|2[0-3]):([0-5]\d)$/, 'Valid start time (HH:MM) is required'),
+        duration: z.coerce.number().int().min(15).max(180).optional(),
+        type: z.enum(['Mentorship', 'MockInterview', 'Both']).optional(),
+    }),
+}));
+
 module.exports = {
     validateZod,
     validateLogin,
@@ -212,4 +221,5 @@ module.exports = {
     validateVerifyOtp,
     validateResendOtp,
     validateToggle2FA,
+    validateCreateSlot,
 };

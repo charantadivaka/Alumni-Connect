@@ -24,6 +24,7 @@ setInterval(() => {
 }, 15 * 60 * 1000);
 
 const { escapeRegex } = require('../../shared/utils/escapeRegex');
+const { parsePagination } = require('../../shared/utils/pagination');
 
 /** Build filter scoped to user's college (admins see all). */
 const buildThreadFilter = (user, query) => {
@@ -93,9 +94,7 @@ const checkSpam = (userId, content) => {
 /** Get paginated threads. */
 const getThreads = async (user, query) => {
     const filter = buildThreadFilter(user, query);
-    const page   = parseInt(query.page, 10) || 1;
-    const limit  = parseInt(query.limit, 10) || 50;
-    const skip   = (page - 1) * limit;
+    const { limit, skip } = parsePagination(query, 50, 100);
 
     let sortObj = { isPinned: -1, createdAt: -1 };
     if (query.sort === 'upvoted') {

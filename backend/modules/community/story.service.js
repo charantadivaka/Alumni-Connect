@@ -7,12 +7,9 @@
  */
 
 const Story = require('../../models/Story');
-const { invalidatePattern } = require('../../config/redis');
 const { checkAndAwardBadges } = require('../../utils/badgeService');
-
-const STORY_CACHE_PATTERN = '__express__:*:/api/stories*';
-
 const { escapeRegex } = require('../../shared/utils/escapeRegex');
+const { parsePagination } = require('../../shared/utils/pagination');
 
 /** Get all published stories (filtered by college if user is student/alumni). */
 const getStories = async (user, query) => {
@@ -41,9 +38,7 @@ const getStories = async (user, query) => {
         }
     }
 
-    const page  = parseInt(query.page, 10) || 1;
-    const limit = parseInt(query.limit, 10) || 20;
-    const skip  = (page - 1) * limit;
+    const { limit, skip } = parsePagination(query, 20, 100);
 
     let sortObj = { createdAt: -1 };
     if (query.sort === 'trending') {
@@ -82,7 +77,6 @@ const createStory = async (data, user) => {
         college: user.college || null,
     });
 
-    await invalidatePattern(STORY_CACHE_PATTERN);
     checkAndAwardBadges(user._id.toString(), 'story_created').catch(() => {});
     return story;
 };
@@ -101,7 +95,6 @@ const likeStory = async (storyId, userId) => {
     
     story.likeCount = story.likes.length;
     await story.save();
-    await invalidatePattern(STORY_CACHE_PATTERN);
     return { likes: story.likes.length, liked: idx === -1 };
 };
 
@@ -115,7 +108,6 @@ const deleteStory = async (storyId, user) => {
     }
 
     await story.deleteOne();
-    await invalidatePattern(STORY_CACHE_PATTERN);
 };
 
 module.exports = { getStories, getMyStories, createStory, likeStory, deleteStory };

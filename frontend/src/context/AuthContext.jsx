@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { refreshSession } from '../services/api';
 
 const AuthContext = createContext(null);
 
@@ -15,7 +16,13 @@ export const AuthProvider = ({ children }) => {
   useEffect(() => {
     const verify = async () => {
       try {
-        const res = await fetch('/api/auth/me', { credentials: 'include' });
+        let res = await fetch('/api/auth/me', { credentials: 'include' });
+        if (res.status === 401) {
+          const refreshed = await refreshSession();
+          if (refreshed) {
+            res = await fetch('/api/auth/me', { credentials: 'include' });
+          }
+        }
         if (res.ok) {
           const json = await res.json();
           // Backend returns { success, data: <user> } — unwrap manually since we're using raw fetch here

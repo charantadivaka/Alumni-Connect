@@ -1,0 +1,92 @@
+'use strict';
+
+/**
+ * Mentor Slot Service
+ * ───────────────────
+ * Business logic for alumni availability slots, overlap checks, and deletion.
+ */
+
+const MentorSlot = require('../../models/MentorSlot');
+const { BadRequestError, ForbiddenError, NotFoundError } = require('../../shared/utils/AppError');
+
+const VALID_TYPES = ['Mentorship', 'MockInterview', 'Both'];
+const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+const createSlot = async (data, alumniId) => {
+    const { date, startTime, duration, type } = data;
+
+    if (!date || !DATE_RE.test(String(date).trim())) {
+        throw new BadRequestError('Valid slot date (YYYY-MM-DD) is required.');
+    }
+    if (!startTime || !TIME_RE.test(String(startTime).trim())) {
+        throw new BadRequestError('Valid start time (HH:MM) is required.');
+    }
+
+    const todayStr = new Date().toISOString().split('T')[0];
+    if (date < todayStr) {
+        throw new BadRequestError('Cannot create an availability slot in the past.');
+    }
+
+    const dur = Number(duration) || 45;
+    if (!Number.isFinite(dur) || dur < 15 || dur > 180) {
+        throw new BadRequestError('Slot duration must be between 15 and 180 minutes.');
+    }
+
+    const slotType = type || 'Both';
+    if (!VALID_TYPES.includes(slotType)) {
+        throw new BadRequestError(`Slot type must be one of: ${VALID_TYPES.join(', ')}`);
+    }
+
+    const [newH, newM] = startTime.split(':').map(Number);
+    const newStart = newH * 60 + newM;
+    const newEnd = newStart + dur;
+
+    const existingSlots = await MentorSlot.find({ alumni: alumniId, date }).lean();
+    for (const slot of existingSlots) {
+        const [exH, exM] = slot.startTime.split(':').map(Number);
+        const exStart = exH * 60 + exM;
+        const exEnd = exStart + slot.duration;
+
+        if (newStart < exEnd && newEnd > exStart) {
+            throw new BadRequestError(
+                `Time slot conflicts with an existing slot: ${slot.startTime} (${slot.duration} min).`
+            );
+        }
+    }
+
+    return MentorSlot.create({
+        alumni: alumniId,
+        date,
+        startTime,
+        duration: dur,
+        type: slotType,
+    });
+};
+
+const getMySlots = async (alumniId) => {
+    return MentorSlot.find({ alumni: alumniId }).sort({ date: 1, startTime: 1 });
+};
+
+const getAlumniSlots = async (alumniId) => {
+    return MentorSlot.find({
+        alumni: alumniId,
+        isBooked: false,
+    }).sort({ date: 1, startTime: 1 });
+};
+
+const deleteSlot = async (slotId, alumniId) => {
+    const slot = await MentorSlot.findById(slotId);
+    if (!slot) throw new NotFoundError('Slot not found');
+
+    if (slot.alumni.toString() !== alumniId.toString()) {
+        throw new ForbiddenError('Not authorized');
+    }
+    if (slot.isBooked) {
+        throw new BadRequestError('Cannot delete a booked slot');
+    }
+
+    await slot.deleteOne();
+};
+
+module.exports = { createSlot, getMySlots, getAlumniSlots, deleteSlot };

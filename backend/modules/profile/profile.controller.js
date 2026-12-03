@@ -45,12 +45,14 @@ const deleteAccount = async (req, res, next) => {
     try {
         await profileService.deleteAccount(req.user._id);
         // Clear cookie with matching security flags since account is gone
-        res.cookie('jwt', '', {
+        const clearOpts = {
             httpOnly: true,
             secure: serverConfig.isProduction,
             sameSite: serverConfig.isProduction ? 'none' : 'strict',
             expires: new Date(0),
-        });
+        };
+        res.cookie('jwt', '', clearOpts);
+        res.cookie('refreshToken', '', { ...clearOpts, path: '/api/auth' });
         sendSuccess(res, null, 'Account deleted successfully');
     } catch (err) {
         next(err);
