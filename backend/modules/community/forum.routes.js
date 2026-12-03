@@ -4,13 +4,14 @@ const express = require('express');
 const router = express.Router();
 const forumController = require('./forum.controller');
 const { protect } = require('../../middleware/authMiddleware');
+const validate = require('../../middleware/validate');
 
 router.use(protect);
 
 router.get('/', forumController.getThreads);
 router.get('/:id', forumController.getThreadById);
 
-router.post('/', forumController.createThread);
+router.post('/', validate.validateCreateThread, forumController.createThread);
 router.put('/:id', forumController.editThread);
 router.delete('/:id', forumController.deleteThread);
 

@@ -29,24 +29,30 @@ const JobBoard = () => {
   const [selectedJob, setSelectedJob] = useState(null);
 
   useEffect(() => {
+    const controller = new AbortController();
+
     const fetchData = async () => {
       try {
         setLoading(true);
         const [jobsData, bks] = await Promise.all([
-          jobService.getAll({ search: debouncedSearch, page: currentPage, limit: JOBS_PER_PAGE }),
-          bookmarkService.getAll('Job')
+          jobService.getAll({ search: debouncedSearch, page: currentPage, limit: JOBS_PER_PAGE }, controller.signal),
+          bookmarkService.getAll('Job', controller.signal),
         ]);
         setJobs(jobsData.jobs || jobsData || []);
         setTotalPages(jobsData.totalPages || 1);
         setBookmarks(new Set(bks.map(b => b.refId)));
       } catch (err) {
+        if (err.name === 'AbortError') return; // stale request cancelled — ignore
         console.error('[JobBoard] Fetch failed:', err);
         setError(err.message);
       } finally {
         setLoading(false);
       }
     };
+
     fetchData();
+
+    return () => controller.abort(); // cancel both in-flight requests on cleanup
   }, [currentPage, debouncedSearch]);
 
   // When search term changes, reset to page 1 (tracked via ref to avoid double-fetch)

@@ -70,6 +70,19 @@ const getAllEvents = async (user, query) => {
     return { events, total };
 };
 
+const EVENT_ALLOWED_FIELDS = ['title', 'description', 'category', 'date', 'location', 'link', 'banner'];
+const EVENT_UPDATE_ALLOWED_FIELDS = [...EVENT_ALLOWED_FIELDS, 'status'];
+
+const pickFields = (data, allowed) => {
+    const out = {};
+    for (const key of allowed) {
+        if (Object.prototype.hasOwnProperty.call(data, key) && data[key] !== undefined) {
+            out[key] = data[key];
+        }
+    }
+    return out;
+};
+
 /**
  * Create an event.
  */
@@ -91,8 +104,9 @@ const createEvent = async (data, user) => {
         );
     }
 
+    const safeData = pickFields(data, EVENT_ALLOWED_FIELDS);
     const event = await Event.create({
-        ...data,
+        ...safeData,
         createdBy: user._id,
         college:   user.college || null,
     });
@@ -114,7 +128,8 @@ const updateEvent = async (eventId, data, user) => {
         throw Object.assign(new Error('Not authorized to edit this event'), { statusCode: 403 });
     }
 
-    Object.assign(event, data);
+    const safeData = pickFields(data, EVENT_UPDATE_ALLOWED_FIELDS);
+    Object.assign(event, safeData);
     await event.save();
     
     await invalidatePattern(EVENT_CACHE_PATTERN);

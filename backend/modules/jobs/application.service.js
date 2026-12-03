@@ -9,12 +9,14 @@
 
 const JobApplication = require('../../models/JobApplication');
 const Job = require('../../models/Job');
+const Resume = require('../../models/Resume');
+const { sendJobApplicationEmail } = require('../../utils/emailService');
 
 const VALID_STAGES = ['Applied', 'Under Review', 'Interview', 'Offer', 'Rejected'];
 
 /**
  * Apply for a job.
- * Validates job existence, activity, and no-duplicate application.
+ * Validates job existence, activity, resume ownership, and no-duplicate application.
  * Returns { application, job } so the caller can trigger notifications.
  */
 const applyForJob = async (data, applicantUser) => {
@@ -26,6 +28,13 @@ const applyForJob = async (data, applicantUser) => {
     const job = await Job.findById(jobId).populate('postedBy', 'name email');
     if (!job || job.status !== 'Active') {
         throw Object.assign(new Error('Job not found or closed'), { statusCode: 404 });
+    }
+
+    if (resumeId) {
+        const resume = await Resume.findById(resumeId).select('student');
+        if (!resume || resume.student.toString() !== applicantUser._id.toString()) {
+            throw Object.assign(new Error('Invalid resume selected'), { statusCode: 403 });
+        }
     }
 
     const existing = await JobApplication.findOne({ job: jobId, applicant: applicantUser._id });
@@ -49,6 +58,15 @@ const applyForJob = async (data, applicantUser) => {
         cvFileName:  cvFileName  || '',
         stageHistory: [{ stage: 'Applied' }],
     });
+
+    if (job.postedBy?.email) {
+        sendJobApplicationEmail(
+            job.postedBy.email,
+            job.postedBy.name || 'Alumni',
+            applicantUser.name || name || 'A student',
+            job.title
+        ).catch(() => {});
+    }
 
     return { application, job };
 };
@@ -101,6 +119,10 @@ const updateApplicationStage = async (applicationId, stage, note, alumniUser) =>
 
     if (app.job.postedBy.toString() !== alumniUser._id.toString()) {
         throw Object.assign(new Error('Not authorized'), { statusCode: 403 });
+    }
+
+    if (app.isWithdrawn) {
+        throw Object.assign(new Error('Cannot update a withdrawn application'), { statusCode: 400 });
     }
 
     app.stage = stage;

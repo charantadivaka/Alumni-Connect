@@ -131,8 +131,11 @@ const getThreadById = async (id) => {
 const createThread = async (data, user) => {
     checkSpam(user._id.toString(), data.content);
 
+    const { title, content, category } = data;
     const thread = await Forum.create({
-        ...data,
+        title,
+        content,
+        ...(category !== undefined && { category }),
         author:  user._id,
         college: user.college || null,
     });

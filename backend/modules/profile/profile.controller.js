@@ -2,6 +2,7 @@
 
 const profileService = require('./profile.service');
 const { sendSuccess } = require('../../shared/utils/response');
+const { server: serverConfig } = require('../../shared/config');
 
 const getMyProfile = async (req, res, next) => {
     try {
@@ -43,8 +44,13 @@ const uploadProfilePicture = async (req, res, next) => {
 const deleteAccount = async (req, res, next) => {
     try {
         await profileService.deleteAccount(req.user._id);
-        // Clear cookie since account is gone
-        res.cookie('jwt', '', { httpOnly: true, expires: new Date(0) });
+        // Clear cookie with matching security flags since account is gone
+        res.cookie('jwt', '', {
+            httpOnly: true,
+            secure: serverConfig.isProduction,
+            sameSite: serverConfig.isProduction ? 'none' : 'strict',
+            expires: new Date(0),
+        });
         sendSuccess(res, null, 'Account deleted successfully');
     } catch (err) {
         next(err);

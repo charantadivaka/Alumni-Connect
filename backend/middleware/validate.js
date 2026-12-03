@@ -2,33 +2,51 @@ const { z } = require('zod');
 
 /**
  * Middleware that parses and validates req.body, req.query, req.params using Zod.
+ * Assigns validated objects back to req so unknown/unwanted properties are stripped.
  */
 const validateZod = (schema) => (req, res, next) => {
     try {
-        schema.parse({
+        const parsed = schema.parse({
             body: req.body,
             query: req.query,
             params: req.params,
         });
+        if (parsed.body !== undefined) req.body = parsed.body;
+        if (parsed.query !== undefined) req.query = parsed.query;
+        if (parsed.params !== undefined) req.params = parsed.params;
         next();
     } catch (err) {
         if (err instanceof z.ZodError) {
-            return res.status(400).json({ 
-                message: err.issues[0].message, 
-                errors: err.issues 
+            return res.status(400).json({
+                message: err.issues[0].message,
+                errors: err.issues,
             });
         }
         next(err);
     }
 };
 
-// ── Rule Sets (Zod Schemas) ──────────────────────────────────────────────────
+// ── Shared helpers ───────────────────────────────────────────────────────────
+const objectIdSchema = z.string().regex(/^[0-9a-fA-F]{24}$/, 'Valid ID is required');
+const safeUrlOrEmpty = z.string().refine(
+    (v) => v === '' || /^https?:\/\/.+/i.test(v),
+    { message: 'URL must start with http:// or https://' }
+);
+
+// ── Rule Sets (Zod v4 Schemas) ───────────────────────────────────────────────
 
 const validateLogin = validateZod(z.object({
     body: z.object({
         email: z.string().email('Valid email is required'),
-        password: z.string().min(1, 'Password is required')
-    })
+        password: z.string().min(1, 'Password is required'),
+    }),
+}));
+
+const validateAdminLogin = validateZod(z.object({
+    body: z.object({
+        username: z.string().min(1, 'Username is required'),
+        password: z.string().min(1, 'Password is required'),
+    }),
 }));
 
 const validateSendOtp = validateZod(z.object({
@@ -36,102 +54,157 @@ const validateSendOtp = validateZod(z.object({
         email: z.string().email('Valid email is required'),
         name: z.string().min(2, 'Name must be 2–100 characters').max(100, 'Name must be 2–100 characters'),
         password: z.string().min(6, 'Password must be 6–128 characters').max(128, 'Password must be 6–128 characters'),
-        role: z.enum(['student', 'alumni'], { errorMap: () => ({ message: 'Role must be student or alumni' }) })
-    })
+        role: z.enum(['student', 'alumni'], { error: 'Role must be student or alumni' }),
+        collegeRollNumber: z.string().max(100).optional(),
+        college: objectIdSchema.optional().nullable(),
+        skills: z.array(z.string().max(100)).max(50).optional(),
+        careerInterests: z.array(z.string().max(100)).max(50).optional(),
+        department: z.string().max(150).optional(),
+        graduationYear: z.coerce.number().int().min(1950).max(2040).optional(),
+        company: z.string().max(200).optional(),
+        designation: z.string().max(200).optional(),
+        industry: z.string().max(150).optional(),
+        linkedin: safeUrlOrEmpty.optional(),
+        bio: z.string().max(600).optional(),
+        idProof: z.string().optional(),
+        currentYear: z.coerce.number().int().min(1).max(10).optional(),
+        gpa: z.coerce.number().min(0).max(10).optional(),
+    }),
 }));
 
 const validateForgotPassword = validateZod(z.object({
     body: z.object({
-        email: z.string().email('Valid email is required')
-    })
+        email: z.string().email('Valid email is required'),
+    }),
 }));
 
 const validateResetPassword = validateZod(z.object({
     body: z.object({
         token: z.string().min(1, 'Reset token is required'),
-        newPassword: z.string().min(6, 'New password must be 6–128 characters').max(128, 'New password must be 6–128 characters')
-    })
+        newPassword: z.string().min(6, 'New password must be 6–128 characters').max(128, 'New password must be 6–128 characters'),
+    }),
 }));
 
 const validateChangePassword = validateZod(z.object({
     body: z.object({
         currentPassword: z.string().min(1, 'Current password is required'),
-        newPassword: z.string().min(6, 'New password must be 6–128 characters').max(128, 'New password must be 6–128 characters')
-    })
+        newPassword: z.string().min(6, 'New password must be 6–128 characters').max(128, 'New password must be 6–128 characters'),
+    }),
 }));
 
+const jobBodyFields = {
+    title: z.string().min(3, 'Job title must be 3–200 characters').max(200, 'Job title must be 3–200 characters'),
+    company: z.string().min(1, 'Company name is required').max(200, 'Company name is required'),
+    description: z.string().min(10, 'Description must be at least 10 characters'),
+    // 'Remote' is NOT a valid jobType — use the location field for remote work
+    jobType: z.enum(['Full-time', 'Part-time', 'Internship', 'Contract'], {
+        error: 'Invalid job type. Must be Full-time, Part-time, Internship, or Contract',
+    }).optional(),
+    companyWebsite: safeUrlOrEmpty.optional(),
+    companyLinkedin: safeUrlOrEmpty.optional(),
+    companyAddress: z.string().max(300).optional(),
+    location: z.string().max(200).optional(),
+    eligibilityCriteria: z.string().max(1000).optional(),
+    applicableBranch: z.string().max(200).optional(),
+    stipend: z.string().max(100).optional(),
+    ctc: z.string().max(100).optional(),
+    otherBenefits: z.string().max(1000).optional(),
+    descriptionFile: z.string().optional(),
+    descriptionFileName: z.string().max(255).optional(),
+    aboutCompany: z.string().max(3000).optional(),
+    selectionProcess: z.string().max(2000).optional(),
+    skills: z.array(z.string().max(100)).max(50).optional(),
+    salary: z.string().max(100).optional(),
+    applicationLink: safeUrlOrEmpty.optional(),
+    status: z.enum(['Active', 'Paused', 'Closed', 'Scheduled']).optional(),
+    deadline: z.string().optional().nullable(),
+    companyInsights: z.object({
+        culture: z.string().max(2000).optional(),
+        interviewTips: z.string().max(2000).optional(),
+        salaryRange: z.string().max(200).optional(),
+    }).optional(),
+};
+
 const validateCreateJob = validateZod(z.object({
-    body: z.object({
-        title: z.string().min(3, 'Job title must be 3–200 characters').max(200, 'Job title must be 3–200 characters'),
-        company: z.string().min(1, 'Company name is required').max(200, 'Company name is required'),
-        description: z.string().min(10, 'Description must be at least 10 characters'),
-        // 'Remote' is NOT a valid jobType — use the location field for remote work
-        jobType: z.enum(['Full-time', 'Part-time', 'Internship', 'Contract'], {
-            errorMap: () => ({ message: 'Invalid job type. Must be Full-time, Part-time, Internship, or Contract' })
-        }).optional()
-    })
+    body: z.object(jobBodyFields),
+}));
+
+const validateUpdateJob = validateZod(z.object({
+    body: z.object(jobBodyFields).partial(),
 }));
 
 const validateRequestSession = validateZod(z.object({
     body: z.object({
-        alumniId: z.string().regex(/^[0-9a-fA-F]{24}$/, 'Valid alumni ID is required'),
-        topic: z.string().min(3, 'Topic must be 3–300 characters').max(300, 'Topic must be 3–300 characters')
-    })
+        alumniId: objectIdSchema.refine(() => true, { message: 'Valid alumni ID is required' }),
+        topic: z.string().min(3, 'Topic must be 3–300 characters').max(300, 'Topic must be 3–300 characters'),
+        slotId: objectIdSchema.optional(),
+        goals: z.string().max(2000).optional(),
+    }),
 }));
 
 const validateCreateThread = validateZod(z.object({
     body: z.object({
         title: z.string().min(3, 'Thread title must be 3–300 characters').max(300, 'Thread title must be 3–300 characters'),
-        content: z.string().min(10, 'Content must be at least 10 characters')
-    })
+        content: z.string().min(10, 'Content must be at least 10 characters'),
+        category: z.enum(['Career', 'Technical', 'Campus', 'General', 'Interview Tips', 'Campus Life', 'Opportunities', 'Other']).optional(),
+    }),
 }));
 
 const validateCreateEvent = validateZod(z.object({
     body: z.object({
         title: z.string().min(3, 'Event title must be 3–200 characters').max(200, 'Event title must be 3–200 characters'),
         description: z.string().min(10, 'Description must be at least 10 characters'),
-        date: z.string().datetime({ message: 'Valid event date is required (ISO8601)' })
-    })
+        date: z.string().datetime({ message: 'Valid event date is required (ISO8601)' }),
+        category: z.enum(['Webinar', 'Career Fair', 'Networking', 'Workshop', 'Hackathon', 'Seminar', 'Tech Talk', 'Coding Contest', 'Other']).optional(),
+        location: z.string().max(200).optional(),
+        link: safeUrlOrEmpty.optional(),
+        banner: z.string().optional(),
+    }),
 }));
 
 const validateCreateStory = validateZod(z.object({
     body: z.object({
         title: z.string().min(3, 'Story title must be 3–200 characters').max(200, 'Story title must be 3–200 characters'),
-        content: z.string().min(30, 'Story content must be at least 30 characters')
-    })
+        content: z.string().min(30, 'Story content must be at least 30 characters'),
+        company: z.string().max(200).optional(),
+        role: z.string().max(200).optional(),
+        coverImage: z.string().optional(),
+        tags: z.array(z.string().max(50)).max(20).optional(),
+        category: z.enum(['Interview Experience', 'Career Journey', 'Placement Story', 'Internship', 'Career Advice', 'Higher Studies', 'Other']).optional(),
+    }),
 }));
 
-// MED-02: Previously verify-otp and resend-otp had NO validation middleware.
-// These schemas ensure malformed requests are rejected before hitting the service.
 const validateVerifyOtp = validateZod(z.object({
     body: z.object({
         email: z.string().email('Valid email is required'),
         otp: z.string()
             .length(6, 'OTP must be exactly 6 digits')
             .regex(/^\d+$/, 'OTP must be numeric'),
-    })
+    }),
 }));
 
 const validateResendOtp = validateZod(z.object({
     body: z.object({
         email: z.string().email('Valid email is required'),
-    })
+    }),
 }));
 
 const validateToggle2FA = validateZod(z.object({
     body: z.object({
-        isEnabled: z.boolean({ required_error: 'isEnabled (boolean) is required' })
-    })
+        isEnabled: z.boolean({ error: 'isEnabled (boolean) is required' }),
+    }),
 }));
 
 module.exports = {
     validateZod,
     validateLogin,
+    validateAdminLogin,
     validateSendOtp,
     validateForgotPassword,
     validateResetPassword,
     validateChangePassword,
     validateCreateJob,
+    validateUpdateJob,
     validateRequestSession,
     validateCreateThread,
     validateCreateEvent,

@@ -16,7 +16,7 @@ router.use(protect);
 
 router.post('/', roleCheck(['alumni', 'admin']), validate.validateCreateJob, jobController.createJob);
 router.get('/my/posts', roleCheck(['alumni']), jobController.getMyJobs);
-router.put('/:id', roleCheck(['alumni', 'admin']), validate.validateCreateJob, jobController.updateJob);
+router.put('/:id', roleCheck(['alumni', 'admin']), validate.validateUpdateJob, jobController.updateJob);
 router.delete('/:id', roleCheck(['alumni', 'admin']), jobController.deleteJob);
 router.patch('/:id/status', roleCheck(['alumni', 'admin']), jobController.updateJobStatus);
 router.post('/:id/duplicate', roleCheck(['alumni', 'admin']), jobController.duplicateJob);

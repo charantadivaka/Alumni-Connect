@@ -7,14 +7,29 @@
  */
 
 const Referral = require('../../models/Referral');
+const User = require('../../models/User');
+const Resume = require('../../models/Resume');
 const { checkAndAwardBadges } = require('../../utils/badgeService');
 
 /**
  * Request a referral (student).
+ * Validates alumni existence/role and resume ownership.
  * Returns { referral, alumniId } for notifications.
  */
 const requestReferral = async (data, studentUser) => {
     const { alumniId, jobTitle, company, message, resumeId } = data;
+
+    const alumni = await User.findById(alumniId).select('role isSuspended');
+    if (!alumni || alumni.role !== 'alumni' || alumni.isSuspended) {
+        throw Object.assign(new Error('Selected alumni mentor not found'), { statusCode: 404 });
+    }
+
+    if (resumeId) {
+        const resume = await Resume.findById(resumeId).select('student');
+        if (!resume || resume.student.toString() !== studentUser._id.toString()) {
+            throw Object.assign(new Error('Invalid resume selected'), { statusCode: 403 });
+        }
+    }
 
     const referral = await Referral.create({
         student:  studentUser._id,

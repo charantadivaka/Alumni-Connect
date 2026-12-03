@@ -30,6 +30,7 @@ const CommunityHub        = lazy(() => import('./pages/Student/CommunityHub'));
 const StudentMessages     = lazy(() => import('./pages/Student/Messages'));
 const SavedItems          = lazy(() => import('./pages/Student/SavedItems'));
 const StudentPublicProfile = lazy(() => import('./pages/Student/StudentPublicProfile'));
+const CollegeLocked       = lazy(() => import('./pages/Student/CollegeLocked'));
 
 // Alumni pages
 const AlumniDashboard        = lazy(() => import('./pages/Alumni/Dashboard'));
@@ -176,8 +177,9 @@ const App = () => {
           <Route path="/admin/analytics"     element={<RoleGuard role="admin"><Analytics /></RoleGuard>} />
 
           {/* ── Misc ── */}
-          <Route path="/unauthorized" element={<Unauthorized />} />
-          <Route path="*"             element={<NotFound />} />
+          <Route path="/college-locked" element={<CollegeLocked />} />
+          <Route path="/unauthorized"   element={<Unauthorized />} />
+          <Route path="*"               element={<NotFound />} />
         </Routes>
         </Suspense>
       </BrowserRouter>

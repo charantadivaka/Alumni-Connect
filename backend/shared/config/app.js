@@ -14,8 +14,8 @@
 const config = {
     // ── Server ──────────────────────────────────────────────────────────────────
     server: {
-        port:      parseInt(process.env.PORT, 10) || 5000,
-        nodeEnv:   process.env.NODE_ENV || 'development',
+        port: parseInt(process.env.PORT, 10) || 5000,
+        nodeEnv: process.env.NODE_ENV || 'development',
         clientUrl: process.env.CLIENT_URL || 'http://localhost:5173',
         isProduction: process.env.NODE_ENV === 'production',
         isDevelopment: process.env.NODE_ENV !== 'production',
@@ -28,14 +28,14 @@ const config = {
 
     // ── JWT ───────────────────────────────────────────────────────────────────────
     jwt: {
-        secret:    process.env.JWT_SECRET,
+        secret: process.env.JWT_SECRET,
         expiresIn: '30d',
         cookieMaxAge: 30 * 24 * 60 * 60 * 1000, // 30 days in ms
     },
 
     // ── Redis ─────────────────────────────────────────────────────────────────────
     redis: {
-        url:  process.env.REDIS_URL || null,
+        url: process.env.REDIS_URL || null,
         host: process.env.REDIS_HOST || 'localhost',
         port: parseInt(process.env.REDIS_PORT, 10) || 6379,
     },
@@ -43,36 +43,36 @@ const config = {
     // ── Cloudinary ───────────────────────────────────────────────────────────────
     cloudinary: {
         cloudName: process.env.CLOUDINARY_CLOUD_NAME || null,
-        apiKey:    process.env.CLOUDINARY_API_KEY || null,
+        apiKey: process.env.CLOUDINARY_API_KEY || null,
         apiSecret: process.env.CLOUDINARY_API_SECRET || null,
         isConfigured: !!process.env.CLOUDINARY_CLOUD_NAME,
     },
 
     // ── Email / SMTP ─────────────────────────────────────────────────────────────
     email: {
-        host:    process.env.SMTP_HOST   || 'smtp.gmail.com',
-        port:    parseInt(process.env.SMTP_PORT, 10) || 587,
-        secure:  process.env.SMTP_SECURE === 'true',
-        user:    process.env.SMTP_USER   || null,
-        pass:    process.env.SMTP_PASS   || null,
-        from:    process.env.SMTP_USER
-                     ? `"AlumniConnect" <${process.env.SMTP_USER}>`
-                     : '"AlumniConnect" <noreply@alumniconnect.dev>',
+        host: process.env.SMTP_HOST || 'smtp.gmail.com',
+        port: parseInt(process.env.SMTP_PORT, 10) || 587,
+        secure: process.env.SMTP_SECURE === 'true',
+        user: process.env.SMTP_USER || null,
+        pass: process.env.SMTP_PASS || null,
+        from: process.env.SMTP_USER
+            ? `"AlumniConnect" <${process.env.SMTP_USER}>`
+            : '"AlumniConnect" <noreply@alumniconnect.dev>',
         isConfigured: !!process.env.SMTP_USER && !!process.env.SMTP_PASS,
     },
 
     // ── Admin Credentials ────────────────────────────────────────────────────────
     // CRIT-01: Password is stored as a bcrypt hash, never plaintext.
-    // To generate: node -e "require('bcryptjs').hash('YourPassword',12).then(console.log)"
+    // To generate: node -e "require('bcrypt').hash('YourPassword',12).then(console.log)"
     admin: {
-        username:     process.env.ADMIN_USERNAME      || 'Admin',
+        username: process.env.ADMIN_USERNAME || 'Admin',
         passwordHash: process.env.ADMIN_PASSWORD_HASH || null,
-        email:        process.env.ADMIN_EMAIL         || 'admin@college.edu',
+        email: process.env.ADMIN_EMAIL || 'admin@college.edu',
     },
 
     // ── Razorpay ─────────────────────────────────────────────────────────────────
     razorpay: {
-        keyId:     process.env.RAZORPAY_KEY_ID     || null,
+        keyId: process.env.RAZORPAY_KEY_ID || null,
         keySecret: process.env.RAZORPAY_KEY_SECRET || null,
         isConfigured: !!(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET),
     },
@@ -83,7 +83,7 @@ const config = {
 // In development these produce prominent warnings instead of crashes so the server
 // can still start with partial configuration during local testing.
 const INSECURE_JWT_PLACEHOLDER = 'change_this_to_a_long_random_string_min_32_chars';
-const errors   = [];
+const errors = [];
 const warnings = [];
 
 // JWT_SECRET checks
@@ -102,7 +102,7 @@ if (!config.jwt.secret) {
 if (!config.admin.passwordHash) {
     errors.push(
         'ADMIN_PASSWORD_HASH is not set. ' +
-        'Generate one with: node -e "require(\'bcryptjs\').hash(\'YourPassword\',12).then(console.log)"'
+        'Generate one with: node -e "require(\'bcrypt\').hash(\'YourPassword\',12).then(console.log)"'
     );
 }
 

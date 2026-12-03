@@ -25,6 +25,11 @@ const requestSession = async (data, studentUser) => {
         throw Object.assign(new Error('You cannot request mentorship from yourself'), { statusCode: 400 });
     }
 
+    const alumni = await User.findById(alumniId).select('role isSuspended');
+    if (!alumni || alumni.role !== 'alumni' || alumni.isSuspended) {
+        throw Object.assign(new Error('Alumni mentor not found'), { statusCode: 404 });
+    }
+
     // Check for existing pending or accepted mentorship request with this mentor
     const existing = await Mentorship.findOne({
         student: studentUser._id,
@@ -38,25 +43,41 @@ const requestSession = async (data, studentUser) => {
         );
     }
 
-    // Verify slot is available if one was specified
+    // Atomically claim the slot belonging to this alumni: only succeeds if isBooked is false.
     if (slotId) {
-        const slot = await MentorSlot.findById(slotId);
-        if (!slot || slot.isBooked) {
-            throw Object.assign(new Error('Selected mentorship slot is no longer available.'), { statusCode: 400 });
+        const slot = await MentorSlot.findOneAndUpdate(
+            {
+                _id: slotId,
+                alumni: alumniId,
+                isBooked: false,
+                type: { $in: ['Mentorship', 'Both'] },
+            },
+            { isBooked: true },
+            { new: true }
+        );
+        if (!slot) {
+            throw Object.assign(
+                new Error('Selected mentorship slot is no longer available.'),
+                { statusCode: 409 }
+            );
         }
     }
 
-    const session = await Mentorship.create({
-        student: studentUser._id,
-        alumni:  alumniId,
-        slot:    slotId || undefined,
-        topic,
-        goals,
-    });
-
-    // Mark the slot as booked if one was selected
-    if (slotId) {
-        await MentorSlot.findByIdAndUpdate(slotId, { isBooked: true });
+    let session;
+    try {
+        session = await Mentorship.create({
+            student: studentUser._id,
+            alumni:  alumniId,
+            slot:    slotId || undefined,
+            topic,
+            goals,
+        });
+    } catch (err) {
+        // Compensating rollback so the slot is never leaked on validation/DB failure
+        if (slotId) {
+            await MentorSlot.findByIdAndUpdate(slotId, { isBooked: false }).catch(() => {});
+        }
+        throw err;
     }
 
     return { session, alumniId };
@@ -96,11 +117,25 @@ const respondToSession = async (sessionId, status, slotId, alumniUser) => {
         throw Object.assign(new Error('Not authorized'), { statusCode: 403 });
     }
 
-    session.status = status;
-    if (status === 'Accepted' && slotId) {
-        session.slot = slotId;
-        await MentorSlot.findByIdAndUpdate(slotId, { isBooked: true });
+    if (session.status !== 'Pending') {
+        throw Object.assign(new Error('Only pending mentorship requests can be responded to'), { statusCode: 400 });
     }
+
+    if (status === 'Accepted' && slotId) {
+        const claimed = await MentorSlot.findOneAndUpdate(
+            { _id: slotId, alumni: alumniUser._id, isBooked: false, type: { $in: ['Mentorship', 'Both'] } },
+            { isBooked: true },
+            { new: true }
+        );
+        if (!claimed) {
+            throw Object.assign(new Error('Selected mentorship slot is no longer available.'), { statusCode: 409 });
+        }
+        session.slot = slotId;
+    } else if (status === 'Rejected' && session.slot) {
+        await MentorSlot.findByIdAndUpdate(session.slot, { isBooked: false });
+    }
+
+    session.status = status;
     await session.save();
 
     // Send email if accepted (non-blocking — wrapped in try/catch inside the util)
@@ -126,6 +161,10 @@ const completeSession = async (sessionId, sessionNotes, alumniUser) => {
 
     if (session.alumni.toString() !== alumniUser._id.toString()) {
         throw Object.assign(new Error('Not authorized'), { statusCode: 403 });
+    }
+
+    if (session.status !== 'Accepted') {
+        throw Object.assign(new Error('Only accepted mentorship sessions can be marked completed'), { statusCode: 400 });
     }
 
     session.status       = 'Completed';

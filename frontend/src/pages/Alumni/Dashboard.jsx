@@ -57,7 +57,7 @@ const Dashboard = () => {
       await connectionService.respond(id, { status });
       fetchDashboardData();
     } catch (err) {
-      alert(err.response?.data?.message || err.message);
+      alert(err.message);
     }
   };
 

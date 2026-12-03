@@ -148,4 +148,11 @@ const cacheMiddleware = (durationInSeconds) => {
     };
 };
 
-module.exports = { redisClient, cacheMiddleware, invalidatePattern };
+const getRedisClient = () => redisClient;
+
+module.exports = {
+    get redisClient() { return redisClient; },
+    getRedisClient,
+    cacheMiddleware,
+    invalidatePattern,
+};

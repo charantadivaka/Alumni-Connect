@@ -7,15 +7,7 @@
  */
 
 const College = require('../../models/College');
-
-/** Safely compile a regex from a stored string */
-const compilePattern = (patternStr) => {
-    try {
-        return new RegExp(patternStr);
-    } catch {
-        return null;
-    }
-};
+const { compileSafePattern } = require('../../shared/utils/safeRegex');
 
 /** Get all active colleges (public use). */
 const getActiveColleges = async () => {
@@ -36,9 +28,9 @@ const getAllCollegesAdmin = async () => {
 const createCollege = async (data) => {
     const { name, rollNumberPattern, exampleFormat, patternDescription } = data;
 
-    const compiled = compilePattern(rollNumberPattern);
+    const compiled = compileSafePattern(rollNumberPattern);
     if (!compiled) {
-        throw Object.assign(new Error('Invalid regex pattern. Please check the syntax.'), { statusCode: 400 });
+        throw Object.assign(new Error('Invalid or unsafe regex pattern. Please check the syntax.'), { statusCode: 400 });
     }
     if (!compiled.test(exampleFormat)) {
         throw Object.assign(new Error('The example format does not match the provided pattern.'), { statusCode: 400 });
@@ -56,9 +48,9 @@ const updateCollege = async (collegeId, data) => {
     const { name, rollNumberPattern, exampleFormat, patternDescription, isActive } = data;
 
     if (rollNumberPattern) {
-        const compiled = compilePattern(rollNumberPattern);
+        const compiled = compileSafePattern(rollNumberPattern);
         if (!compiled) {
-            throw Object.assign(new Error('Invalid regex pattern. Please check the syntax.'), { statusCode: 400 });
+            throw Object.assign(new Error('Invalid or unsafe regex pattern. Please check the syntax.'), { statusCode: 400 });
         }
 
         const college = await College.findById(collegeId);
@@ -91,7 +83,7 @@ const validateRollNumber = async (collegeId, rollNumber) => {
     const college = await College.findById(collegeId);
     if (!college) throw Object.assign(new Error('College not found'), { statusCode: 404 });
 
-    const compiled = compilePattern(college.rollNumberPattern);
+    const compiled = compileSafePattern(college.rollNumberPattern);
     if (!compiled) throw Object.assign(new Error('Stored pattern is invalid — contact admin'), { statusCode: 500 });
 
     const valid = compiled.test(rollNumber.trim());

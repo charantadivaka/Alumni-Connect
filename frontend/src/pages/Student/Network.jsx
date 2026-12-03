@@ -94,7 +94,7 @@ const AlumniTab = () => {
       await connectionService.request(id);
       setConnections(prev => [...prev, { sender: { _id: user._id }, receiver: { _id: id }, status: 'Pending' }]);
     } catch (err) {
-      alert(err.response?.data?.message || err.message || 'Failed to send request.');
+      alert(err.message || 'Failed to send request.');
     }
   };
 
@@ -104,7 +104,7 @@ const AlumniTab = () => {
       await connectionService.remove(connId);
       setConnections(prev => prev.filter(c => c._id !== connId));
     } catch (err) {
-      alert(err.response?.data?.message || err.message || 'Failed to remove connection.');
+      alert(err.message || 'Failed to remove connection.');
     }
   };
 
@@ -295,7 +295,7 @@ const StudentsTab = () => {
       await connectionService.request(id);
       setConnections(prev => [...prev, { sender: { _id: user._id }, receiver: { _id: id }, status: 'Pending' }]);
     } catch (err) {
-      alert(err.response?.data?.message || err.message || 'Failed to send request.');
+      alert(err.message || 'Failed to send request.');
     }
   };
 
@@ -305,7 +305,7 @@ const StudentsTab = () => {
       await connectionService.remove(connId);
       setConnections(prev => prev.filter(c => c._id !== connId));
     } catch (err) {
-      alert(err.response?.data?.message || err.message || 'Failed to remove connection.');
+      alert(err.message || 'Failed to remove connection.');
     }
   };
 

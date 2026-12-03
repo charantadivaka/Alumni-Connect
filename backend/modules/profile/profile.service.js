@@ -11,8 +11,17 @@ const User = require('../../models/User');
 const College = require('../../models/College');
 const { invalidatePattern } = require('../../config/redis');
 const { cloudinary: cloudinaryConfig } = require('../../shared/config');
+const { syncToElasticsearch } = require('../../shared/services/searchSync');
 
 const MATCH_CACHE_PATTERN = '__express__:*:/api/match*';
+
+const PROFILE_ALLOWED_FIELDS = [
+    'name', 'bio', 'department', 'skills', 'careerInterests',
+    'college', 'collegeRollNumber',
+    'graduationYear', 'company', 'designation', 'industry', 'linkedin',
+    'yearsOfExperience', 'mentorshipAvailability', 'idProof',
+    'currentYear', 'gpa', 'portfolio', 'location',
+];
 
 /** Get the requesting user's full profile. */
 const getMyProfile = async (userId) => {
@@ -36,12 +45,12 @@ const getProfileById = async (id) => {
  * Never allows updating password, role, email, or verificationStatus.
  */
 const updateProfile = async (userId, updates) => {
-    // Strip fields that must never change via this endpoint
-    const safeUpdates = { ...updates };
-    delete safeUpdates.password;
-    delete safeUpdates.role;
-    delete safeUpdates.email;
-    delete safeUpdates.verificationStatus;
+    const safeUpdates = {};
+    for (const key of PROFILE_ALLOWED_FIELDS) {
+        if (Object.prototype.hasOwnProperty.call(updates, key) && updates[key] !== undefined) {
+            safeUpdates[key] = updates[key];
+        }
+    }
 
     // Validate roll number against new college's pattern if college is changing
     if (safeUpdates.college) {
@@ -51,21 +60,19 @@ const updateProfile = async (userId, updates) => {
         const currentUser = await User.findById(userId);
         const rollToTest  = (safeUpdates.collegeRollNumber || currentUser.collegeRollNumber || '').trim();
 
-        try {
-            const pattern = new RegExp(collegeDoc.rollNumberPattern);
-            if (!pattern.test(rollToTest)) {
-                throw Object.assign(
-                    new Error(
-                        `Your roll number "${rollToTest}" doesn't match the ${collegeDoc.name} format. ` +
-                        `Expected: ${collegeDoc.exampleFormat}` +
-                        (collegeDoc.patternDescription ? ` — ${collegeDoc.patternDescription}` : '')
-                    ),
-                    { statusCode: 400 }
-                );
-            }
-        } catch (err) {
-            if (err.statusCode) throw err;
+        const { compileSafePattern } = require('../../shared/utils/safeRegex');
+        const pattern = compileSafePattern(collegeDoc.rollNumberPattern);
+        if (!pattern) {
             console.error(`[ProfileService] Malformed rollNumberPattern for college ${collegeDoc._id}`);
+        } else if (!pattern.test(rollToTest)) {
+            throw Object.assign(
+                new Error(
+                    `Your roll number "${rollToTest}" doesn't match the ${collegeDoc.name} format. ` +
+                    `Expected: ${collegeDoc.exampleFormat}` +
+                    (collegeDoc.patternDescription ? ` — ${collegeDoc.patternDescription}` : '')
+                ),
+                { statusCode: 400 }
+            );
         }
     }
 
@@ -76,6 +83,17 @@ const updateProfile = async (userId, updates) => {
     )
         .populate('college', 'name rollNumberPattern exampleFormat patternDescription')
         .select('-password');
+
+    if (user && user.role !== 'admin') {
+        syncToElasticsearch('users', user._id, {
+            name: user.name,
+            company: user.company,
+            designation: user.designation,
+            industry: user.industry,
+            skills: user.skills,
+            role: user.role,
+        }).catch(() => {});
+    }
 
     await invalidatePattern(MATCH_CACHE_PATTERN);
     return user;
@@ -158,9 +176,16 @@ const deleteAccount = async (userId) => {
     const Notification  = require('../../models/Notification');
     const JobApplication = require('../../models/JobApplication');
     const MentorSlot    = require('../../models/MentorSlot');
+    const Resume        = require('../../models/Resume');
+    const Referral      = require('../../models/Referral');
+    const Bookmark      = require('../../models/Bookmark');
+    const PasswordReset = require('../../models/PasswordReset');
+
+    const userJobIds = (await Job.find({ postedBy: userId }).select('_id').lean()).map(j => j._id);
 
     await Promise.all([
         Job.deleteMany({ postedBy: userId }),
+        JobApplication.deleteMany({ $or: [{ applicant: userId }, { job: { $in: userJobIds } }] }),
         Event.deleteMany({ createdBy: userId }),
         Mentorship.deleteMany({ $or: [{ student: userId }, { alumni: userId }] }),
         MockInterview.deleteMany({ $or: [{ student: userId }, { alumni: userId }] }),
@@ -169,8 +194,11 @@ const deleteAccount = async (userId) => {
         Connection.deleteMany({ $or: [{ sender: userId }, { receiver: userId }] }),
         Message.deleteMany({ $or: [{ sender: userId }, { receiver: userId }] }),
         Notification.deleteMany({ user: userId }),
-        JobApplication.deleteMany({ applicant: userId }),
         MentorSlot.deleteMany({ alumni: userId }),
+        Resume.deleteMany({ student: userId }),
+        Referral.deleteMany({ $or: [{ student: userId }, { alumni: userId }] }),
+        Bookmark.deleteMany({ user: userId }),
+        PasswordReset.deleteMany({ userId }),
     ]);
 
     await User.findByIdAndDelete(userId);

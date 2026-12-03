@@ -12,10 +12,10 @@ router.post('/send-otp', validate.validateSendOtp, authController.sendOtp);
 router.post('/verify-otp', validate.validateVerifyOtp, authController.verifyOtp);
 router.post('/resend-otp', validate.validateResendOtp, authController.resendOtp);
 router.post('/login', validate.validateLogin, authController.login);
-router.post('/verify-2fa-login', authController.verify2FALogin);
+router.post('/verify-2fa-login', validate.validateVerifyOtp, authController.verify2FALogin);
 router.post('/forgot-password', validate.validateForgotPassword, authController.forgotPassword);
 router.post('/reset-password', validate.validateResetPassword, authController.resetPassword);
-router.post('/admin/login', authController.adminLogin);
+router.post('/admin/login', validate.validateAdminLogin, authController.adminLogin);
 router.post('/logout', authController.logout);
 router.get('/me', protect, authController.getMe);          // session check
 

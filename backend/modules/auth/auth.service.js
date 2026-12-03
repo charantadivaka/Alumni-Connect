@@ -15,25 +15,24 @@
  */
 
 const crypto = require('crypto');
-const bcrypt = require('bcryptjs');
+const bcrypt = require('bcrypt');
 const User = require('../../models/User');
 const College = require('../../models/College');
 const PasswordReset = require('../../models/PasswordReset');
 const { sendOtpEmail, sendPasswordResetEmail } = require('../../utils/emailService');
-const { jwt: jwtConfig, admin: adminConfig, server: serverConfig } = require('../../shared/config');
+const { admin: adminConfig, server: serverConfig } = require('../../shared/config');
+const { compileSafePattern } = require('../../shared/utils/safeRegex');
+const { getRedisClient } = require('../../config/redis');
 
-// ── OTP Storage (Redis preferred, in-memory fallback) ────────────────────────
-let redisClient = null;
-try {
-    const { redisClient: rc } = require('../../config/redis');
-    if (rc && !rc.isDummy) redisClient = rc;
-} catch { /* Redis unavailable — fallback to in-memory */ }
+const otpStore = new Map();       // email -> { otp, attempts, userData, expiresAt }
+const OTP_TTL_MS = 10 * 60 * 1000; // 10 minutes
+const MAX_OTP_ATTEMPTS = 5;
 
-const otpStore    = new Map();       // email → { otp, userData, expiresAt }
-const OTP_TTL_MS  = 10 * 60 * 1000; // 10 minutes
+/** Normalize email addresses consistently across OTP keys and DB queries */
+const normalizeEmail = (email) => String(email || '').trim().toLowerCase();
 
 /** Generate a cryptographically safe 6-digit OTP */
-const generateOtp = () => String(crypto.randomInt(100000, 999999));
+const generateOtp = () => String(crypto.randomInt(100000, 1000000));
 
 /** Remove expired OTP records from the in-memory store */
 const purgeExpiredOtps = () => {
@@ -43,40 +42,54 @@ const purgeExpiredOtps = () => {
     }
 };
 
-/** Persist OTP — prefers Redis (TTL handled by Redis), falls back to Map */
-const storeOtp = async (email, record) => {
-    if (redisClient && !redisClient.isDummy) {
-        await redisClient.setex(`otp:${email}`, 600, JSON.stringify(record));
-    } else {
-        otpStore.set(email, { ...record, expiresAt: Date.now() + OTP_TTL_MS });
+/** Persist OTP — prefers live Redis (TTL handled by Redis), falls back to Map */
+const storeOtp = async (key, record) => {
+    const payload = { ...record, attempts: record.attempts ?? 0 };
+    const rc = getRedisClient();
+    if (rc && !rc.isDummy) {
+        try {
+            await rc.setex(`otp:${key}`, 600, JSON.stringify(payload));
+            return;
+        } catch (err) {
+            console.warn('[AuthService] Redis storeOtp failed, using in-memory fallback:', err.message);
+        }
     }
+    otpStore.set(key, { ...payload, expiresAt: Date.now() + OTP_TTL_MS });
 };
 
 /** Retrieve OTP record */
-const getOtp = async (email) => {
-    if (redisClient && !redisClient.isDummy) {
-        const raw = await redisClient.get(`otp:${email}`);
-        return raw ? JSON.parse(raw) : null;
+const getOtp = async (key) => {
+    const rc = getRedisClient();
+    if (rc && !rc.isDummy) {
+        try {
+            const raw = await rc.get(`otp:${key}`);
+            return raw ? JSON.parse(raw) : null;
+        } catch (err) {
+            console.warn('[AuthService] Redis getOtp failed, checking in-memory fallback:', err.message);
+        }
     }
-    return otpStore.get(email) || null;
+    return otpStore.get(key) || null;
 };
 
 /** Delete OTP record after use */
-const deleteOtp = async (email) => {
-    if (redisClient && !redisClient.isDummy) {
-        await redisClient.del(`otp:${email}`);
-    } else {
-        otpStore.delete(email);
+const deleteOtp = async (key) => {
+    const rc = getRedisClient();
+    if (rc && !rc.isDummy) {
+        try {
+            await rc.del(`otp:${key}`);
+        } catch (_) { /* ignore */ }
     }
+    otpStore.delete(key);
 };
 
 /** Update OTP record for resend — returns false if session expired */
-const updateOtp = async (email, newOtp) => {
-    const record = await getOtp(email);
+const updateOtp = async (key, newOtp) => {
+    const record = await getOtp(key);
     if (!record) return false;
-    record.otp        = newOtp;
-    record.expiresAt  = Date.now() + OTP_TTL_MS;
-    await storeOtp(email, record);
+    record.otp = newOtp;
+    record.attempts = 0;
+    record.expiresAt = Date.now() + OTP_TTL_MS;
+    await storeOtp(key, record);
     return record;
 };
 
@@ -91,10 +104,11 @@ const initiateSendOtp = async (data) => {
     purgeExpiredOtps();
 
     const {
-        name, email, password, role, collegeRollNumber, college: collegeId,
+        name, password, role, collegeRollNumber, college: collegeId,
         skills, department, graduationYear, company, designation,
         industry, linkedin, bio, idProof, currentYear, gpa,
     } = data;
+    const email = normalizeEmail(data.email);
 
     // Uniqueness checks
     const existingEmail = await User.findOne({ email });
@@ -110,18 +124,14 @@ const initiateSendOtp = async (data) => {
         const collegeDoc = await College.findById(collegeId);
         if (!collegeDoc) throw Object.assign(new Error('Selected college not found'), { statusCode: 400 });
 
-        try {
-            const pattern = new RegExp(collegeDoc.rollNumberPattern);
-            if (!pattern.test(collegeRollNumber.trim())) {
-                throw Object.assign(
-                    new Error(`Invalid roll number format for ${collegeDoc.name}. Expected: ${collegeDoc.exampleFormat}`),
-                    { statusCode: 400 }
-                );
-            }
-        } catch (err) {
-            // Re-throw structured errors, ignore malformed pattern errors
-            if (err.statusCode) throw err;
-            console.error(`[AuthService] Malformed rollNumberPattern for college ${collegeId}`);
+        const pattern = compileSafePattern(collegeDoc.rollNumberPattern);
+        if (!pattern) {
+            console.error(`[AuthService] Unsafe or malformed rollNumberPattern for college ${collegeId}`);
+        } else if (!pattern.test(collegeRollNumber.trim())) {
+            throw Object.assign(
+                new Error(`Invalid roll number format for ${collegeDoc.name}. Expected: ${collegeDoc.exampleFormat}`),
+                { statusCode: 400 }
+            );
         }
     }
 
@@ -129,7 +139,7 @@ const initiateSendOtp = async (data) => {
     const userData = {
         name, email, password, role, collegeRollNumber,
         college: collegeId || null,
-        skills:  skills || [],
+        skills: skills || [],
         department, bio,
         ...(role === 'alumni' && { graduationYear, company, designation, industry, linkedin, idProof }),
         ...(role === 'student' && { currentYear, gpa }),
@@ -145,7 +155,8 @@ const initiateSendOtp = async (data) => {
  * Step 2 of registration.
  * Verifies OTP, creates user in DB, returns user document.
  */
-const verifyAndCreateUser = async (email, otp) => {
+const verifyAndCreateUser = async (rawEmail, otp) => {
+    const email = normalizeEmail(rawEmail);
     const record = await getOtp(email);
 
     if (!record) {
@@ -162,6 +173,16 @@ const verifyAndCreateUser = async (email, otp) => {
     }
 
     if (record.otp !== String(otp).trim()) {
+        const attempts = (record.attempts || 0) + 1;
+        if (attempts >= MAX_OTP_ATTEMPTS) {
+            await deleteOtp(email);
+            throw Object.assign(
+                new Error('Too many incorrect OTP attempts. Please register again.'),
+                { statusCode: 429 }
+            );
+        }
+        record.attempts = attempts;
+        await storeOtp(email, record);
         throw Object.assign(new Error('Incorrect OTP. Please try again.'), { statusCode: 400 });
     }
 
@@ -174,7 +195,7 @@ const verifyAndCreateUser = async (email, otp) => {
         throw Object.assign(new Error('Email already registered'), { statusCode: 400 });
     }
 
-    const user = await User.create({ ...userData, isEmailVerified: true });
+    const user = await User.create(userData);
     return user;
 };
 
@@ -182,8 +203,9 @@ const verifyAndCreateUser = async (email, otp) => {
  * Resend OTP for a pending registration session.
  * Returns the updated record or false if session expired.
  */
-const resendOtp = async (email) => {
-    const otp     = generateOtp();
+const resendOtp = async (rawEmail) => {
+    const email = normalizeEmail(rawEmail);
+    const otp = generateOtp();
     const updated = await updateOtp(email, otp);
     if (!updated) return null;
 
@@ -197,10 +219,11 @@ const resendOtp = async (email) => {
  */
 const registerDirectly = async (data) => {
     const {
-        name, email, password, role, collegeRollNumber, college: collegeId,
+        name, password, role, collegeRollNumber, college: collegeId,
         skills, department, graduationYear, company, designation,
         industry, linkedin, bio, idProof, currentYear, gpa,
     } = data;
+    const email = normalizeEmail(data.email);
 
     if (!['student', 'alumni'].includes(role)) {
         throw Object.assign(new Error('Role must be student or alumni'), { statusCode: 400 });
@@ -218,24 +241,21 @@ const registerDirectly = async (data) => {
         const collegeDoc = await College.findById(collegeId);
         if (!collegeDoc) throw Object.assign(new Error('Selected college not found'), { statusCode: 400 });
 
-        try {
-            const pattern = new RegExp(collegeDoc.rollNumberPattern);
-            if (collegeRollNumber && !pattern.test(collegeRollNumber.trim())) {
-                throw Object.assign(
-                    new Error(`Invalid roll number format for ${collegeDoc.name}. Expected: ${collegeDoc.exampleFormat}`),
-                    { statusCode: 400 }
-                );
-            }
-        } catch (err) {
-            if (err.statusCode) throw err;
-            console.error(`[AuthService] Malformed rollNumberPattern for college ${collegeId}`);
+        const pattern = compileSafePattern(collegeDoc.rollNumberPattern);
+        if (!pattern) {
+            console.error(`[AuthService] Unsafe or malformed rollNumberPattern for college ${collegeId}`);
+        } else if (collegeRollNumber && !pattern.test(collegeRollNumber.trim())) {
+            throw Object.assign(
+                new Error(`Invalid roll number format for ${collegeDoc.name}. Expected: ${collegeDoc.exampleFormat}`),
+                { statusCode: 400 }
+            );
         }
     }
 
     const user = await User.create({
         name, email, password, role, collegeRollNumber,
         college: collegeId || null,
-        skills:  skills || [],
+        skills: skills || [],
         department, bio,
         ...(role === 'alumni' && { graduationYear, company, designation, industry, linkedin, idProof }),
         ...(role === 'student' && { currentYear, gpa }),
@@ -248,7 +268,8 @@ const registerDirectly = async (data) => {
  * Validate login credentials and return the user document.
  * If user has 2FA enabled, generates OTP and returns requires2FA flag instead.
  */
-const loginUser = async (email, password) => {
+const loginUser = async (rawEmail, password) => {
+    const email = normalizeEmail(rawEmail);
     const user = await User.findOne({ email }).select('+password');
 
     if (!user || !(await user.comparePassword(password))) {
@@ -274,22 +295,33 @@ const loginUser = async (email, password) => {
 /**
  * Verify 2FA OTP and return user document.
  */
-const verify2FALogin = async (email, otp) => {
+const verify2FALogin = async (rawEmail, otp) => {
+    const email = normalizeEmail(rawEmail);
     const record = await getOtp(`2fa:${email}`);
-    
+
     if (!record || (record.expiresAt && Date.now() > record.expiresAt)) {
         await deleteOtp(`2fa:${email}`);
         throw Object.assign(new Error('OTP expired or invalid. Please login again.'), { statusCode: 400 });
     }
 
     if (record.otp !== String(otp).trim()) {
+        const attempts = (record.attempts || 0) + 1;
+        if (attempts >= MAX_OTP_ATTEMPTS) {
+            await deleteOtp(`2fa:${email}`);
+            throw Object.assign(
+                new Error('Too many incorrect 2FA attempts. Please login again.'),
+                { statusCode: 429 }
+            );
+        }
+        record.attempts = attempts;
+        await storeOtp(`2fa:${email}`, record);
         throw Object.assign(new Error('Incorrect OTP. Please try again.'), { statusCode: 400 });
     }
 
     await deleteOtp(`2fa:${email}`);
     const user = await User.findById(record.userId);
     if (!user) throw Object.assign(new Error('User not found'), { statusCode: 404 });
-    
+
     return user;
 };
 
@@ -316,6 +348,7 @@ const changePassword = async (userId, currentPassword, newPassword) => {
     }
 
     user.password = newPassword;
+    user.passwordChangedAt = new Date();
     await user.save();
 };
 
@@ -323,16 +356,17 @@ const changePassword = async (userId, currentPassword, newPassword) => {
  * Initiate a forgot-password flow: generate token, store hash, send email.
  * Always "succeeds" from the caller's perspective (prevents email enumeration).
  */
-const initiateForgotPassword = async (email) => {
+const initiateForgotPassword = async (rawEmail) => {
+    const email = normalizeEmail(rawEmail);
     const user = await User.findOne({ email });
     if (!user) return; // silent no-op — prevents enumeration
 
-    const rawToken   = crypto.randomBytes(32).toString('hex');
-    const tokenHash  = crypto.createHash('sha256').update(rawToken).digest('hex');
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
 
     await PasswordReset.deleteMany({ userId: user._id });
     await PasswordReset.create({
-        userId:    user._id,
+        userId: user._id,
         tokenHash,
         expiresAt: new Date(Date.now() + 15 * 60 * 1000),
     });
@@ -345,7 +379,7 @@ const initiateForgotPassword = async (email) => {
  * Complete password reset using the token from the email link.
  */
 const resetPassword = async (token, newPassword) => {
-    const tokenHash   = crypto.createHash('sha256').update(token).digest('hex');
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
     const resetRecord = await PasswordReset.findOne({
         tokenHash,
         expiresAt: { $gt: new Date() },
@@ -362,6 +396,7 @@ const resetPassword = async (token, newPassword) => {
     if (!user) throw Object.assign(new Error('User not found'), { statusCode: 404 });
 
     user.password = newPassword;
+    user.passwordChangedAt = new Date();
     await user.save();
     await PasswordReset.deleteMany({ userId: user._id });
 };
@@ -381,10 +416,10 @@ const loginAdmin = async (username, password) => {
     let admin = await User.findOne({ email: adminConfig.email });
     if (!admin) {
         admin = await User.create({
-            name:              'System Admin',
-            email:             adminConfig.email,
-            password:          password, // Mongoose pre-save hook will hash this for DB storage
-            role:              'admin',
+            name: 'System Admin',
+            email: adminConfig.email,
+            password: password, // Mongoose pre-save hook will hash this for DB storage
+            role: 'admin',
             collegeRollNumber: 'ADMIN001',
         });
     }

@@ -1,6 +1,6 @@
 const nodemailer = require('nodemailer');
 
-const { emailQueue } = require('../shared/jobs/email.queue');
+const emailQueueModule = require('../shared/jobs/email.queue');
 
 /**
  * Creates a nodemailer transporter.
@@ -237,9 +237,10 @@ const _sendJobApplicationEmail = async (alumniEmail, alumniName, studentName, jo
 // ── Wrapper Enqueuer Functions ──────────────────────────────────────────────
 
 const sendOtpEmail = async (toEmail, otp, name = 'there') => {
-    if (emailQueue) {
+    const queue = emailQueueModule.emailQueue;
+    if (queue) {
         try {
-            await emailQueue.add('sendOtpEmail', { type: 'OTP', payload: { toEmail, otp, name } });
+            await queue.add('sendOtpEmail', { type: 'OTP', payload: { toEmail, otp, name } });
             return;
         } catch (err) {
             console.error('[Email Queue] Failed to queue OTP email. Falling back to direct send.', err.message);
@@ -249,9 +250,10 @@ const sendOtpEmail = async (toEmail, otp, name = 'there') => {
 };
 
 const sendPasswordResetEmail = async (toEmail, resetLink, name = 'there') => {
-    if (emailQueue) {
+    const queue = emailQueueModule.emailQueue;
+    if (queue) {
         try {
-            await emailQueue.add('sendPasswordResetEmail', { type: 'RESET_PASSWORD', payload: { toEmail, resetLink, name } });
+            await queue.add('sendPasswordResetEmail', { type: 'RESET_PASSWORD', payload: { toEmail, resetLink, name } });
             return;
         } catch (err) {
             console.error('[Email Queue] Failed to queue reset email. Falling back to direct send.', err.message);
@@ -261,9 +263,10 @@ const sendPasswordResetEmail = async (toEmail, resetLink, name = 'there') => {
 };
 
 const sendMentorshipAcceptedEmail = async (studentEmail, studentName, alumniName, topic) => {
-    if (emailQueue) {
+    const queue = emailQueueModule.emailQueue;
+    if (queue) {
         try {
-            await emailQueue.add('sendMentorshipAcceptedEmail', { type: 'MENTORSHIP_ACCEPTED', payload: { studentEmail, studentName, alumniName, topic } });
+            await queue.add('sendMentorshipAcceptedEmail', { type: 'MENTORSHIP_ACCEPTED', payload: { studentEmail, studentName, alumniName, topic } });
             return;
         } catch (err) {
             console.error('[Email Queue] Failed to queue mentorship email. Falling back to direct send.', err.message);
@@ -273,9 +276,10 @@ const sendMentorshipAcceptedEmail = async (studentEmail, studentName, alumniName
 };
 
 const sendJobApplicationEmail = async (alumniEmail, alumniName, studentName, jobTitle) => {
-    if (emailQueue) {
+    const queue = emailQueueModule.emailQueue;
+    if (queue) {
         try {
-            await emailQueue.add('sendJobApplicationEmail', { type: 'JOB_APPLICATION', payload: { alumniEmail, alumniName, studentName, jobTitle } });
+            await queue.add('sendJobApplicationEmail', { type: 'JOB_APPLICATION', payload: { alumniEmail, alumniName, studentName, jobTitle } });
             return;
         } catch (err) {
             console.error('[Email Queue] Failed to queue job application email. Falling back to direct send.', err.message);

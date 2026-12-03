@@ -1,5 +1,5 @@
 const mongoose = require('mongoose');
-const bcrypt = require('bcryptjs');
+const bcrypt = require('bcrypt');
 
 const portfolioProjectSchema = new mongoose.Schema({
     title: { type: String },
@@ -23,7 +23,7 @@ const userSchema = new mongoose.Schema({
     role: { type: String, enum: ['student', 'alumni', 'admin'], required: true },
     isTwoFactorEnabled: { type: Boolean, default: false },
     college: { type: require('mongoose').Schema.Types.ObjectId, ref: 'College', default: null },
-    collegeRollNumber: { type: String, required: function() { return this.role !== 'admin'; }, unique: true, sparse: true, trim: true },
+    collegeRollNumber: { type: String, required: function () { return this.role !== 'admin'; }, unique: true, sparse: true, trim: true },
     profilePicture: { type: String, default: '' },
     bio: { type: String, default: '', maxlength: 600 },
     department: { type: String, default: '' },
@@ -62,6 +62,7 @@ const userSchema = new mongoose.Schema({
         lng: { type: Number, default: null },
     },
     badges: [badgeSchema],
+    passwordChangedAt: { type: Date, default: null },
     blockedUsers: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
     reports: [{
         reportedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
@@ -90,7 +91,7 @@ userSchema.post('save', async function (doc) {
     const { syncToElasticsearch } = require('../shared/services/searchSync');
     // Only index alumni/students, ignore admins for search
     if (doc.role === 'admin') return;
-    
+
     await syncToElasticsearch('users', doc._id, {
         name: doc.name,
         company: doc.company,

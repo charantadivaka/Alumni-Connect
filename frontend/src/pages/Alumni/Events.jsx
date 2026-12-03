@@ -78,7 +78,7 @@ const AlumniEvents = () => {
       alert('Event reported to admin successfully.');
       setReportingEventId(null);
     } catch (err) {
-      alert(err.response?.data?.message || err.message || 'Failed to report event');
+      alert(err.message || 'Failed to report event');
     }
   };
 

@@ -86,7 +86,7 @@ const BrowseAlumni = () => {
       await connectionService.request(id);
       setConnections(prev => [...prev, { sender: { _id: user._id }, receiver: { _id: id }, status: 'Pending' }]);
     } catch (err) {
-      alert(err.response?.data?.message || err.message || "Failed to send request.");
+      alert(err.message || "Failed to send request.");
     }
   };
 

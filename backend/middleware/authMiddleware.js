@@ -1,6 +1,7 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const College = require('../models/College');
+const { jwt: jwtConfig } = require('../shared/config');
 
 const protect = async (req, res, next) => {
     try {
@@ -17,7 +18,7 @@ const protect = async (req, res, next) => {
             return res.status(401).json({ message: 'Not authorized, no token' });
         }
 
-        const decoded = jwt.verify(token, process.env.JWT_SECRET);
+        const decoded = jwt.verify(token, jwtConfig.secret || process.env.JWT_SECRET);
         const user = await User.findById(decoded.id).select('-password');
 
         if (!user) {
@@ -28,13 +29,21 @@ const protect = async (req, res, next) => {
             return res.status(403).json({ message: 'Account suspended. Contact admin.' });
         }
 
+        // Invalidate tokens issued before the user's most recent password change/reset
+        if (user.passwordChangedAt && decoded.iat) {
+            const changedAtSec = Math.floor(new Date(user.passwordChangedAt).getTime() / 1000);
+            if (decoded.iat < changedAtSec) {
+                return res.status(401).json({ message: 'Session expired. Please log in again.' });
+            }
+        }
+
         // Student Access Control: check college subscription status
         if (user.role === 'student' && user.college) {
-            // Populate college to check status — stored on req.college, NOT on user.college,
+            // Populate college status — stored on req.college, NOT on user.college,
             // to avoid replacing the ObjectId reference and breaking downstream comparisons.
-            const college = await College.findById(user.college);
+            const college = await College.findById(user.college).select('subscriptionStatus name').lean();
             if (college) {
-                req.college = college; // Available to routes that need the full college document
+                req.college = college; // Available to routes that need the college status
                 if (college.subscriptionStatus !== 'Active') {
                     // Allow /api/auth/me and /api/auth/logout so the user can still be loaded and log out
                     const path = req.originalUrl || req.url;

@@ -15,25 +15,8 @@ export const referralService = {
 };
 
 export const bookmarkService = {
-  getAll:   (model)        => api.get(model ? `/bookmarks?model=${model}` : '/bookmarks'),
+  getAll:   (model, signal) => api.get(model ? `/bookmarks?model=${model}` : '/bookmarks', signal),
   toggle:   (data)         => api.post('/bookmarks', data),
-};
-
-export const adminService = {
-  getUsers:          (filters = {}) => {
-    const q = Object.entries(filters).filter(([,v])=>v).map(([k,v])=>`${k}=${v}`).join('&');
-    return api.get(`/admin/users${q ? '?'+q : ''}`);
-  },
-  getQueue:          ()             => api.get('/admin/verifications'),
-  verifyAlumni:      (id, data)     => api.put(`/admin/users/${id}/verify`, data),
-  toggleSuspend:     (id)           => api.put(`/admin/users/${id}/suspend`),
-  getAnalytics:      ()             => api.get('/admin/analytics'),
-  getReportedJobs:   ()             => api.get('/admin/reports/jobs'),
-  getReportedEvents: ()             => api.get('/admin/reports/events'),
-};
-
-export const aiService = {
-  getAdvice: (message) => api.post('/ai/advice', { message }),
 };
 
 export const connectionService = {

@@ -12,8 +12,27 @@ const JobApplication = require('../../models/JobApplication');
 const { invalidatePattern } = require('../../config/redis');
 const { escapeRegex }       = require('../../shared/utils/escapeRegex');
 const { getEsClient }       = require('../../config/elasticsearch');
+const { syncToElasticsearch } = require('../../shared/services/searchSync');
 
 const JOB_CACHE_PATTERN = '__express__:*:/api/jobs*';
+
+const JOB_ALLOWED_FIELDS = [
+    'title', 'company', 'companyWebsite', 'companyLinkedin', 'companyAddress',
+    'location', 'jobType', 'eligibilityCriteria', 'applicableBranch', 'stipend',
+    'ctc', 'otherBenefits', 'description', 'descriptionFile', 'descriptionFileName',
+    'aboutCompany', 'selectionProcess', 'skills', 'salary', 'applicationLink',
+    'status', 'deadline', 'companyInsights',
+];
+
+const pickJobFields = (data) => {
+    const picked = {};
+    for (const key of JOB_ALLOWED_FIELDS) {
+        if (Object.prototype.hasOwnProperty.call(data, key) && data[key] !== undefined) {
+            picked[key] = data[key];
+        }
+    }
+    return picked;
+};
 
 /**
  * Build a Mongoose filter object from query parameters.
@@ -103,9 +122,10 @@ const getAllJobs = async (query) => {
     return { jobs, total, page, totalPages: Math.max(1, Math.ceil(total / limit)) };
 };
 
-/** Fetch a single job by ID. */
+/** Fetch a single active job by ID (hides moderation reports). */
 const getJobById = async (id) => {
-    const job = await Job.findById(id)
+    const job = await Job.findOne({ _id: id, status: 'Active' })
+        .select('-reports')
         .populate('postedBy', 'name company designation profilePicture linkedin');
     if (!job) throw Object.assign(new Error('Job not found'), { statusCode: 404 });
     return job;
@@ -131,7 +151,8 @@ const createJob = async (data, user) => {
         }
     }
 
-    const job = await Job.create({ ...data, postedBy: user._id });
+    const safeData = pickJobFields(data);
+    const job = await Job.create({ ...safeData, postedBy: user._id });
     await invalidatePattern(JOB_CACHE_PATTERN);
     return job;
 };
@@ -161,10 +182,19 @@ const updateJob = async (jobId, data, user) => {
         }
     }
 
-    // Strip protected internal fields to prevent privilege escalation or report tampering
-    const { postedBy, reports, _id, createdAt, updatedAt, __v, ...safeData } = data;
-
+    const safeData = pickJobFields(data);
     const updated = await Job.findByIdAndUpdate(jobId, safeData, { new: true, runValidators: true });
+    if (updated) {
+        syncToElasticsearch('jobs', updated._id, {
+            title: updated.title,
+            company: updated.company,
+            description: updated.description,
+            location: updated.location,
+            jobType: updated.jobType,
+            skills: updated.skills,
+            status: updated.status,
+        }).catch(() => {});
+    }
     await invalidatePattern(JOB_CACHE_PATTERN);
     return updated;
 };

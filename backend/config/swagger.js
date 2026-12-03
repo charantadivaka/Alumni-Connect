@@ -35,7 +35,7 @@ const options = {
             bearerAuth: []
         }]
     },
-    apis: ['./routes/*.js', './models/*.js', './controllers/*.js'], // Files containing annotations
+    apis: ['./modules/*/*.routes.js', './models/*.js', './modules/*/*.controller.js'], // Files containing annotations
 };
 
 const specs = swaggerJsDoc(options);

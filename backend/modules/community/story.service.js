@@ -69,8 +69,15 @@ const getMyStories = async (userId) => {
 
 /** Create a new story. */
 const createStory = async (data, user) => {
+    const { title, content, company, role, coverImage, tags, category } = data;
     const story = await Story.create({
-        ...data,
+        title,
+        content,
+        ...(company !== undefined && { company }),
+        ...(role !== undefined && { role }),
+        ...(coverImage !== undefined && { coverImage }),
+        ...(tags !== undefined && { tags }),
+        ...(category !== undefined && { category }),
         author:  user._id,
         college: user.college || null,
     });

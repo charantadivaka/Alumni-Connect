@@ -6,7 +6,7 @@ const q = (p) => {
 };
 
 export const jobService = {
-  getAll:    (filters = {}) => api.get(`/jobs${q(filters)}`),
+  getAll:    (filters = {}, signal) => api.get(`/jobs${q(filters)}`, signal),
   getById:   (id)           => api.get(`/jobs/${id}`),
   getMy:     ()             => api.get('/jobs/my/posts'),
   create:    (data)         => api.post('/jobs', data),

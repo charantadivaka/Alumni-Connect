@@ -71,6 +71,30 @@ services:
       - alumni_network
     restart: unless-stopped
 
+  email-worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    command: node worker.js
+    env_file:
+      - path: ./backend/.env
+        required: false
+    environment:
+      NODE_ENV: production
+      MONGO_URI: mongodb://mongodb:27017/alumni-network
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET:-change_this_to_a_long_random_string_min_32_chars}
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - alumni_network
+    restart: unless-stopped
+    deploy:
+      replicas: 2   # scale workers independently of the HTTP server
+
   frontend:
     build:
       context: ./frontend

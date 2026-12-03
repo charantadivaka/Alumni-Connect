@@ -113,9 +113,13 @@ const getMatches = async (studentUser, query) => {
     };
 };
 
-/** Get unscored alumni directory. */
+/** Get unscored alumni directory (scoped to requester's college for non-admins). */
 const getDirectory = async (requesterUser, query) => {
     const requester = await User.findById(requesterUser._id).populate('college', 'name');
+
+    if (!requester || (requester.role !== 'admin' && !requester.college)) {
+        return { alumni: [], noCollege: true, total: 0, totalPages: 1 };
+    }
 
     const filter = {
         _id: { $ne: requesterUser._id },
@@ -130,8 +134,8 @@ const getDirectory = async (requesterUser, query) => {
 
     await applySearchAndFilters(filter, query, requesterUser._id);
 
-    const page  = parseInt(query.page, 10) || 1;
-    const limit = parseInt(query.limit, 10) || 50;
+    const page  = Math.max(1, parseInt(query.page, 10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(query.limit, 10) || 50));
     const skip  = (page - 1) * limit;
 
     const [total, alumni] = await Promise.all([
@@ -143,16 +147,16 @@ const getDirectory = async (requesterUser, query) => {
             .limit(limit)
     ]);
 
-    return { alumni, total, totalPages: Math.max(1, Math.ceil(total / limit)) };
+    return { alumni, noCollege: false, total, totalPages: Math.max(1, Math.ceil(total / limit)) };
 };
 
-/** Get single alumni profile. */
+/** Get single alumni profile (excludes sensitive internal fields). */
 const getAlumniById = async (alumniId) => {
     const alumni = await User.findById(alumniId)
         .populate('college', 'name exampleFormat')
-        .select('-password');
+        .select('-password -idProof -reports -blockedUsers');
         
-    if (!alumni || alumni.role !== 'alumni') {
+    if (!alumni || alumni.role !== 'alumni' || alumni.isSuspended) {
         throw Object.assign(new Error('Alumni not found'), { statusCode: 404 });
     }
     

@@ -41,7 +41,7 @@ const ContentModeration = () => {
       setSelectedItem(null);
       fetchData(); // Refresh list
     } catch (err) {
-      alert(err.response?.data?.message || err.message || 'Failed to resolve report');
+      alert(err.message || 'Failed to resolve report');
     }
   };
 

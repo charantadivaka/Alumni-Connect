@@ -14,9 +14,6 @@ const { errorHandler } = require('./middleware/errorMiddleware');
 const requestId = require('./shared/middleware/requestId');
 const initSocketManager = require('./shared/events/socketManager');
 
-// Initialize Background Workers
-require('./shared/jobs/email.worker');
-
 // Try to load optional performance/monitoring dependencies
 let compression, morgan, logger;
 try {
@@ -60,7 +57,7 @@ if (morgan && logger) {
 // ── Rate limiting ─────────────────────────────────────────────────────────────
 const globalLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 300 });
 // Auth limiter: 10 requests per minute (prevents brute-force attacks)
-const authLimiter   = rateLimit({
+const authLimiter = rateLimit({
     windowMs: 1 * 60 * 1000,
     max: 10,
     message: { message: 'Too many login attempts. Please wait a minute and try again.' },
@@ -88,26 +85,26 @@ app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
 
 // ── API Routes ────────────────────────────────────────────────────────────────
-app.use('/api/auth',          authLimiter, require('./modules/auth/auth.routes'));
-app.use('/api/profile',       require('./modules/profile/profile.routes'));
-app.use('/api/match',         require('./modules/match/match.routes'));
-app.use('/api/jobs',          require('./modules/jobs/job.routes'));
-app.use('/api/applications',  require('./modules/jobs/application.routes'));
-app.use('/api/slots',         require('./modules/mentorship/slot.routes'));
-app.use('/api/mentorship',    require('./modules/mentorship/mentorship.routes'));
-app.use('/api/interviews',    require('./modules/interviews/interview.routes'));
-app.use('/api/messages',      require('./modules/messages/message.routes'));
+app.use('/api/auth', authLimiter, require('./modules/auth/auth.routes'));
+app.use('/api/profile', require('./modules/profile/profile.routes'));
+app.use('/api/match', require('./modules/match/match.routes'));
+app.use('/api/jobs', require('./modules/jobs/job.routes'));
+app.use('/api/applications', require('./modules/jobs/application.routes'));
+app.use('/api/slots', require('./modules/mentorship/slot.routes'));
+app.use('/api/mentorship', require('./modules/mentorship/mentorship.routes'));
+app.use('/api/interviews', require('./modules/interviews/interview.routes'));
+app.use('/api/messages', require('./modules/messages/message.routes'));
 app.use('/api/notifications', require('./modules/notifications/notification.routes'));
-app.use('/api/events',        require('./modules/events/event.routes'));
-app.use('/api/forums',        require('./modules/community/forum.routes'));
-app.use('/api/stories',       require('./modules/community/story.routes'));
-app.use('/api/resumes',       require('./modules/resumes/resume.routes'));
-app.use('/api/referrals',     require('./modules/referrals/referral.routes'));
-app.use('/api/bookmarks',     require('./modules/bookmarks/bookmark.routes'));
-app.use('/api/connections',   require('./modules/connections/connection.routes'));
-app.use('/api/admin',         require('./modules/admin/admin.routes'));
-app.use('/api/colleges',      require('./modules/colleges/college.routes'));
-app.use('/api/payments',      require('./modules/payments/payment.routes'));
+app.use('/api/events', require('./modules/events/event.routes'));
+app.use('/api/forums', require('./modules/community/forum.routes'));
+app.use('/api/stories', require('./modules/community/story.routes'));
+app.use('/api/resumes', require('./modules/resumes/resume.routes'));
+app.use('/api/referrals', require('./modules/referrals/referral.routes'));
+app.use('/api/bookmarks', require('./modules/bookmarks/bookmark.routes'));
+app.use('/api/connections', require('./modules/connections/connection.routes'));
+app.use('/api/admin', require('./modules/admin/admin.routes'));
+app.use('/api/colleges', require('./modules/colleges/college.routes'));
+app.use('/api/payments', require('./modules/payments/payment.routes'));
 
 // ── Health check ──────────────────────────────────────────────────────────────
 app.get('/', (req, res) => res.json({ message: '🎓 Alumni Network API running' }));

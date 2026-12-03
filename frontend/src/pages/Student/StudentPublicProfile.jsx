@@ -46,7 +46,7 @@ const StudentPublicProfile = () => {
       await connectionService.request(id);
       setConnectionStatus('Pending');
     } catch (err) {
-      alert(err.response?.data?.message || err.message || 'Failed to send request.');
+      alert(err.message || 'Failed to send request.');
     }
   };
 

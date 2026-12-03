@@ -3,15 +3,15 @@
 const authService = require('./auth.service');
 const { sendSuccess } = require('../../shared/utils/response');
 const generateToken = require('../../utils/generateToken');
-const { jwt: jwtConfig } = require('../../shared/config');
+const { jwt: jwtConfig, server: serverConfig } = require('../../shared/config');
 
 /** Helper to set JWT cookie — name must match what authMiddleware reads (req.cookies.jwt) */
 const setTokenCookie = (res, token) => {
     res.cookie('jwt', token, {
         httpOnly: true,
-        secure: process.env.NODE_ENV === 'production', 
-        // Use 'none' in production for cross-domain, keep 'strict' or 'lax' for local dev
-        sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'strict', 
+        secure: serverConfig.isProduction,
+        // Use 'none' in production for cross-domain, keep 'strict' for local dev
+        sameSite: serverConfig.isProduction ? 'none' : 'strict',
         maxAge: jwtConfig.cookieMaxAge,
     });
 };
@@ -57,7 +57,7 @@ const resendOtp = async (req, res, next) => {
 /** Legacy registration without OTP (disabled in production to enforce email verification) */
 const register = async (req, res, next) => {
     try {
-        if (process.env.NODE_ENV === 'production') {
+        if (serverConfig.isProduction) {
             return res.status(403).json({
                 success: false,
                 message: 'Direct registration is disabled. Please register using email OTP verification.',
@@ -172,8 +172,8 @@ const adminLogin = async (req, res, next) => {
 const logout = (req, res) => {
     res.cookie('jwt', '', {
         httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'strict',
+        secure: serverConfig.isProduction,
+        sameSite: serverConfig.isProduction ? 'none' : 'strict',
         expires: new Date(0),
     });
     sendSuccess(res, null, 'Logged out successfully');
@@ -181,8 +181,11 @@ const logout = (req, res) => {
 
 /** Get current authenticated user (session check) */
 const getMe = (req, res) => {
-    // req.user is populated by the protect middleware
-    sendSuccess(res, req.user, 'Authenticated');
+    // req.user is populated by the protect middleware; req.college has subscriptionStatus for students
+    const payload = typeof req.user?.toObject === 'function'
+        ? { ...req.user.toObject(), collegeStatus: req.college?.subscriptionStatus || null }
+        : req.user;
+    sendSuccess(res, payload, 'Authenticated');
 };
 
 module.exports = {
