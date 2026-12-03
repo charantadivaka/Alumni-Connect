@@ -12,8 +12,8 @@ const { checkAndAwardBadges } = require('../../utils/badgeService');
 // In-memory spam prevention map
 const userSpamMap = new Map();
 
-// Cleanup stale spam records every 15 minutes to prevent memory leaks
-setInterval(() => {
+// Cleanup stale spam records every 15 minutes to prevent memory leaks (unref so it won't block shutdown)
+const spamCleanupTimer = setInterval(() => {
     const now = Date.now();
     for (const [key, val] of userSpamMap.entries()) {
         const maxTs = Math.max(0, ...(val.timestamps || []));
@@ -22,6 +22,7 @@ setInterval(() => {
         }
     }
 }, 15 * 60 * 1000);
+if (spamCleanupTimer.unref) spamCleanupTimer.unref();
 
 const { escapeRegex } = require('../../shared/utils/escapeRegex');
 const { parsePagination } = require('../../shared/utils/pagination');

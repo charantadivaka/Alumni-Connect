@@ -1,5 +1,6 @@
 const express = require('express');
 const http = require('http');
+const mongoose = require('mongoose');
 const dotenv = require('dotenv');
 const cors = require('cors');
 const helmet = require('helmet');
@@ -28,12 +29,12 @@ try {
 // ── Controllers that need the io instance ────────────────────────────────────
 // Removed controllers as they no longer need io injection
 
-// ── Connect DB ───────────────────────────────────────────────────────────────
-connectDB();
-
-// ── Connect Elasticsearch ──────────────────────────────────────────────────
+// ── Connect DB & Elasticsearch (only when executed directly, not when imported in tests) ──
 const { initElasticsearch } = require('./config/elasticsearch');
-initElasticsearch();
+if (require.main === module) {
+    connectDB();
+    initElasticsearch();
+}
 
 const app = express();
 // Required for express-rate-limit when hosted on a platform like Render (which uses reverse proxies)
@@ -107,8 +108,38 @@ app.use('/api/admin', require('./modules/admin/admin.routes'));
 app.use('/api/colleges', require('./modules/colleges/college.routes'));
 app.use('/api/payments', require('./modules/payments/payment.routes'));
 
-// ── Health check ──────────────────────────────────────────────────────────────
+// ── Health checks ─────────────────────────────────────────────────────────────
 app.get('/', (req, res) => res.json({ message: '🎓 Alumni Network API running' }));
+app.get('/api/health', (req, res) => {
+    res.status(200).json({
+        status: 'ok',
+        uptime: Math.round(process.uptime()),
+        timestamp: new Date().toISOString(),
+    });
+});
+app.get('/api/health/ready', async (req, res) => {
+    const dbReady = mongoose.connection.readyState === 1;
+    const { getRedisClient } = require('./config/redis');
+    const rc = getRedisClient();
+    let redisStatus = 'disabled';
+    if (rc && !rc.isDummy) {
+        try {
+            await rc.ping();
+            redisStatus = 'connected';
+        } catch {
+            redisStatus = 'error';
+        }
+    }
+    const statusCode = dbReady ? 200 : 503;
+    return res.status(statusCode).json({
+        status: dbReady ? 'ready' : 'not_ready',
+        dependencies: {
+            mongodb: dbReady ? 'connected' : 'disconnected',
+            redis: redisStatus,
+        },
+        timestamp: new Date().toISOString(),
+    });
+});
 
 // ── Swagger API Documentation ────────────────────────────────────────────────
 try {
@@ -142,6 +173,42 @@ if (config.server.isDevelopment) {
     console.warn('⚠️  [WARNING] Running in development mode.');
 }
 
-// ── Start server ───────────────────────────────────────────────────────────────
+// ── Start server & graceful shutdown ──────────────────────────────────────────
 const PORT = config.server.port;
-server.listen(PORT, () => console.log(`🚀 Server: http://localhost:${PORT}`));
+if (require.main === module) {
+    server.listen(PORT, () => console.log(`🚀 Server: http://localhost:${PORT}`));
+}
+
+const shutdown = async (signal) => {
+    console.log(`[Server] ${signal} received — shutting down gracefully...`);
+    const forceTimer = setTimeout(() => {
+        console.error('[Server] Forced shutdown after timeout');
+        process.exit(1);
+    }, 10000);
+    if (forceTimer.unref) forceTimer.unref();
+
+    server.close(async () => {
+        try {
+            if (mongoose.connection.readyState !== 0) {
+                await mongoose.connection.close();
+                console.log('[Server] MongoDB connection closed.');
+            }
+            const { getRedisClient } = require('./config/redis');
+            const rc = getRedisClient();
+            if (rc && !rc.isDummy && typeof rc.quit === 'function') {
+                await rc.quit();
+                console.log('[Server] Redis connection closed.');
+            }
+        } catch (err) {
+            console.error('[Server] Error during graceful shutdown:', err.message);
+        }
+        process.exit(0);
+    });
+};
+
+if (require.main === module) {
+    process.on('SIGTERM', () => shutdown('SIGTERM'));
+    process.on('SIGINT',  () => shutdown('SIGINT'));
+}
+
+module.exports = { app, server };

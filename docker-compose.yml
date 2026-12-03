@@ -16,6 +16,9 @@ services:
   redis:
     image: redis:7-alpine
     container_name: alumni_redis
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
     networks:
       - alumni_network
     healthcheck:
@@ -69,6 +72,12 @@ services:
         condition: service_healthy
     networks:
       - alumni_network
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:5000/api/health/ready', (r) => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     restart: unless-stopped
 
   email-worker:
@@ -84,6 +93,7 @@ services:
       MONGO_URI: mongodb://mongodb:27017/alumni-network
       REDIS_URL: redis://redis:6379
       JWT_SECRET: ${JWT_SECRET:-change_this_to_a_long_random_string_min_32_chars}
+      CLIENT_URL: http://localhost
     depends_on:
       mongodb:
         condition: service_healthy
@@ -91,6 +101,12 @@ services:
         condition: service_healthy
     networks:
       - alumni_network
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:5000/api/health/ready', (r) => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     restart: unless-stopped
     deploy:
       replicas: 2   # scale workers independently of the HTTP server
@@ -109,10 +125,17 @@ services:
         condition: service_healthy
     networks:
       - alumni_network
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:5000/api/health/ready', (r) => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     restart: unless-stopped
 
 volumes:
   mongodb_data:
+  redis_data:
 
 networks:
   alumni_network:

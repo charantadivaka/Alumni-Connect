@@ -7,7 +7,7 @@ on:
     branches: [ "main", "develop" ]
 
 jobs:
-  # ── Backend: Test ────────────────────────────────────────────────────────────
+  # ── Backend: Unit + Integration Tests ────────────────────────────────────────
   backend-test:
     name: Backend Tests
     runs-on: ubuntu-latest
@@ -19,6 +19,15 @@ jobs:
           - 27017:27017
         options: >-
           --health-cmd="mongosh --quiet --eval 'db.runCommand({ ping: 1 })'"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
           --health-interval=10s
           --health-timeout=5s
           --health-retries=5
@@ -38,18 +47,27 @@ jobs:
         working-directory: backend
         run: npm ci
 
-      - name: Run backend tests
+      - name: Run backend unit tests
         working-directory: backend
         env:
           NODE_ENV: test
           JWT_SECRET: ${{ secrets.JWT_SECRET || 'ci-test-jwt-secret-min-32-chars-here' }}
-          MONGO_URI: mongodb://localhost:27017/alumni-test
-          ADMIN_PASSWORD_HASH: ${{ secrets.ADMIN_PASSWORD_HASH || '$2a$12$test.hash.placeholder.only.for.ci' }}
-        run: npm test
+        run: npm run test:unit
 
-  # ── Frontend: Build check ────────────────────────────────────────────────────
-  frontend-build:
-    name: Frontend Build Check
+      - name: Run backend integration tests
+        working-directory: backend
+        env:
+          NODE_ENV: test
+          USE_EXTERNAL_MONGO: "true"
+          JWT_SECRET: ${{ secrets.JWT_SECRET || 'ci-test-jwt-secret-min-32-chars-here' }}
+          MONGO_URI: mongodb://localhost:27017/alumni-test
+          REDIS_URL: redis://localhost:6379
+          ADMIN_PASSWORD_HASH: ${{ secrets.ADMIN_PASSWORD_HASH || '$2a$12$test.hash.placeholder.only.for.ci' }}
+        run: npm run test:integration
+
+  # ── Frontend: Lint, Test & Build ─────────────────────────────────────────────
+  frontend-ci:
+    name: Frontend Lint, Test & Build
     runs-on: ubuntu-latest
 
     steps:
@@ -66,6 +84,14 @@ jobs:
       - name: Install frontend dependencies
         working-directory: frontend
         run: npm ci
+
+      - name: Lint frontend
+        working-directory: frontend
+        run: npm run lint
+
+      - name: Run frontend tests
+        working-directory: frontend
+        run: npm test
 
       - name: Build frontend
         working-directory: frontend
