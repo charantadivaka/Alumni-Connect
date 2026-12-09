@@ -1,6 +1,24 @@
 module.exports = {
   testTimeout: 30000,
   verbose: true,
+  collectCoverageFrom: [
+    'config/**/*.js',
+    'middleware/**/*.js',
+    'models/**/*.js',
+    'modules/**/*.js',
+    'shared/**/*.js',
+    'utils/**/*.js',
+    '!**/node_modules/**',
+  ],
+  coverageReporters: ['text', 'lcov', 'json-summary'],
+  coverageThreshold: {
+    global: {
+      statements: 42,
+      branches: 30,
+      functions: 23,
+      lines: 44,
+    },
+  },
   projects: [
     {
       displayName: 'unit',

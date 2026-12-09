@@ -17,8 +17,14 @@
 
 require('dotenv').config();
 
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
 let logger;
 try { logger = require('./config/logger'); } catch (_) { logger = console; }
+
+const WORKER_READY_FILE = path.join(os.tmpdir(), 'worker.ready');
 
 // Connect to Redis and Elasticsearch first
 const redisModule = require('./config/redis');
@@ -32,6 +38,10 @@ initElasticsearch().catch((err) => {
 const emailWorkerModule = require('./shared/jobs/email.worker');
 const searchSyncWorkerModule = require('./shared/jobs/searchSync.worker');
 
+try {
+    fs.writeFileSync(WORKER_READY_FILE, String(process.pid));
+} catch (_) { /* ignore */ }
+
 logger.info('Background worker process started', { pid: process.pid });
 
 // ── Graceful shutdown ──────────────────────────────────────────────────────────
@@ -40,6 +50,7 @@ logger.info('Background worker process started', { pid: process.pid });
 // before exiting, so in-flight jobs are never silently dropped.
 const shutdown = async (signal) => {
     logger.info(`[Worker] ${signal} received — draining in-flight jobs...`);
+    try { fs.unlinkSync(WORKER_READY_FILE); } catch (_) { /* ignore */ }
     await Promise.all([
         emailWorkerModule.emailWorker ? emailWorkerModule.emailWorker.close() : Promise.resolve(),
         searchSyncWorkerModule.searchSyncWorker ? searchSyncWorkerModule.searchSyncWorker.close() : Promise.resolve(),

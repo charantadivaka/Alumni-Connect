@@ -105,7 +105,7 @@ services:
     networks:
       - alumni_network
     healthcheck:
-      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:5000/api/health/ready', (r) => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      test: ["CMD", "node", "-e", "const fs=require('fs'),os=require('os'),path=require('path'),Redis=require('ioredis'); if(!fs.existsSync(path.join(os.tmpdir(),'worker.ready'))) process.exit(1); const r=new Redis(process.env.REDIS_URL||'redis://redis:6379',{connectTimeout:3000,maxRetriesPerRequest:1}); r.ping().then(()=>r.quit()).then(()=>process.exit(0)).catch(()=>process.exit(1));"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -129,7 +129,7 @@ services:
     networks:
       - alumni_network
     healthcheck:
-      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:5000/api/health/ready', (r) => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:80/ > /dev/null || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 5

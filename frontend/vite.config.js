@@ -29,6 +29,12 @@ export default defineConfig({
     setupFiles: [fileURLToPath(new URL('./tests/setup.js', import.meta.url))],
     include: ['tests/**/*.test.{js,jsx}'],
     css: true,
+    coverage: {
+      provider: 'v8',
+      reporter: ['text', 'lcov', 'json-summary'],
+      include: ['src/**/*.{js,jsx}'],
+      exclude: ['src/main.jsx', 'src/styles/**'],
+    },
   },
 });
 
