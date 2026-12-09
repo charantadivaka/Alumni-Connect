@@ -44,7 +44,7 @@ app.set('trust proxy', 1);
 const server = http.createServer(app);
 
 // ── Socket.io ────────────────────────────────────────────────────────────────
-initSocketManager(server);
+const io = initSocketManager(server);
 
 // ── Security & Performance ──────────────────────────────────────────────────
 app.use(requestId);                                // attach X-Request-ID to every request
@@ -215,6 +215,9 @@ const shutdown = async (signal) => {
 
     server.close(async () => {
         try {
+            if (io?.presenceStore) {
+                await io.presenceStore.cleanupOwnedConnections();
+            }
             if (typeof initSocketManager.closeSocketAdapter === 'function') {
                 await initSocketManager.closeSocketAdapter();
                 console.log('[Server] Socket.IO Redis adapter closed.');

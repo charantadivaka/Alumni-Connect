@@ -10,6 +10,7 @@ const { getRedisClient } = require('../../config/redis');
 const { jwt: jwtConfig, server: serverConfig } = require('../config');
 const { authorizeWebRTCCall, createCallRegistry } = require('./webrtcAuth');
 const { createSocketRateLimiter } = require('../middleware/socketRateLimiter');
+const { createPresenceStore } = require('./presenceStore');
 
 let adapterClients = null;
 
@@ -78,14 +79,15 @@ const initSocketManager = (server) => {
         },
     });
 
-    const onlineUsers = new Map(); // userId -> Set<socketId>
+    const presenceStore = createPresenceStore();
     const callRegistry = createCallRegistry();
     const socketLimiter = createSocketRateLimiter();
 
     attachRedisAdapter(io);
 
-    const emitOnlineUsers = () => {
-        io.emit('online_users', [...onlineUsers.keys()]);
+    const emitOnlineUsers = async () => {
+        const users = await presenceStore.getOnlineUsers();
+        io.emit('online_users', users);
     };
 
     // ── Authenticate every Socket.io connection via JWT cookie or handshake token ──
@@ -133,18 +135,18 @@ const initSocketManager = (server) => {
         const userId = socket.userId;
         console.log(`⚡ Socket connected: ${socket.id} (user ${userId})`);
 
-        // Automatically bind the socket to the verified user's room & online set
-        if (!onlineUsers.has(userId)) onlineUsers.set(userId, new Set());
-        onlineUsers.get(userId).add(socket.id);
+        // Automatically bind the socket to the verified user's room & distributed presence
         socket.join(userId);
-        emitOnlineUsers();
+        presenceStore.addConnection(userId, socket.id)
+            .then((users) => io.emit('online_users', users))
+            .catch(() => {});
 
         // Keep user_online for backward compatibility with frontend, but ignore client-supplied ID
         socket.on('user_online', () => {
-            if (!onlineUsers.has(userId)) onlineUsers.set(userId, new Set());
-            onlineUsers.get(userId).add(socket.id);
             socket.join(userId);
-            emitOnlineUsers();
+            presenceStore.addConnection(userId, socket.id)
+                .then((users) => io.emit('online_users', users))
+                .catch(() => {});
         });
 
         socket.on('send_message', async ({ receiverId, text, senderName } = {}) => {
@@ -324,18 +326,19 @@ const initSocketManager = (server) => {
             if (ended) {
                 io.to(ended.notifyTarget).emit('call_ended');
             }
-            const sockets = onlineUsers.get(userId);
-            if (sockets) {
-                sockets.delete(socket.id);
-                if (sockets.size === 0) {
-                    onlineUsers.delete(userId);
-                    emitOnlineUsers();
-                    console.log(`❌ ${userId} offline`);
-                }
-            }
+            presenceStore.removeConnection(userId, socket.id)
+                .then(({ wentOffline, onlineUsers }) => {
+                    if (wentOffline) {
+                        io.emit('online_users', onlineUsers);
+                        console.log(`❌ ${userId} offline`);
+                    }
+                })
+                .catch(() => {});
         });
     });
 
+    io.presenceStore = presenceStore;
+    io.emitOnlineUsers = emitOnlineUsers;
     return io;
 };
 
