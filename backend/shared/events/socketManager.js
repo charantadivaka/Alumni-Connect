@@ -7,6 +7,7 @@ const User = require('../../models/User');
 const Connection = require('../../models/Connection');
 const { jwt: jwtConfig, server: serverConfig } = require('../config');
 const { authorizeWebRTCCall, createCallRegistry } = require('./webrtcAuth');
+const { createSocketRateLimiter } = require('../middleware/socketRateLimiter');
 
 /** Extract a named cookie from a raw Cookie header string. */
 const parseCookie = (cookieHeader, name) => {
@@ -32,6 +33,7 @@ const initSocketManager = (server) => {
 
     const onlineUsers = new Map(); // userId -> Set<socketId>
     const callRegistry = createCallRegistry();
+    const socketLimiter = createSocketRateLimiter();
 
     const emitOnlineUsers = () => {
         io.emit('online_users', [...onlineUsers.keys()]);
@@ -96,9 +98,14 @@ const initSocketManager = (server) => {
             emitOnlineUsers();
         });
 
-        socket.on('send_message', async ({ receiverId, text, senderName }) => {
+        socket.on('send_message', async ({ receiverId, text, senderName } = {}) => {
             try {
                 if (!receiverId || typeof receiverId !== 'string') return;
+                const rl = await socketLimiter.consume('send_message', { userId: socket.userId, socketId: socket.id });
+                if (!rl.allowed) {
+                    socket.emit('message_error', { code: 'RATE_LIMITED', message: 'Sending messages too fast. Please slow down.' });
+                    return;
+                }
                 const senderId = socket.userId;
 
                 const [connection, sender, receiver] = await Promise.all([
@@ -137,18 +144,26 @@ const initSocketManager = (server) => {
             }
         });
 
-        socket.on('typing', ({ receiverId }) => {
+        socket.on('typing', async ({ receiverId } = {}) => {
             if (!receiverId) return;
+            const rl = await socketLimiter.consume('typing', { userId: socket.userId, socketId: socket.id });
+            if (!rl.allowed) return;
             io.to(receiverId.toString()).emit('user_typing', { senderId: socket.userId });
         });
 
-        socket.on('stop_typing', ({ receiverId }) => {
+        socket.on('stop_typing', ({ receiverId } = {}) => {
             if (!receiverId) return;
             io.to(receiverId.toString()).emit('user_stop_typing', { senderId: socket.userId });
         });
 
         socket.on('call_user', async ({ userToCall, signal, callerName, sessionId, sessionType } = {}) => {
             try {
+                const rl = await socketLimiter.consume('call_user', { userId: socket.userId, socketId: socket.id });
+                if (!rl.allowed) {
+                    socket.emit('call_error', { code: 'RATE_LIMITED', message: 'Too many call attempts. Please wait a moment.' });
+                    return;
+                }
+
                 if (!signal || typeof signal !== 'object') {
                     socket.emit('call_error', { code: 'INVALID_SIGNAL', message: 'Invalid call signal payload.' });
                     return;
@@ -205,15 +220,19 @@ const initSocketManager = (server) => {
             io.to(accepted.callerSocketId).emit('call_accepted', { signal, answererSocket: socket.id });
         });
 
-        socket.on('ice_candidate', ({ to, candidate } = {}) => {
+        socket.on('ice_candidate', async ({ to, candidate } = {}) => {
             if (!candidate) return;
+            const rl = await socketLimiter.consume('ice_candidate', { userId: socket.userId, socketId: socket.id });
+            if (!rl.allowed) return;
             const target = callRegistry.resolveAuthorizedRelay({ socketId: socket.id, to });
             if (!target) return;
             io.to(target).emit('ice_candidate', { candidate });
         });
 
-        socket.on('renegotiate_offer', ({ to, signal } = {}) => {
+        socket.on('renegotiate_offer', async ({ to, signal } = {}) => {
             if (!signal) return;
+            const rl = await socketLimiter.consume('renegotiate_offer', { userId: socket.userId, socketId: socket.id });
+            if (!rl.allowed) return;
             const target = callRegistry.resolveAuthorizedRelay({ socketId: socket.id, to });
             if (!target) return;
             io.to(target).emit('renegotiate_offer', { signal });
@@ -251,6 +270,7 @@ const initSocketManager = (server) => {
         });
 
         socket.on('disconnect', () => {
+            socketLimiter.clearSocket(socket.id);
             const ended = callRegistry.cleanupOnDisconnect({ socketId: socket.id });
             if (ended) {
                 io.to(ended.notifyTarget).emit('call_ended');
