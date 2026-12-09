@@ -1,13 +1,60 @@
 'use strict';
 
 const { Server } = require('socket.io');
+const { createAdapter } = require('@socket.io/redis-adapter');
 const jwt = require('jsonwebtoken');
 const eventBus = require('./eventBus');
 const User = require('../../models/User');
 const Connection = require('../../models/Connection');
+const { getRedisClient } = require('../../config/redis');
 const { jwt: jwtConfig, server: serverConfig } = require('../config');
 const { authorizeWebRTCCall, createCallRegistry } = require('./webrtcAuth');
 const { createSocketRateLimiter } = require('../middleware/socketRateLimiter');
+
+let adapterClients = null;
+
+/**
+ * Attach @socket.io/redis-adapter when a live Redis client is available.
+ * Falls back silently to the default in-memory adapter in dev/tests.
+ */
+const attachRedisAdapter = (io) => {
+    const rc = getRedisClient();
+    if (!rc || rc.isDummy || typeof rc.duplicate !== 'function') {
+        return null;
+    }
+
+    try {
+        const pubClient = rc.duplicate();
+        const subClient = rc.duplicate();
+
+        pubClient.on('error', (err) => {
+            console.warn('[SocketAdapter] Redis pubClient error:', err.message);
+        });
+        subClient.on('error', (err) => {
+            console.warn('[SocketAdapter] Redis subClient error:', err.message);
+        });
+
+        io.adapter(createAdapter(pubClient, subClient));
+        adapterClients = { pubClient, subClient };
+        console.log('⚡ Socket.IO Redis adapter attached');
+        return adapterClients;
+    } catch (err) {
+        console.warn('[SocketAdapter] Failed to attach Redis adapter, using in-memory adapter:', err.message);
+        return null;
+    }
+};
+
+/** Close duplicated pub/sub Redis clients used by the Socket.IO adapter. */
+const closeSocketAdapter = async () => {
+    if (!adapterClients) return;
+    const { pubClient, subClient } = adapterClients;
+    adapterClients = null;
+
+    await Promise.all([
+        typeof pubClient?.quit === 'function' ? pubClient.quit().catch(() => {}) : Promise.resolve(),
+        typeof subClient?.quit === 'function' ? subClient.quit().catch(() => {}) : Promise.resolve(),
+    ]);
+};
 
 /** Extract a named cookie from a raw Cookie header string. */
 const parseCookie = (cookieHeader, name) => {
@@ -34,6 +81,8 @@ const initSocketManager = (server) => {
     const onlineUsers = new Map(); // userId -> Set<socketId>
     const callRegistry = createCallRegistry();
     const socketLimiter = createSocketRateLimiter();
+
+    attachRedisAdapter(io);
 
     const emitOnlineUsers = () => {
         io.emit('online_users', [...onlineUsers.keys()]);
@@ -289,5 +338,8 @@ const initSocketManager = (server) => {
 
     return io;
 };
+
+initSocketManager.closeSocketAdapter = closeSocketAdapter;
+initSocketManager.attachRedisAdapter = attachRedisAdapter;
 
 module.exports = initSocketManager;

@@ -215,6 +215,10 @@ const shutdown = async (signal) => {
 
     server.close(async () => {
         try {
+            if (typeof initSocketManager.closeSocketAdapter === 'function') {
+                await initSocketManager.closeSocketAdapter();
+                console.log('[Server] Socket.IO Redis adapter closed.');
+            }
             if (mongoose.connection.readyState !== 0) {
                 await mongoose.connection.close();
                 console.log('[Server] MongoDB connection closed.');
