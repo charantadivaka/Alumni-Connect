@@ -57,7 +57,18 @@ describe('College-Scoped ES Alumni Search & Weighted Scoring Unit Suite', () => 
         expect(query.function_score.boost_mode).toBe('sum');
         expect(query.function_score.functions).toEqual(
             expect.arrayContaining([
-                { filter: { term: { skills: { value: 'React', case_insensitive: true } } }, weight: 3 },
+                expect.objectContaining({
+                    weight: 3,
+                    filter: {
+                        bool: {
+                            should: expect.arrayContaining([
+                                { term: { skills: { value: 'react', case_insensitive: true } } },
+                                { term: { skills: { value: 'reactjs', case_insensitive: true } } },
+                            ]),
+                            minimum_should_match: 1,
+                        },
+                    },
+                }),
                 { filter: { term: { industry: { value: 'FinTech', case_insensitive: true } } }, weight: 5 },
                 { filter: { term: { careerInterests: { value: 'FinTech', case_insensitive: true } } }, weight: 3 },
                 { filter: { terms: { mentorshipAvailability: ['Available', 'Limited'] } }, weight: 2 },
@@ -139,5 +150,31 @@ describe('College-Scoped ES Alumni Search & Weighted Scoring Unit Suite', () => 
         const res = await matchService.getDirectory({ _id: 'stu_1' }, { search: 'Fallback', page: '1', limit: '10' });
         expect(res.total).toBe(1);
         expect(res.alumni[0]._id).toBe('alum_fallback');
+    });
+
+    it('getMatches falls back to MongoDB $facet aggregation when ES is disabled and paginates beyond 500', async () => {
+        const studentDoc = {
+            _id: 'stu_1',
+            college: { _id: 'col_42', name: 'MIT' },
+            skills: ['JS'],
+            careerInterests: ['AI'],
+            department: 'CSE',
+        };
+        User.findById.mockReturnValue({
+            populate: jest.fn().mockResolvedValue(studentDoc),
+        });
+
+        User.aggregate.mockResolvedValue([
+            {
+                metadata: [{ total: 650 }],
+                data: [{ _id: 'alum_601', name: 'Alumni 601', matchScore: 8 }],
+            },
+        ]);
+
+        const res = await matchService.getMatches({ _id: 'stu_1' }, { page: '61', limit: '10' });
+        expect(User.aggregate).toHaveBeenCalledTimes(1);
+        expect(res.total).toBe(650);
+        expect(res.totalPages).toBe(65);
+        expect(res.alumni).toEqual([{ _id: 'alum_601', name: 'Alumni 601', matchScore: 8 }]);
     });
 });

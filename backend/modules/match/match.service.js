@@ -7,7 +7,11 @@
  */
 
 const User = require('../../models/User');
-const { getMatchedAlumni, scoreAlumni } = require('../../utils/matchingAlgorithm');
+const {
+    scoreAlumni,
+    expandSkillAliases,
+    buildMatchAggregationPipeline,
+} = require('../../utils/matchingAlgorithm');
 const { escapeRegex }       = require('../../shared/utils/escapeRegex');
 const { getEsClient }       = require('../../config/elasticsearch');
 const { parsePagination }   = require('../../shared/utils/pagination');
@@ -71,9 +75,17 @@ const buildEsQuery = ({ collegeId, excludeUserId, query = {}, student = null }) 
 
     const functions = [];
     for (const s of student.skills || []) {
-        if (!s) continue;
+        const variants = expandSkillAliases(s);
+        if (variants.length === 0) continue;
         functions.push({
-            filter: { term: { skills: { value: s, case_insensitive: true } } },
+            filter: {
+                bool: {
+                    should: variants.map((v) => ({
+                        term: { skills: { value: v, case_insensitive: true } },
+                    })),
+                    minimum_should_match: 1,
+                },
+            },
             weight: 3,
         });
     }
@@ -176,7 +188,7 @@ const getMatches = async (studentUser, query = {}) => {
         return { alumni: [], noCollege: true, collegeName: '', total: 0, totalPages: 1 };
     }
 
-    const { page, limit, skip } = parsePagination(query, 50, 100);
+    const { limit, skip } = parsePagination(query, 50, 100);
 
     // 1. Prefer college-scoped Elasticsearch weighted search + native pagination
     const esResult = await searchAlumniInES({
@@ -219,7 +231,7 @@ const getMatches = async (studentUser, query = {}) => {
         };
     }
 
-    // 2. MongoDB fallback
+    // 2. MongoDB aggregation fallback (computes matchScore and paginates in DB)
     const filter = {
         _id: { $ne: student._id },
         role: 'alumni',
@@ -230,21 +242,17 @@ const getMatches = async (studentUser, query = {}) => {
 
     applyMongoFilters(filter, query);
 
-    const alumni = await User.find(filter)
-        .populate('college', 'name')
-        .select(MATCH_SELECT_FIELDS)
-        .limit(500)
-        .lean();
-
-    const matched = getMatchedAlumni(student, alumni);
-    const paginatedMatched = matched.slice((page - 1) * limit, page * limit);
+    const pipeline = buildMatchAggregationPipeline({ filter, student, skip, limit });
+    const [aggResult] = await User.aggregate(pipeline);
+    const total = aggResult?.metadata?.[0]?.total || 0;
+    const alumni = aggResult?.data || [];
 
     return {
-        alumni: paginatedMatched,
+        alumni,
         noCollege: false,
         collegeName: student.college.name,
-        total: matched.length,
-        totalPages: Math.max(1, Math.ceil(matched.length / limit)),
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
     };
 };
 
