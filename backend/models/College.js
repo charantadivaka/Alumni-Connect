@@ -76,4 +76,7 @@ const collegeSchema = new mongoose.Schema({
     },
 }, { timestamps: true });
 
+collegeSchema.index({ razorpayOrderId: 1 }, { unique: true, sparse: true });
+collegeSchema.index({ razorpayPaymentId: 1 }, { unique: true, sparse: true });
+
 module.exports = mongoose.model('College', collegeSchema);

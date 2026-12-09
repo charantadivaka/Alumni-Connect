@@ -9,6 +9,7 @@
 const Razorpay = require('razorpay');
 const crypto = require('crypto');
 const College = require('../../models/College');
+const PaymentOrder = require('../../models/PaymentOrder');
 const { razorpay: rzpConfig } = require('../../shared/config');
 const { compileSafePattern } = require('../../shared/utils/safeRegex');
 const { escapeRegex } = require('../../shared/utils/escapeRegex');
@@ -26,12 +27,12 @@ if (rzpConfig.isConfigured) {
 }
 
 /**
- * Create a Razorpay order for college registration.
+ * Create a Razorpay order for college registration and persist PaymentOrder metadata.
  */
 const createOrder = async (data) => {
     if (!razorpay) throw Object.assign(new Error('Razorpay is not configured'), { statusCode: 500 });
 
-    const { collegeName, rollNumberPattern, exampleFormat, registrantEmail } = data;
+    const { collegeName, rollNumberPattern, exampleFormat, patternDescription, registrantEmail } = data;
     if (!collegeName || !rollNumberPattern || !exampleFormat) {
         throw Object.assign(new Error('collegeName, rollNumberPattern, and exampleFormat are required.'), { statusCode: 400 });
     }
@@ -62,6 +63,20 @@ const createOrder = async (data) => {
 
     const order = await razorpay.orders.create(options);
 
+    await PaymentOrder.create({
+        orderId: order.id,
+        amount: order.amount,
+        currency: order.currency || 'INR',
+        status: 'created',
+        collegeData: {
+            collegeName: collegeName.trim(),
+            rollNumberPattern: rollNumberPattern.trim(),
+            exampleFormat: exampleFormat.trim(),
+            patternDescription: (patternDescription || '').trim(),
+            registrantEmail: (registrantEmail || '').trim(),
+        },
+    });
+
     return {
         orderId: order.id,
         amount: order.amount,
@@ -71,7 +86,145 @@ const createOrder = async (data) => {
 };
 
 /**
- * Verify Razorpay payment and register the college.
+ * Idempotently provision a College for a paid Razorpay order.
+ * Safe against concurrent /verify + webhook invocations and duplicate replays.
+ */
+const provisionCollegeForOrder = async ({ orderId, paymentId, fallbackCollegeData = null }) => {
+    if (!orderId || !paymentId) {
+        throw Object.assign(new Error('Missing Razorpay order or payment ID.'), { statusCode: 400 });
+    }
+
+    // 1. Fast-path idempotency: college already provisioned for this order
+    const existingByOrder = await College.findOne({ razorpayOrderId: orderId });
+    if (existingByOrder) {
+        await PaymentOrder.updateOne(
+            { orderId, status: { $ne: 'paid' } },
+            {
+                $set: {
+                    status: 'paid',
+                    paymentId,
+                    collegeId: existingByOrder._id,
+                    processedAt: new Date(),
+                },
+            }
+        );
+        return existingByOrder;
+    }
+
+    // 2. Atomically claim the PaymentOrder so concurrent requests do not race
+    const claimedOrder = await PaymentOrder.findOneAndUpdate(
+        { orderId, status: { $in: ['created', 'failed'] } },
+        { $set: { status: 'processing', paymentId } },
+        { new: true }
+    );
+
+    let orderRecord = claimedOrder;
+    if (!orderRecord) {
+        const currentOrder = await PaymentOrder.findOne({ orderId });
+        if (currentOrder?.status === 'paid' && currentOrder.collegeId) {
+            const existingCollege = await College.findById(currentOrder.collegeId);
+            if (existingCollege) return existingCollege;
+        }
+        if (currentOrder?.status === 'processing') {
+            // Re-check if the concurrent worker just finished creating the college
+            const provisioned = await College.findOne({ razorpayOrderId: orderId });
+            if (provisioned) return provisioned;
+            throw Object.assign(new Error('Payment is currently being processed. Please retry shortly.'), { statusCode: 409 });
+        }
+        orderRecord = currentOrder;
+    }
+
+    const collegeData = orderRecord?.collegeData || fallbackCollegeData;
+    if (!collegeData?.collegeName || !collegeData?.rollNumberPattern || !collegeData?.exampleFormat) {
+        throw Object.assign(new Error('College registration data not found for this payment order.'), { statusCode: 400 });
+    }
+
+    const compiled = compileSafePattern(collegeData.rollNumberPattern);
+    if (!compiled || !compiled.test(collegeData.exampleFormat)) {
+        if (claimedOrder) {
+            await PaymentOrder.updateOne(
+                { _id: claimedOrder._id },
+                { $set: { status: 'failed', failureReason: 'College pattern validation failed.' } }
+            );
+        }
+        throw Object.assign(new Error('College data validation failed after payment.'), { statusCode: 400 });
+    }
+
+    const escapedName = escapeRegex(collegeData.collegeName.trim());
+    const duplicateName = await College.findOne({ name: { $regex: new RegExp(`^${escapedName}$`, 'i') } });
+    if (duplicateName) {
+        if (duplicateName.razorpayOrderId === orderId) {
+            return duplicateName;
+        }
+        if (claimedOrder) {
+            await PaymentOrder.updateOne(
+                { _id: claimedOrder._id },
+                { $set: { status: 'failed', failureReason: 'Duplicate college name.' } }
+            );
+        }
+        throw Object.assign(new Error('A college with this name is already registered.'), { statusCode: 400 });
+    }
+
+    const feePaidUntil = new Date();
+    feePaidUntil.setFullYear(feePaidUntil.getFullYear() + 1);
+
+    let college;
+    try {
+        college = await College.create({
+            name: collegeData.collegeName.trim(),
+            rollNumberPattern: collegeData.rollNumberPattern,
+            exampleFormat: collegeData.exampleFormat,
+            patternDescription: collegeData.patternDescription || '',
+            registrantEmail: collegeData.registrantEmail || '',
+            isActive: true,
+            feesPaid: true,
+            feePaidUntil,
+            subscriptionStatus: 'Active',
+            subscriptionExpiry: feePaidUntil,
+            subscriptionHistory: [{
+                plan: 'Standard',
+                amount: PLATFORM_FEE_INR,
+                status: 'Paid',
+                paymentDate: new Date(),
+                notes: `Razorpay payment ${paymentId}`,
+            }],
+            razorpayOrderId: orderId,
+            razorpayPaymentId: paymentId,
+        });
+    } catch (err) {
+        if (err?.code === 11000) {
+            const raced = await College.findOne({ razorpayOrderId: orderId });
+            if (raced) return raced;
+        }
+        if (claimedOrder) {
+            await PaymentOrder.updateOne(
+                { _id: claimedOrder._id },
+                { $set: { status: 'failed', failureReason: err.message } }
+            );
+        }
+        throw err;
+    }
+
+    if (orderRecord) {
+        await PaymentOrder.updateOne(
+            { _id: orderRecord._id },
+            {
+                $set: {
+                    status: 'paid',
+                    paymentId,
+                    collegeId: college._id,
+                    processedAt: new Date(),
+                    failureReason: '',
+                },
+            }
+        );
+    }
+
+    return college;
+};
+
+/**
+ * Verify Razorpay client callback signature and idempotently register the college.
  */
 const verifyPaymentAndRegister = async (data) => {
     if (!rzpConfig.keySecret) {
@@ -100,34 +253,23 @@ const verifyPaymentAndRegister = async (data) => {
         throw Object.assign(new Error('Payment verification failed. Invalid signature.'), { statusCode: 400 });
     }
 
-    const compiled = compileSafePattern(rollNumberPattern);
-    if (!compiled || !compiled.test(exampleFormat)) {
-        throw Object.assign(new Error('College data validation failed after payment.'), { statusCode: 400 });
-    }
-
-    const escapedName = escapeRegex(collegeName.trim());
-    const exists = await College.findOne({ name: { $regex: new RegExp(`^${escapedName}$`, 'i') } });
-    if (exists) {
-        throw Object.assign(new Error('A college with this name is already registered.'), { statusCode: 400 });
-    }
-
-    const feePaidUntil = new Date();
-    feePaidUntil.setFullYear(feePaidUntil.getFullYear() + 1);
-
-    const college = await College.create({
-        name: collegeName.trim(),
-        rollNumberPattern,
-        exampleFormat,
-        patternDescription: patternDescription || '',
-        registrantEmail: registrantEmail || '',
-        isActive: true,
-        feesPaid: true,
-        feePaidUntil,
-        razorpayOrderId: razorpay_order_id,
-        razorpayPaymentId: razorpay_payment_id,
+    return provisionCollegeForOrder({
+        orderId: razorpay_order_id,
+        paymentId: razorpay_payment_id,
+        fallbackCollegeData: collegeName
+            ? {
+                collegeName,
+                rollNumberPattern,
+                exampleFormat,
+                patternDescription,
+                registrantEmail,
+            }
+            : null,
     });
-
-    return college;
 };
 
-module.exports = { createOrder, verifyPaymentAndRegister };
+module.exports = {
+    createOrder,
+    provisionCollegeForOrder,
+    verifyPaymentAndRegister,
+};
