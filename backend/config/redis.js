@@ -118,6 +118,7 @@ const cacheMiddleware = (durationInSeconds) => {
         try {
             const cached = await redisClient.get(key);
             if (cached) {
+                try { require('./metrics').recordCacheOutcome('hit'); } catch (_) {}
                 const { body, headers } = JSON.parse(cached);
                 // Restore pagination headers that controllers may have set
                 if (headers) {
@@ -125,6 +126,7 @@ const cacheMiddleware = (durationInSeconds) => {
                 }
                 return res.json(body);
             }
+            try { require('./metrics').recordCacheOutcome('miss'); } catch (_) {}
 
             const originalJson = res.json.bind(res);
             res.json = (body) => {

@@ -85,6 +85,11 @@ const config = {
         webhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET || null,
         isConfigured: !!(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET),
     },
+
+    // ── Observability / Metrics ───────────────────────────────────────────────────
+    metrics: {
+        token: process.env.METRICS_TOKEN || null,
+    },
 };
 
 // ── Startup validation ────────────────────────────────────────────────────────

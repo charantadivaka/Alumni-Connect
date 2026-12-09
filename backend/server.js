@@ -15,6 +15,7 @@ const { cspDirectives, swaggerCspHeader } = require('./shared/config/csp');
 const connectDB = require('./config/db');
 const { errorHandler } = require('./middleware/errorMiddleware');
 const requestId = require('./shared/middleware/requestId');
+const { metricsMiddleware, metricsAuthGuard, metricsHandler } = require('./config/metrics');
 const { RedisRateLimitStore } = require('./shared/middleware/rateLimiter');
 const initSocketManager = require('./shared/events/socketManager');
 
@@ -48,6 +49,7 @@ const io = initSocketManager(server);
 
 // ── Security & Performance ──────────────────────────────────────────────────
 app.use(requestId);                                // attach X-Request-ID to every request
+app.use(metricsMiddleware);                        // record Prometheus HTTP metrics
 app.use(helmet({
     contentSecurityPolicy: {
         directives: cspDirectives,
@@ -157,6 +159,7 @@ app.get('/api/health/ready', async (req, res) => {
         timestamp: new Date().toISOString(),
     });
 });
+app.get('/metrics', metricsAuthGuard, metricsHandler);
 
 // ── Swagger API Documentation ────────────────────────────────────────────────
 try {

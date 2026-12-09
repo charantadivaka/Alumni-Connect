@@ -6,6 +6,7 @@ const {
     executeSyncToElasticsearch,
     executeRemoveFromElasticsearch,
 } = require('../services/searchSync');
+const { recordBullmqJob } = require('../../config/metrics');
 
 let searchSyncWorker = null;
 
@@ -19,15 +20,22 @@ const processSearchSyncJob = async (job) => {
         throw new Error(`Invalid SearchSyncQueue job payload (job ${job.id})`);
     }
 
-    switch (job.name) {
-        case 'UPSERT_DOC':
-            await executeSyncToElasticsearch(index, id, body, { strict: true });
-            break;
-        case 'DELETE_DOC':
-            await executeRemoveFromElasticsearch(index, id, { strict: true });
-            break;
-        default:
-            console.warn('[SearchSyncWorker] Unknown job name:', job.name);
+    const start = process.hrtime.bigint();
+    try {
+        switch (job.name) {
+            case 'UPSERT_DOC':
+                await executeSyncToElasticsearch(index, id, body, { strict: true });
+                break;
+            case 'DELETE_DOC':
+                await executeRemoveFromElasticsearch(index, id, { strict: true });
+                break;
+            default:
+                console.warn('[SearchSyncWorker] Unknown job name:', job.name);
+        }
+        recordBullmqJob('SearchSyncQueue', job.name, 'completed', Number(process.hrtime.bigint() - start) / 1e9);
+    } catch (err) {
+        recordBullmqJob('SearchSyncQueue', job.name, 'failed', Number(process.hrtime.bigint() - start) / 1e9);
+        throw err;
     }
 };
 

@@ -151,6 +151,7 @@ const searchAlumniInES = async ({ collegeId, excludeUserId, query, student = nul
         const ids = hits.hits.map((h) => h._id);
         return { ids, total };
     } catch (err) {
+        try { require('../../config/metrics').recordEsFallback('users_search'); } catch (_) {}
         console.error('[Elasticsearch] Alumni search failed, falling back to MongoDB:', err.message);
         return null;
     }

@@ -98,6 +98,7 @@ const getAllJobs = async (query) => {
             });
             jobIds = hits.hits.map(h => h._id);
         } catch (err) {
+            try { require('../../config/metrics').recordEsFallback('jobs_search'); } catch (_) {}
             console.error('[Elasticsearch] Job search failed, falling back to MongoDB regex:', err.message);
         }
 

@@ -11,6 +11,11 @@ const { jwt: jwtConfig, server: serverConfig } = require('../config');
 const { authorizeWebRTCCall, createCallRegistry } = require('./webrtcAuth');
 const { createSocketRateLimiter } = require('../middleware/socketRateLimiter');
 const { createPresenceStore } = require('./presenceStore');
+const {
+    incSocketConnections,
+    decSocketConnections,
+    recordSocketEvent,
+} = require('../../config/metrics');
 
 let adapterClients = null;
 
@@ -133,6 +138,7 @@ const initSocketManager = (server) => {
 
     io.on('connection', (socket) => {
         const userId = socket.userId;
+        incSocketConnections();
         console.log(`⚡ Socket connected: ${socket.id} (user ${userId})`);
 
         // Automatically bind the socket to the verified user's room & distributed presence
@@ -190,7 +196,9 @@ const initSocketManager = (server) => {
                 };
                 io.to(receiverId).emit('receive_message', payload);
                 socket.emit('message_sent', payload);
+                recordSocketEvent('send_message', 'ok');
             } catch (error) {
+                recordSocketEvent('send_message', 'error');
                 console.error('[Socket Error] send_message:', error);
             }
         });
@@ -228,6 +236,7 @@ const initSocketManager = (server) => {
                 });
 
                 if (!authResult.authorized) {
+                    recordSocketEvent('call_user', 'unauthorized');
                     socket.emit('call_error', { code: authResult.code, message: authResult.message });
                     return;
                 }
@@ -239,10 +248,12 @@ const initSocketManager = (server) => {
                 });
 
                 if (!registered) {
+                    recordSocketEvent('call_user', 'conflict');
                     socket.emit('call_error', { code: 'CALL_IN_PROGRESS', message: 'You already have an active call.' });
                     return;
                 }
 
+                recordSocketEvent('call_user', 'ok');
                 io.to(userToCall).emit('incoming_call', {
                     signal,
                     from: socket.userId,
@@ -321,6 +332,7 @@ const initSocketManager = (server) => {
         });
 
         socket.on('disconnect', () => {
+            decSocketConnections();
             socketLimiter.clearSocket(socket.id);
             const ended = callRegistry.cleanupOnDisconnect({ socketId: socket.id });
             if (ended) {

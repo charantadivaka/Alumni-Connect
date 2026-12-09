@@ -3,6 +3,7 @@
 const { Worker } = require('bullmq');
 const { redisClient } = require('../../config/redis');
 const emailService = require('../../utils/emailService');
+const { recordBullmqJob } = require('../../config/metrics');
 
 let emailWorker = null;
 
@@ -16,22 +17,28 @@ if (redisClient && !redisClient.isDummy) {
 
         emailWorker = new Worker('EmailQueue', async (job) => {
             const { type, payload } = job.data;
-
-            switch (type) {
-                case 'OTP':
-                    await emailService._sendOtpEmail(payload.toEmail, payload.otp, payload.name);
-                    break;
-                case 'RESET_PASSWORD':
-                    await emailService._sendPasswordResetEmail(payload.toEmail, payload.resetLink, payload.name);
-                    break;
-                case 'MENTORSHIP_ACCEPTED':
-                    await emailService._sendMentorshipAcceptedEmail(payload.studentEmail, payload.studentName, payload.alumniName, payload.topic);
-                    break;
-                case 'JOB_APPLICATION':
-                    await emailService._sendJobApplicationEmail(payload.alumniEmail, payload.alumniName, payload.studentName, payload.jobTitle);
-                    break;
-                default:
-                    console.warn('[BullMQ] Unknown email job type:', type);
+            const start = process.hrtime.bigint();
+            try {
+                switch (type) {
+                    case 'OTP':
+                        await emailService._sendOtpEmail(payload.toEmail, payload.otp, payload.name);
+                        break;
+                    case 'RESET_PASSWORD':
+                        await emailService._sendPasswordResetEmail(payload.toEmail, payload.resetLink, payload.name);
+                        break;
+                    case 'MENTORSHIP_ACCEPTED':
+                        await emailService._sendMentorshipAcceptedEmail(payload.studentEmail, payload.studentName, payload.alumniName, payload.topic);
+                        break;
+                    case 'JOB_APPLICATION':
+                        await emailService._sendJobApplicationEmail(payload.alumniEmail, payload.alumniName, payload.studentName, payload.jobTitle);
+                        break;
+                    default:
+                        console.warn('[BullMQ] Unknown email job type:', type);
+                }
+                recordBullmqJob('EmailQueue', type, 'completed', Number(process.hrtime.bigint() - start) / 1e9);
+            } catch (err) {
+                recordBullmqJob('EmailQueue', type, 'failed', Number(process.hrtime.bigint() - start) / 1e9);
+                throw err;
             }
         }, { connection: redisClient });
 
