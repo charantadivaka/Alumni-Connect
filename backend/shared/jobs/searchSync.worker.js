@@ -1,0 +1,67 @@
+'use strict';
+
+const { Worker } = require('bullmq');
+const { redisClient } = require('../../config/redis');
+const {
+    executeSyncToElasticsearch,
+    executeRemoveFromElasticsearch,
+} = require('../services/searchSync');
+
+let searchSyncWorker = null;
+
+/**
+ * Process queued Elasticsearch indexing and deletion jobs.
+ * Uses `strict: true` so transient ES failures trigger BullMQ retries.
+ */
+const processSearchSyncJob = async (job) => {
+    const { index, id, body } = job.data || {};
+    if (!index || !id) {
+        throw new Error(`Invalid SearchSyncQueue job payload (job ${job.id})`);
+    }
+
+    switch (job.name) {
+        case 'UPSERT_DOC':
+            await executeSyncToElasticsearch(index, id, body, { strict: true });
+            break;
+        case 'DELETE_DOC':
+            await executeRemoveFromElasticsearch(index, id, { strict: true });
+            break;
+        default:
+            console.warn('[SearchSyncWorker] Unknown job name:', job.name);
+    }
+};
+
+if (redisClient && !redisClient.isDummy) {
+    const initWorker = () => {
+        if (searchSyncWorker || redisClient.status === 'end' || redisClient.status === 'close') return;
+
+        searchSyncWorker = new Worker('SearchSyncQueue', processSearchSyncJob, {
+            connection: redisClient,
+            concurrency: 5,
+        });
+
+        globalThis[Symbol.for('alumni.searchSyncWorker')] = searchSyncWorker;
+
+        searchSyncWorker.on('failed', (job, err) => {
+            console.error(
+                `[BullMQ] SearchSync job ${job?.id} (${job?.name}) failed (attempt ${job?.attemptsMade}):`,
+                err.message
+            );
+        });
+
+        console.log('🔍 BullMQ SearchSyncWorker initialized');
+    };
+
+    if (redisClient.status === 'ready') {
+        initWorker();
+    } else {
+        redisClient.once('connect', initWorker);
+    }
+}
+
+module.exports = {
+    get searchSyncWorker() {
+        return searchSyncWorker;
+    },
+    processSearchSyncJob,
+};

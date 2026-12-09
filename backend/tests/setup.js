@@ -42,6 +42,8 @@ beforeAll(async () => {
 afterAll(async () => {
   const workerSym = Symbol.for('alumni.emailWorker');
   const queueSym = Symbol.for('alumni.emailQueue');
+  const searchWorkerSym = Symbol.for('alumni.searchSyncWorker');
+  const searchQueueSym = Symbol.for('alumni.searchSyncQueue');
   const redisSym = Symbol.for('alumni.redisClient');
 
   const emailWorker = globalThis[workerSym];
@@ -50,10 +52,22 @@ afterAll(async () => {
     delete globalThis[workerSym];
   }
 
+  const searchWorker = globalThis[searchWorkerSym];
+  if (searchWorker && typeof searchWorker.close === 'function') {
+    await searchWorker.close().catch(() => {});
+    delete globalThis[searchWorkerSym];
+  }
+
   const emailQueue = globalThis[queueSym];
   if (emailQueue && typeof emailQueue.close === 'function') {
     await emailQueue.close().catch(() => {});
     delete globalThis[queueSym];
+  }
+
+  const searchQueue = globalThis[searchQueueSym];
+  if (searchQueue && typeof searchQueue.close === 'function') {
+    await searchQueue.close().catch(() => {});
+    delete globalThis[searchQueueSym];
   }
 
   const redisClient = globalThis[redisSym];

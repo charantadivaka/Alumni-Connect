@@ -17,25 +17,31 @@
 
 require('dotenv').config();
 
-// Connect to Redis first (email.worker.js guards on redisClient.status)
+// Connect to Redis and Elasticsearch first
 const redisModule = require('./config/redis');
+const { initElasticsearch } = require('./config/elasticsearch');
 
-// Boot the BullMQ worker — registers itself against the EmailQueue
+initElasticsearch().catch((err) => {
+    console.error('[Worker] Elasticsearch init failed:', err.message);
+});
+
+// Boot the BullMQ workers — each registers itself against its Redis queue
 const emailWorkerModule = require('./shared/jobs/email.worker');
+const searchSyncWorkerModule = require('./shared/jobs/searchSync.worker');
 
-console.log('📨 Email worker process started (PID %d)', process.pid);
+console.log('📨 Background worker process started (PID %d)', process.pid);
 
 // ── Graceful shutdown ──────────────────────────────────────────────────────────
 // SIGTERM is sent by Docker / Kubernetes when stopping a container.
 // BullMQ's worker.close() waits for the currently-running job to finish
-// before exiting, so in-flight emails are never silently dropped.
+// before exiting, so in-flight jobs are never silently dropped.
 const shutdown = async (signal) => {
     console.log(`[Worker] ${signal} received — draining in-flight jobs...`);
-    const worker = emailWorkerModule.emailWorker;
-    if (worker) {
-        await worker.close();
-        console.log('[Worker] BullMQ worker closed cleanly.');
-    }
+    await Promise.all([
+        emailWorkerModule.emailWorker ? emailWorkerModule.emailWorker.close() : Promise.resolve(),
+        searchSyncWorkerModule.searchSyncWorker ? searchSyncWorkerModule.searchSyncWorker.close() : Promise.resolve(),
+    ]);
+    console.log('[Worker] BullMQ workers closed cleanly.');
     const client = redisModule.getRedisClient();
     if (client && !client.isDummy) {
         await client.quit();
