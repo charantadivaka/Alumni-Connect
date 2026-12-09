@@ -74,10 +74,13 @@ const errorHandler = (err, req, res, next) => {
 
     // ── Log server-side errors ────────────────────────────────────────────────────
     if (statusCode >= 500) {
-        logger.error(`[${req.requestId || 'no-id'}] ${err.stack || err.message}`, {
+        logger.error(err.message || 'Unhandled server error', {
+            requestId: req.requestId || null,
             method: req.method,
-            url:    req.originalUrl,
+            url: req.originalUrl,
             status: statusCode,
+            code,
+            stack: err.stack,
         });
     }
 

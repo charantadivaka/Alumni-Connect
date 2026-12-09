@@ -3,6 +3,14 @@
 const { getEsClient } = require('../../config/elasticsearch');
 const searchSyncQueueModule = require('../jobs/searchSync.queue');
 
+const getCurrentRequestId = () => {
+    try {
+        return require('../../config/logger').getLogContext?.().requestId;
+    } catch (_) {
+        return undefined;
+    }
+};
+
 /**
  * Execute an Elasticsearch document upsert directly.
  * When `strict: true` (used by BullMQ workers), throws if ES is unavailable so the job retries.
@@ -69,7 +77,13 @@ const syncToElasticsearch = async (index, id, body) => {
 
     if (queue) {
         try {
-            await queue.add('UPSERT_DOC', { index, id: docId, body });
+            const requestId = getCurrentRequestId();
+            await queue.add('UPSERT_DOC', {
+                index,
+                id: docId,
+                body,
+                ...(requestId ? { requestId } : {}),
+            });
             return true;
         } catch (err) {
             console.warn(`[SearchSyncQueue] Failed to enqueue upsert for ${index}/${docId}, falling back:`, err.message);
@@ -89,7 +103,12 @@ const removeFromElasticsearch = async (index, id) => {
 
     if (queue) {
         try {
-            await queue.add('DELETE_DOC', { index, id: docId });
+            const requestId = getCurrentRequestId();
+            await queue.add('DELETE_DOC', {
+                index,
+                id: docId,
+                ...(requestId ? { requestId } : {}),
+            });
             return true;
         } catch (err) {
             console.warn(`[SearchSyncQueue] Failed to enqueue delete for ${index}/${docId}, falling back:`, err.message);

@@ -61,7 +61,31 @@ if (compression) {
     app.use(compression());
 }
 if (morgan && logger) {
-    app.use(morgan('combined', { stream: { write: message => logger.info(message.trim()) } }));
+    app.use(
+        morgan(
+            (tokens, req, res) =>
+                JSON.stringify({
+                    method: tokens.method(req, res),
+                    url: tokens.url(req, res),
+                    status: Number(tokens.status(req, res)) || 0,
+                    responseTimeMs: Number(tokens['response-time'](req, res)) || 0,
+                    requestId: req.requestId || null,
+                    ip: tokens['remote-addr'](req, res),
+                }),
+            {
+                stream: {
+                    write: (raw) => {
+                        try {
+                            const meta = JSON.parse(raw);
+                            logger.info('HTTP request', meta);
+                        } catch {
+                            logger.info(raw.trim());
+                        }
+                    },
+                },
+            }
+        )
+    );
 }
 
 // ── Rate limiting (Redis-backed when available, graceful local fallback) ───────
@@ -209,9 +233,10 @@ if (require.main === module) {
 }
 
 const shutdown = async (signal) => {
-    console.log(`[Server] ${signal} received — shutting down gracefully...`);
+    const log = logger || console;
+    log.info(`[Server] ${signal} received — shutting down gracefully...`);
     const forceTimer = setTimeout(() => {
-        console.error('[Server] Forced shutdown after timeout');
+        log.error('[Server] Forced shutdown after timeout');
         process.exit(1);
     }, 10000);
     if (forceTimer.unref) forceTimer.unref();
@@ -223,20 +248,20 @@ const shutdown = async (signal) => {
             }
             if (typeof initSocketManager.closeSocketAdapter === 'function') {
                 await initSocketManager.closeSocketAdapter();
-                console.log('[Server] Socket.IO Redis adapter closed.');
+                log.info('[Server] Socket.IO Redis adapter closed.');
             }
             if (mongoose.connection.readyState !== 0) {
                 await mongoose.connection.close();
-                console.log('[Server] MongoDB connection closed.');
+                log.info('[Server] MongoDB connection closed.');
             }
             const { getRedisClient } = require('./config/redis');
             const rc = getRedisClient();
             if (rc && !rc.isDummy && typeof rc.quit === 'function') {
                 await rc.quit();
-                console.log('[Server] Redis connection closed.');
+                log.info('[Server] Redis connection closed.');
             }
         } catch (err) {
-            console.error('[Server] Error during graceful shutdown:', err.message);
+            log.error('[Server] Error during graceful shutdown', { error: err.message });
         }
         process.exit(0);
     });

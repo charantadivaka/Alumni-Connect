@@ -1,9 +1,25 @@
+'use strict';
+
+const { AsyncLocalStorage } = require('async_hooks');
 const winston = require('winston');
 const { server: serverConfig } = require('../shared/config');
+
+const logContextStore = new AsyncLocalStorage();
+
+const injectContextFormat = winston.format((info) => {
+    const ctx = logContextStore.getStore();
+    if (ctx) {
+        if (ctx.requestId && !info.requestId) info.requestId = ctx.requestId;
+        if (ctx.jobId && !info.jobId) info.jobId = ctx.jobId;
+        if (ctx.queue && !info.queue) info.queue = ctx.queue;
+    }
+    return info;
+});
 
 const logger = winston.createLogger({
     level: serverConfig.isProduction ? 'info' : 'debug',
     format: winston.format.combine(
+        injectContextFormat(),
         winston.format.timestamp({ format: 'YYYY-MM-DD HH:mm:ss' }),
         winston.format.errors({ stack: true }),
         winston.format.splat(),
@@ -30,5 +46,11 @@ const logger = winston.createLogger({
         }),
     ],
 });
+
+/** Run `fn` inside an async context whose correlation IDs are injected into all logs. */
+logger.runWithContext = (ctx, fn) => logContextStore.run(ctx || {}, fn);
+
+/** Read the current async correlation context (e.g., to propagate requestId into queues). */
+logger.getLogContext = () => logContextStore.getStore() || {};
 
 module.exports = logger;
