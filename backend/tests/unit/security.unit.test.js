@@ -9,8 +9,10 @@ const { compileSafePattern } = require('../../shared/utils/safeRegex');
 const { parsePagination } = require('../../shared/utils/pagination');
 const paymentService = require('../../modules/payments/payment.service');
 const resumeService = require('../../modules/resumes/resume.service');
+const profileService = require('../../modules/profile/profile.service');
 const messageService = require('../../modules/messages/message.service');
 const slotService = require('../../modules/mentorship/slot.service');
+const { RESUME_MIMES, IMAGE_MIMES, validateBase64File } = require('../../shared/utils/fileValidation');
 
 const runMiddleware = (mw, body = {}) =>
     new Promise((resolve) => {
@@ -95,13 +97,50 @@ describe('Security, Validation & Bounds Unit Suite', () => {
         ).rejects.toMatchObject({ statusCode: 400 });
     });
 
-    it('resumeService rejects non-document MIME types and oversized payloads', async () => {
+    it('resumeService rejects non-document MIME types, spoofed magic bytes, and oversized payloads', async () => {
         await expect(
             resumeService.uploadResume(
                 { name: 'xss.html', fileData: 'data:text/html;base64,PHNjcmlwdD4=' },
                 { _id: 'student1' }
             )
         ).rejects.toMatchObject({ statusCode: 400 });
+
+        // HTML payload disguised with PDF MIME prefix
+        const spoofedPdf = `data:application/pdf;base64,${Buffer.from('<script>alert(1)</script>').toString('base64')}`;
+        await expect(
+            resumeService.uploadResume(
+                { name: 'spoof.pdf', fileData: spoofedPdf },
+                { _id: 'student1' }
+            )
+        ).rejects.toMatchObject({ statusCode: 400 });
+
+        // Oversized valid PDF header
+        const bigBuf = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(4 * 1024 * 1024, 0x41)]);
+        await expect(
+            resumeService.uploadResume(
+                { name: 'huge.pdf', fileData: `data:application/pdf;base64,${bigBuf.toString('base64')}` },
+                { _id: 'student1' }
+            )
+        ).rejects.toMatchObject({ statusCode: 400 });
+    });
+
+    it('profileService and validateBase64File enforce magic bytes for resumes and images', async () => {
+        // Valid PDF, DOC, DOCX, PNG, JPEG, GIF, WebP magic headers pass
+        const validPdf = `data:application/pdf;base64,${Buffer.from('%PDF-1.7\nbody').toString('base64')}`;
+        expect(validateBase64File(validPdf, { allowedMimes: RESUME_MIMES, maxBytes: 1024 * 1024 }).mime).toBe('application/pdf');
+
+        const validDocx = `data:application/vnd.openxmlformats-officedocument.wordprocessingml.document;base64,${Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00]).toString('base64')}`;
+        expect(validateBase64File(validDocx, { allowedMimes: RESUME_MIMES, maxBytes: 1024 * 1024 }).mime).toContain('wordprocessingml');
+
+        const validPng = `data:image/png;base64,${Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]).toString('base64')}`;
+        expect(validateBase64File(validPng, { allowedMimes: IMAGE_MIMES, maxBytes: 1024 * 1024 }).mime).toBe('image/png');
+
+        const validWebp = `data:image/webp;base64,${Buffer.from('RIFF\x00\x00\x00\x00WEBPVP8 ', 'binary').toString('base64')}`;
+        expect(validateBase64File(validWebp, { allowedMimes: IMAGE_MIMES, maxBytes: 1024 * 1024 }).mime).toBe('image/webp');
+
+        // Spoofed SVG/HTML disguised as PNG fails
+        const spoofedImg = `data:image/png;base64,${Buffer.from('<svg onload=alert(1)>').toString('base64')}`;
+        await expect(profileService.uploadPicture('user1', spoofedImg)).rejects.toMatchObject({ statusCode: 400 });
     });
 
     it('messageService blocks javascript: XSS URLs and empty messages', async () => {

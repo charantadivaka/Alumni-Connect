@@ -9,13 +9,9 @@
 const Resume = require('../../models/Resume');
 const { cloudinary: cloudinaryConfig } = require('../../shared/config');
 const { BadRequestError, ForbiddenError, NotFoundError } = require('../../shared/utils/AppError');
+const { RESUME_MIMES, validateBase64File } = require('../../shared/utils/fileValidation');
 
-const ALLOWED_RESUME_MIME_PREFIXES = [
-    'data:application/pdf;base64,',
-    'data:application/msword;base64,',
-    'data:application/vnd.openxmlformats-officedocument.wordprocessingml.document;base64,',
-];
-const MAX_BASE64_LENGTH = 5 * 1024 * 1024; // ~3.75MB decoded
+const MAX_RESUME_BYTES = Math.floor(3.5 * 1024 * 1024); // ~3.5MB decoded (~4.7MB base64)
 
 /**
  * Upload a resume (Cloudinary if configured, else base64 DB store).
@@ -25,15 +21,12 @@ const uploadResume = async (data, studentUser) => {
     if (!name || !String(name).trim()) {
         throw new BadRequestError('Resume name is required');
     }
-    if (!fileData || typeof fileData !== 'string') {
-        throw new BadRequestError('Resume file data is required');
-    }
-    if (fileData.length > MAX_BASE64_LENGTH) {
-        throw new BadRequestError('Resume file is too large (max ~3.5MB).');
-    }
-    if (!ALLOWED_RESUME_MIME_PREFIXES.some(prefix => fileData.startsWith(prefix))) {
-        throw new BadRequestError('Only PDF, DOC, and DOCX resume files are accepted.');
-    }
+
+    const { mime } = validateBase64File(fileData, {
+        allowedMimes: RESUME_MIMES,
+        maxBytes: MAX_RESUME_BYTES,
+        label: 'Resume',
+    });
 
     let finalFileData = fileData;
 
@@ -53,7 +46,7 @@ const uploadResume = async (data, studentUser) => {
         student:  studentUser._id,
         name:     String(name).trim(),
         fileData: finalFileData,
-        fileType: fileType || 'application/pdf',
+        fileType: fileType || mime,
         isDefault,
     });
 };
