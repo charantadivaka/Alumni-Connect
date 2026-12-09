@@ -7,68 +7,161 @@
  */
 
 const User = require('../../models/User');
-const { getMatchedAlumni } = require('../../utils/matchingAlgorithm');
+const { getMatchedAlumni, scoreAlumni } = require('../../utils/matchingAlgorithm');
 const { escapeRegex }       = require('../../shared/utils/escapeRegex');
 const { getEsClient }       = require('../../config/elasticsearch');
 const { parsePagination }   = require('../../shared/utils/pagination');
 
-async function applySearchAndFilters(filter, query, excludeUserId) {
+const MATCH_SELECT_FIELDS =
+    'name profilePicture company designation industry skills careerInterests department location mentorshipAvailability graduationYear badges bio college yearsOfExperience mentorshipsCount studentsHelped rating createdAt';
+
+const DIRECTORY_SELECT_FIELDS =
+    'name profilePicture company designation industry skills location mentorshipAvailability graduationYear badges bio department college';
+
+/**
+ * Build college-scoped Elasticsearch filter clauses and optional weighted scoring
+ * functions matching the student-alumni scoring weights.
+ */
+const buildEsQuery = ({ collegeId, excludeUserId, query = {}, student = null }) => {
+    const { industry, availability, skill, search } = query;
+
+    const filterClauses = [
+        { term: { role: 'alumni' } },
+        { term: { verificationStatus: 'Verified' } },
+        { term: { isSuspended: false } },
+    ];
+
+    if (collegeId) {
+        filterClauses.push({ term: { college: collegeId.toString() } });
+    }
+    if (industry) {
+        filterClauses.push({ term: { industry: { value: industry, case_insensitive: true } } });
+    }
+    if (availability === 'true') {
+        filterClauses.push({ term: { mentorshipAvailability: 'Available' } });
+    }
+    if (skill) {
+        filterClauses.push({ term: { skills: { value: skill, case_insensitive: true } } });
+    }
+
+    const boolQuery = {
+        filter: filterClauses,
+    };
+
+    if (excludeUserId) {
+        boolQuery.must_not = [{ ids: { values: [excludeUserId.toString()] } }];
+    }
+
+    if (search && String(search).trim()) {
+        boolQuery.must = [
+            {
+                multi_match: {
+                    query: String(search).trim(),
+                    fields: ['name^3', 'company^2', 'designation^2', 'skills', 'industry'],
+                    fuzziness: 'AUTO',
+                    operator: 'or',
+                },
+            },
+        ];
+    }
+
+    if (!student) {
+        return { bool: boolQuery };
+    }
+
+    const functions = [];
+    for (const s of student.skills || []) {
+        if (!s) continue;
+        functions.push({
+            filter: { term: { skills: { value: s, case_insensitive: true } } },
+            weight: 3,
+        });
+    }
+    for (const interest of student.careerInterests || []) {
+        if (!interest) continue;
+        functions.push({
+            filter: { term: { industry: { value: interest, case_insensitive: true } } },
+            weight: 5,
+        });
+        functions.push({
+            filter: { term: { careerInterests: { value: interest, case_insensitive: true } } },
+            weight: 3,
+        });
+    }
+    functions.push({
+        filter: { terms: { mentorshipAvailability: ['Available', 'Limited'] } },
+        weight: 2,
+    });
+    if (student.department) {
+        functions.push({
+            filter: { term: { department: { value: student.department, case_insensitive: true } } },
+            weight: 1,
+        });
+    }
+
+    return {
+        function_score: {
+            query: { bool: boolQuery },
+            functions,
+            score_mode: 'sum',
+            boost_mode: search && String(search).trim() ? 'sum' : 'replace',
+        },
+    };
+};
+
+/**
+ * Query Elasticsearch for paginated, college-scoped alumni IDs.
+ * Returns null if Elasticsearch is unavailable or errors so caller falls back to MongoDB.
+ */
+const searchAlumniInES = async ({ collegeId, excludeUserId, query, student = null, skip = 0, limit = 50 }) => {
+    const esClient = getEsClient();
+    if (!esClient) return null;
+
+    try {
+        const esQuery = buildEsQuery({ collegeId, excludeUserId, query, student });
+        const sort = student
+            ? [{ _score: 'desc' }, { rating: 'desc' }]
+            : [{ _score: 'desc' }];
+
+        const { hits } = await esClient.search({
+            index: 'users',
+            body: {
+                query: esQuery,
+                sort,
+                from: skip,
+                size: limit,
+                track_total_hits: true,
+                _source: false,
+            },
+        });
+
+        const total = typeof hits.total === 'number' ? hits.total : (hits.total?.value ?? hits.hits.length);
+        const ids = hits.hits.map((h) => h._id);
+        return { ids, total };
+    } catch (err) {
+        console.error('[Elasticsearch] Alumni search failed, falling back to MongoDB:', err.message);
+        return null;
+    }
+};
+
+function applyMongoFilters(filter, query) {
     const { industry, availability, skill, search } = query;
 
     if (industry) filter.industry = { $regex: escapeRegex(industry), $options: 'i' };
     if (availability === 'true') filter.mentorshipAvailability = 'Available';
     if (skill) filter.skills = { $in: [new RegExp(escapeRegex(skill), 'i')] };
 
-    // Try Elasticsearch first for fast fuzzy search, fall back to MongoDB regex on error
-    if (search) {
-        let userIds = null;
-        const esClient = getEsClient();
-        if (esClient) {
-            try {
-                const { hits } = await esClient.search({
-                    index: 'users',
-                    body: {
-                        query: {
-                            bool: {
-                                must: [
-                                    { match: { role: 'alumni' } },
-                                    {
-                                        multi_match: {
-                                            query: search,
-                                            fields: ['name^3', 'company^2', 'designation^2', 'skills', 'industry'],
-                                            fuzziness: 'AUTO',
-                                            operator: 'or'
-                                        }
-                                    }
-                                ]
-                            }
-                        },
-                        _source: false,
-                        size: 500
-                    }
-                });
-                userIds = hits.hits.map(h => h._id);
-            } catch (err) {
-                console.error('[Elasticsearch] User search failed, falling back to MongoDB regex:', err.message);
-            }
-        }
-
-        if (userIds !== null) {
-            // ES returned results (may be empty — honour that)
-            filter._id = { $in: userIds, $ne: excludeUserId };
-        } else {
-            // ES not available — use MongoDB regex
-            const terms = search.trim().split(/\s+/).map(escapeRegex);
-            filter.$and = terms.map(term => ({
-                $or: [
-                    { name:        { $regex: term, $options: 'i' } },
-                    { company:     { $regex: term, $options: 'i' } },
-                    { designation: { $regex: term, $options: 'i' } },
-                    { industry:    { $regex: term, $options: 'i' } },
-                    { skills:      { $regex: term, $options: 'i' } }
-                ]
-            }));
-        }
+    if (search && String(search).trim()) {
+        const terms = String(search).trim().split(/\s+/).map(escapeRegex);
+        filter.$and = terms.map((term) => ({
+            $or: [
+                { name:        { $regex: term, $options: 'i' } },
+                { company:     { $regex: term, $options: 'i' } },
+                { designation: { $regex: term, $options: 'i' } },
+                { industry:    { $regex: term, $options: 'i' } },
+                { skills:      { $regex: term, $options: 'i' } },
+            ],
+        }));
     }
 }
 
@@ -76,14 +169,58 @@ async function applySearchAndFilters(filter, query, excludeUserId) {
  * Get smart-matched alumni for logged-in student.
  * Hard boundary: Students ONLY see alumni from their own college.
  */
-const getMatches = async (studentUser, query) => {
+const getMatches = async (studentUser, query = {}) => {
     const student = await User.findById(studentUser._id).populate('college', 'name');
 
     if (!student || !student.college) {
         return { alumni: [], noCollege: true, collegeName: '', total: 0, totalPages: 1 };
     }
 
-    let filter = {
+    const { page, limit, skip } = parsePagination(query, 50, 100);
+
+    // 1. Prefer college-scoped Elasticsearch weighted search + native pagination
+    const esResult = await searchAlumniInES({
+        collegeId: student.college._id,
+        excludeUserId: student._id,
+        query,
+        student,
+        skip,
+        limit,
+    });
+
+    if (esResult !== null) {
+        if (esResult.ids.length === 0) {
+            return {
+                alumni: [],
+                noCollege: false,
+                collegeName: student.college.name,
+                total: esResult.total,
+                totalPages: Math.max(1, Math.ceil(esResult.total / limit)),
+            };
+        }
+
+        const docs = await User.find({ _id: { $in: esResult.ids } })
+            .populate('college', 'name')
+            .select(MATCH_SELECT_FIELDS)
+            .lean();
+
+        const byId = new Map(docs.map((d) => [d._id.toString(), d]));
+        const orderedAlumni = esResult.ids
+            .map((id) => byId.get(id.toString()))
+            .filter(Boolean)
+            .map((doc) => ({ ...doc, matchScore: scoreAlumni(student, doc) }));
+
+        return {
+            alumni: orderedAlumni,
+            noCollege: false,
+            collegeName: student.college.name,
+            total: esResult.total,
+            totalPages: Math.max(1, Math.ceil(esResult.total / limit)),
+        };
+    }
+
+    // 2. MongoDB fallback
+    const filter = {
         _id: { $ne: student._id },
         role: 'alumni',
         verificationStatus: 'Verified',
@@ -91,19 +228,15 @@ const getMatches = async (studentUser, query) => {
         college: student.college._id,
     };
 
-    await applySearchAndFilters(filter, query, student._id);
+    applyMongoFilters(filter, query);
 
     const alumni = await User.find(filter)
         .populate('college', 'name')
-        .select(
-            'name profilePicture company designation industry skills careerInterests department location mentorshipAvailability graduationYear badges bio college yearsOfExperience mentorshipsCount studentsHelped rating createdAt'
-        )
+        .select(MATCH_SELECT_FIELDS)
         .limit(500)
         .lean();
 
     const matched = getMatchedAlumni(student, alumni);
-    
-    const { page, limit } = parsePagination(query, 50, 100);
     const paginatedMatched = matched.slice((page - 1) * limit, page * limit);
 
     return {
@@ -116,11 +249,53 @@ const getMatches = async (studentUser, query) => {
 };
 
 /** Get unscored alumni directory (scoped to requester's college for non-admins). */
-const getDirectory = async (requesterUser, query) => {
+const getDirectory = async (requesterUser, query = {}) => {
     const requester = await User.findById(requesterUser._id).populate('college', 'name');
 
     if (!requester || (requester.role !== 'admin' && !requester.college)) {
         return { alumni: [], noCollege: true, total: 0, totalPages: 1 };
+    }
+
+    const { limit, skip } = parsePagination(query, 50, 100);
+    const collegeId = requester.college ? requester.college._id : null;
+
+    if (query.search && String(query.search).trim()) {
+        const esResult = await searchAlumniInES({
+            collegeId,
+            excludeUserId: requesterUser._id,
+            query,
+            student: null,
+            skip,
+            limit,
+        });
+
+        if (esResult !== null) {
+            if (esResult.ids.length === 0) {
+                return {
+                    alumni: [],
+                    noCollege: false,
+                    total: esResult.total,
+                    totalPages: Math.max(1, Math.ceil(esResult.total / limit)),
+                };
+            }
+
+            const docs = await User.find({ _id: { $in: esResult.ids } })
+                .populate('college', 'name')
+                .select(DIRECTORY_SELECT_FIELDS)
+                .lean();
+
+            const byId = new Map(docs.map((d) => [d._id.toString(), d]));
+            const orderedAlumni = esResult.ids
+                .map((id) => byId.get(id.toString()))
+                .filter(Boolean);
+
+            return {
+                alumni: orderedAlumni,
+                noCollege: false,
+                total: esResult.total,
+                totalPages: Math.max(1, Math.ceil(esResult.total / limit)),
+            };
+        }
     }
 
     const filter = {
@@ -130,21 +305,19 @@ const getDirectory = async (requesterUser, query) => {
         isSuspended: false,
     };
 
-    if (requester.college) {
-        filter.college = requester.college._id;
+    if (collegeId) {
+        filter.college = collegeId;
     }
 
-    await applySearchAndFilters(filter, query, requesterUser._id);
-
-    const { limit, skip } = parsePagination(query, 50, 100);
+    applyMongoFilters(filter, query);
 
     const [total, alumni] = await Promise.all([
         User.countDocuments(filter),
         User.find(filter)
             .populate('college', 'name')
-            .select('name profilePicture company designation industry skills location mentorshipAvailability graduationYear badges bio department college')
+            .select(DIRECTORY_SELECT_FIELDS)
             .skip(skip)
-            .limit(limit)
+            .limit(limit),
     ]);
 
     return { alumni, noCollege: false, total, totalPages: Math.max(1, Math.ceil(total / limit)) };
@@ -155,12 +328,18 @@ const getAlumniById = async (alumniId) => {
     const alumni = await User.findById(alumniId)
         .populate('college', 'name exampleFormat')
         .select('-password -idProof -reports -blockedUsers');
-        
+
     if (!alumni || alumni.role !== 'alumni' || alumni.isSuspended) {
         throw Object.assign(new Error('Alumni not found'), { statusCode: 404 });
     }
-    
+
     return alumni;
 };
 
-module.exports = { getMatches, getDirectory, getAlumniById };
+module.exports = {
+    getMatches,
+    getDirectory,
+    getAlumniById,
+    buildEsQuery,
+    searchAlumniInES,
+};
