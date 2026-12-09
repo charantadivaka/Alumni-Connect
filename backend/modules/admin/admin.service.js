@@ -238,41 +238,105 @@ const getReportedUsers = async () => {
         .sort({ createdAt: -1 });
 };
 
-/** Get user growth analytics grouped by date. */
+/** Get user growth analytics grouped by UTC date, zero-filling missing calendar days. */
 const getUserGrowth = async (days = 30) => {
-    const startDate = new Date();
-    startDate.setDate(startDate.getDate() - parseInt(days, 10));
-    startDate.setHours(0, 0, 0, 0);
+    const parsed = parseInt(days, 10);
+    const windowDays = Number.isFinite(parsed) ? Math.min(Math.max(parsed, 1), 365) : 30;
+
+    const today = new Date();
+    today.setUTCHours(0, 0, 0, 0);
+
+    const startDate = new Date(today);
+    startDate.setUTCDate(startDate.getUTCDate() - (windowDays - 1));
 
     const growth = await User.aggregate([
-        { 
-            $match: { 
-                role: { $in: ['student', 'alumni'] }, 
-                createdAt: { $gte: startDate } 
-            } 
+        {
+            $match: {
+                role: { $in: ['student', 'alumni'] },
+                createdAt: { $gte: startDate },
+            },
         },
-        { 
-            $group: { 
-                _id: { 
+        {
+            $group: {
+                _id: {
                     date: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } },
-                    role: '$role'
+                    role: '$role',
                 },
-                count: { $sum: 1 }
-            }
+                count: { $sum: 1 },
+            },
         },
-        { $sort: { '_id.date': 1 } }
+        { $sort: { '_id.date': 1 } },
     ]);
 
-    // Format into an array of { date, students, alumni }
-    const dateMap = {};
-    growth.forEach(item => {
-        const date = item._id.date;
-        if (!dateMap[date]) dateMap[date] = { date, students: 0, alumni: 0 };
-        if (item._id.role === 'student') dateMap[date].students = item.count;
-        if (item._id.role === 'alumni') dateMap[date].alumni = item.count;
+    const dateMap = new Map();
+    for (let i = 0; i < windowDays; i++) {
+        const d = new Date(startDate);
+        d.setUTCDate(startDate.getUTCDate() + i);
+        const key = d.toISOString().slice(0, 10);
+        dateMap.set(key, { date: key, students: 0, alumni: 0, total: 0 });
+    }
+
+    growth.forEach((item) => {
+        const key = item._id.date;
+        const entry = dateMap.get(key);
+        if (!entry) return;
+        if (item._id.role === 'student') entry.students = item.count;
+        if (item._id.role === 'alumni') entry.alumni = item.count;
+        entry.total = entry.students + entry.alumni;
     });
 
-    return Object.values(dateMap);
+    return [...dateMap.values()];
+};
+
+/** Get aggregated chart breakdown datasets for the Admin Analytics dashboard. */
+const getAnalyticsCharts = async () => {
+    const MockInterview = require('../../models/MockInterview');
+
+    const [mentorshipRaw, interviewRaw, jobTypesRaw, verificationRaw] = await Promise.all([
+        Mentorship.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]),
+        MockInterview.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]),
+        Job.aggregate([
+            { $match: { status: 'Active' } },
+            { $group: { _id: '$jobType', count: { $sum: 1 } } },
+            { $sort: { count: -1 } },
+        ]),
+        User.aggregate([
+            { $match: { role: 'alumni' } },
+            { $group: { _id: '$verificationStatus', count: { $sum: 1 } } },
+        ]),
+    ]);
+
+    const toCountMap = (rows) => new Map(rows.map((r) => [r._id || 'Other', r.count]));
+
+    const mentorshipMap = toCountMap(mentorshipRaw);
+    const mentorshipFunnel = ['Pending', 'Accepted', 'Completed', 'Rejected', 'Cancelled'].map((stage) => ({
+        stage,
+        count: mentorshipMap.get(stage) || 0,
+    }));
+
+    const interviewMap = toCountMap(interviewRaw);
+    const interviewFunnel = ['Pending', 'Accepted', 'Completed', 'Rejected'].map((stage) => ({
+        stage,
+        count: interviewMap.get(stage) || 0,
+    }));
+
+    const jobTypes = jobTypesRaw.map((item) => ({
+        name: item._id || 'Other',
+        value: item.count,
+    }));
+
+    const verificationMap = toCountMap(verificationRaw);
+    const verificationBreakdown = ['Verified', 'Pending', 'Rejected'].map((status) => ({
+        name: status,
+        value: verificationMap.get(status) || 0,
+    }));
+
+    return {
+        mentorshipFunnel,
+        interviewFunnel,
+        jobTypes,
+        verificationBreakdown,
+    };
 };
 
 const REPORT_MODEL_MAP = {
@@ -346,7 +410,7 @@ const resolveReport = async (type, targetId, reportId, action, adminUser, ip) =>
 
 module.exports = {
     getAllUsers, getVerificationQueue, verifyAlumni,
-    toggleSuspend, getAnalytics, getReportedJobs, getReportedEvents,
+    toggleSuspend, getAnalytics, getAnalyticsCharts, getReportedJobs, getReportedEvents,
     getReportedForums, getReportedUsers, getUserGrowth,
     resolveReport
 };

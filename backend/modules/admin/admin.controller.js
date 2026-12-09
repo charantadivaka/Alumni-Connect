@@ -49,6 +49,15 @@ const getAnalytics = async (req, res, next) => {
     }
 };
 
+const getAnalyticsCharts = async (req, res, next) => {
+    try {
+        const charts = await adminService.getAnalyticsCharts();
+        sendSuccess(res, charts);
+    } catch (err) {
+        next(err);
+    }
+};
+
 const getReportedJobs = async (req, res, next) => {
     try {
         const jobs = await adminService.getReportedJobs();
@@ -112,6 +121,7 @@ module.exports = {
     verifyAlumni,
     toggleSuspend,
     getAnalytics,
+    getAnalyticsCharts,
     getReportedJobs,
     getReportedEvents,
     getReportedForums,
