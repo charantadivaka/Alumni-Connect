@@ -3,6 +3,15 @@
 const resumeService = require('./resume.service');
 const { sendSuccess } = require('../../shared/utils/response');
 
+const getUploadSignature = async (req, res, next) => {
+    try {
+        const signaturePayload = resumeService.getUploadSignature(req.user);
+        sendSuccess(res, signaturePayload);
+    } catch (err) {
+        next(err);
+    }
+};
+
 const uploadResume = async (req, res, next) => {
     try {
         const resume = await resumeService.uploadResume(req.body, req.user);
@@ -53,4 +62,4 @@ const deleteResume = async (req, res, next) => {
     }
 };
 
-module.exports = { uploadResume, getMyResumes, getResumeById, setDefault, deleteResume };
+module.exports = { getUploadSignature, uploadResume, getMyResumes, getResumeById, setDefault, deleteResume };

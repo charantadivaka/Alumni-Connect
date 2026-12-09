@@ -9,6 +9,7 @@ const MyResumes = () => {
   const [error, setError] = useState('');
   const [uploading, setUploading] = useState(false);
   const [newResumeName, setNewResumeName] = useState('');
+  const [selectedFile, setSelectedFile] = useState(null);
   const [fileData, setFileData] = useState(null);
   const [fileName, setFileName] = useState('');
   const [showForm, setShowForm] = useState(false);
@@ -27,9 +28,23 @@ const MyResumes = () => {
     fetchResumes();
   }, []);
 
+  const resolveFileType = (file) => {
+    if (file.type) return file.type;
+    const lower = file.name.toLowerCase();
+    if (lower.endsWith('.doc')) return 'application/msword';
+    if (lower.endsWith('.docx')) return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    return 'application/pdf';
+  };
+
   const handleFileChange = (e) => {
     const file = e.target.files[0];
     if (!file) return;
+    if (file.size > 3.5 * 1024 * 1024) {
+      alert('Resume file is too large (max 3.5MB).');
+      e.target.value = '';
+      return;
+    }
+    setSelectedFile(file);
     setFileName(file.name);
     const reader = new FileReader();
     reader.onload = (ev) => setFileData(ev.target.result);
@@ -39,12 +54,43 @@ const MyResumes = () => {
   const handleUpload = async (e) => {
     e.preventDefault();
     if (!newResumeName.trim()) { alert('Please enter a name for this resume.'); return; }
-    if (!fileData) { alert('Please select a file.'); return; }
+    if (!selectedFile && !fileData) { alert('Please select a file.'); return; }
     try {
       setUploading(true);
-      const newResume = await resumeService.upload({ name: newResumeName.trim(), fileData, fileType: 'application/pdf' });
+      const fileType = selectedFile ? resolveFileType(selectedFile) : 'application/pdf';
+      const sig = await resumeService.getUploadSignature().catch(() => ({ configured: false }));
+
+      let newResume;
+      if (sig?.configured && selectedFile) {
+        const formData = new FormData();
+        formData.append('file', selectedFile);
+        formData.append('api_key', sig.apiKey);
+        formData.append('timestamp', String(sig.timestamp));
+        formData.append('signature', sig.signature);
+        formData.append('folder', sig.folder);
+
+        const cloudRes = await fetch(sig.uploadUrl, { method: 'POST', body: formData });
+        if (!cloudRes.ok) {
+          throw new Error('Failed to upload resume file to cloud storage.');
+        }
+        const cloudData = await cloudRes.json();
+        newResume = await resumeService.upload({
+          name: newResumeName.trim(),
+          fileUrl: cloudData.secure_url,
+          cloudinaryPublicId: cloudData.public_id,
+          fileType,
+        });
+      } else {
+        newResume = await resumeService.upload({
+          name: newResumeName.trim(),
+          fileData,
+          fileType,
+        });
+      }
+
       setResumes(prev => [newResume, ...prev]);
       setNewResumeName('');
+      setSelectedFile(null);
       setFileData(null);
       setFileName('');
       setShowForm(false);
@@ -78,6 +124,10 @@ const MyResumes = () => {
     try {
       const full = await resumeService.getById(id);
       if (!full?.fileData) { alert('No file data found.'); return; }
+      if (/^https?:\/\//i.test(full.fileData)) {
+        window.open(full.fileData, '_blank', 'noopener,noreferrer');
+        return;
+      }
       const link = document.createElement('a');
       link.href = full.fileData;
       link.download = name + '.pdf';

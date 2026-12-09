@@ -7,6 +7,7 @@ const { protect } = require('../../middleware/authMiddleware');
 
 router.use(protect);
 
+router.get('/upload-signature', resumeController.getUploadSignature);
 router.post('/', resumeController.uploadResume);
 router.get('/my', resumeController.getMyResumes);
 router.get('/:id', resumeController.getResumeById);

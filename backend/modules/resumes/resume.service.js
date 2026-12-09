@@ -7,46 +7,124 @@
  */
 
 const Resume = require('../../models/Resume');
-const { cloudinary: cloudinaryConfig } = require('../../shared/config');
+const { cloudinary: cloudinaryConfig, server: serverConfig } = require('../../shared/config');
 const { BadRequestError, ForbiddenError, NotFoundError } = require('../../shared/utils/AppError');
 const { RESUME_MIMES, validateBase64File } = require('../../shared/utils/fileValidation');
 
 const MAX_RESUME_BYTES = Math.floor(3.5 * 1024 * 1024); // ~3.5MB decoded (~4.7MB base64)
 
+const getResumeFolder = (userId) => `alumniconnect/resumes/${userId}`;
+
 /**
- * Upload a resume (Cloudinary if configured, else base64 DB store).
+ * Generate a signed Cloudinary upload payload so clients can upload resumes
+ * directly to Cloudinary without sending multi-MB base64 bodies through Express.
+ */
+const getUploadSignature = (studentUser) => {
+    if (!cloudinaryConfig.isConfigured) {
+        return { configured: false };
+    }
+
+    const cloudinary = require('../../config/cloudinary');
+    const timestamp = Math.round(Date.now() / 1000);
+    const folder = getResumeFolder(studentUser._id);
+    const signature = cloudinary.utils.api_sign_request(
+        { timestamp, folder },
+        cloudinaryConfig.apiSecret
+    );
+
+    return {
+        configured: true,
+        signature,
+        timestamp,
+        folder,
+        cloudName: cloudinaryConfig.cloudName,
+        apiKey: cloudinaryConfig.apiKey,
+        uploadUrl: `https://api.cloudinary.com/v1_1/${cloudinaryConfig.cloudName}/auto/upload`,
+    };
+};
+
+const validateCloudinaryResumeRef = (fileUrl, cloudinaryPublicId, userId) => {
+    if (!cloudinaryConfig.isConfigured) {
+        throw new BadRequestError('Cloudinary direct upload is not configured.');
+    }
+    let parsed;
+    try {
+        parsed = new URL(fileUrl);
+    } catch {
+        throw new BadRequestError('Invalid resume URL.');
+    }
+    const expectedPrefix = `/${cloudinaryConfig.cloudName}/`;
+    if (
+        parsed.protocol !== 'https:' ||
+        parsed.hostname !== 'res.cloudinary.com' ||
+        !parsed.pathname.startsWith(expectedPrefix)
+    ) {
+        throw new BadRequestError('Resume URL must reference the configured Cloudinary account.');
+    }
+
+    const expectedFolderPrefix = `${getResumeFolder(userId)}/`;
+    if (
+        !cloudinaryPublicId ||
+        typeof cloudinaryPublicId !== 'string' ||
+        !cloudinaryPublicId.startsWith(expectedFolderPrefix)
+    ) {
+        throw new BadRequestError('Invalid Cloudinary asset reference.');
+    }
+};
+
+/**
+ * Upload a resume via pre-signed Cloudinary metadata or validated base64 fallback.
  */
 const uploadResume = async (data, studentUser) => {
-    const { name, fileData, fileType } = data;
+    const { name, fileData, fileUrl, cloudinaryPublicId, fileType } = data;
     if (!name || !String(name).trim()) {
         throw new BadRequestError('Resume name is required');
     }
 
-    const { mime } = validateBase64File(fileData, {
-        allowedMimes: RESUME_MIMES,
-        maxBytes: MAX_RESUME_BYTES,
-        label: 'Resume',
-    });
+    let finalFileData;
+    let finalPublicId = '';
+    let resolvedMime = fileType || 'application/pdf';
 
-    let finalFileData = fileData;
+    if (fileUrl) {
+        if (!RESUME_MIMES.includes(resolvedMime)) {
+            throw new BadRequestError('Only PDF, DOC, and DOCX resume files are accepted.');
+        }
+        validateCloudinaryResumeRef(fileUrl, cloudinaryPublicId, studentUser._id);
+        finalFileData = fileUrl;
+        finalPublicId = cloudinaryPublicId;
+    } else {
+        if (serverConfig.isProduction && !cloudinaryConfig.isConfigured) {
+            throw new BadRequestError('Inline base64 resume storage is disabled in production.');
+        }
 
-    if (cloudinaryConfig.isConfigured) {
-        const cloudinary = require('../../config/cloudinary');
-        const result = await cloudinary.uploader.upload(fileData, {
-            folder: 'alumniconnect/resumes',
-            resource_type: 'auto',
+        const { mime } = validateBase64File(fileData, {
+            allowedMimes: RESUME_MIMES,
+            maxBytes: MAX_RESUME_BYTES,
+            label: 'Resume',
         });
-        finalFileData = result.secure_url;
+        resolvedMime = fileType || mime;
+        finalFileData = fileData;
+
+        if (cloudinaryConfig.isConfigured) {
+            const cloudinary = require('../../config/cloudinary');
+            const result = await cloudinary.uploader.upload(fileData, {
+                folder: getResumeFolder(studentUser._id),
+                resource_type: 'auto',
+            });
+            finalFileData = result.secure_url;
+            finalPublicId = result.public_id || '';
+        }
     }
 
     const count = await Resume.countDocuments({ student: studentUser._id });
     const isDefault = count === 0;
 
     return Resume.create({
-        student:  studentUser._id,
-        name:     String(name).trim(),
-        fileData: finalFileData,
-        fileType: fileType || mime,
+        student:            studentUser._id,
+        name:               String(name).trim(),
+        fileData:           finalFileData,
+        cloudinaryPublicId: finalPublicId,
+        fileType:           resolvedMime,
         isDefault,
     });
 };
@@ -86,15 +164,23 @@ const deleteResume = async (resumeId, userId) => {
     const resume = await Resume.findOneAndDelete({ _id: resumeId, student: userId });
     if (!resume) throw new NotFoundError('Not found or not authorized');
 
-    if (cloudinaryConfig.isConfigured && resume.fileData?.includes('cloudinary.com')) {
+    if (cloudinaryConfig.isConfigured && (resume.cloudinaryPublicId || resume.fileData?.includes('cloudinary.com'))) {
         try {
             const cloudinary = require('../../config/cloudinary');
-            const urlParts = resume.fileData.split('/');
-            const uploadIndex = urlParts.indexOf('upload');
-            if (uploadIndex !== -1) {
-                const pathAfterUpload = urlParts.slice(uploadIndex + 2).join('/');
-                const publicId = pathAfterUpload.replace(/\.[^/.]+$/, '');
-                await cloudinary.uploader.destroy(publicId, { resource_type: 'raw' });
+            let publicId = resume.cloudinaryPublicId;
+            if (!publicId) {
+                const urlParts = resume.fileData.split('/');
+                const uploadIndex = urlParts.indexOf('upload');
+                if (uploadIndex !== -1) {
+                    const pathAfterUpload = urlParts.slice(uploadIndex + 2).join('/');
+                    publicId = pathAfterUpload.replace(/\.[^/.]+$/, '');
+                }
+            }
+            if (publicId) {
+                const res = await cloudinary.uploader.destroy(publicId, { resource_type: 'raw' });
+                if (res?.result === 'not found') {
+                    await cloudinary.uploader.destroy(publicId, { resource_type: 'image' });
+                }
             }
         } catch (err) {
             console.warn('[Cloudinary] Failed to delete old resume:', err.message);
@@ -102,4 +188,4 @@ const deleteResume = async (resumeId, userId) => {
     }
 };
 
-module.exports = { uploadResume, getMyResumes, getResumeById, setDefault, deleteResume };
+module.exports = { getUploadSignature, uploadResume, getMyResumes, getResumeById, setDefault, deleteResume };

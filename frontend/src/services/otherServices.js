@@ -1,6 +1,7 @@
 import { api } from './api';
 
 export const resumeService = {
+  getUploadSignature: () => api.get('/resumes/upload-signature'),
   upload:     (data)  => api.post('/resumes', data),
   getMy:      ()      => api.get('/resumes/my'),
   getById:    (id)    => api.get(`/resumes/${id}`),
