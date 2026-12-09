@@ -6,6 +6,7 @@ const eventBus = require('./eventBus');
 const User = require('../../models/User');
 const Connection = require('../../models/Connection');
 const { jwt: jwtConfig, server: serverConfig } = require('../config');
+const { authorizeWebRTCCall, createCallRegistry } = require('./webrtcAuth');
 
 /** Extract a named cookie from a raw Cookie header string. */
 const parseCookie = (cookieHeader, name) => {
@@ -30,6 +31,7 @@ const initSocketManager = (server) => {
     });
 
     const onlineUsers = new Map(); // userId -> Set<socketId>
+    const callRegistry = createCallRegistry();
 
     const emitOnlineUsers = () => {
         io.emit('online_users', [...onlineUsers.keys()]);
@@ -145,54 +147,114 @@ const initSocketManager = (server) => {
             io.to(receiverId.toString()).emit('user_stop_typing', { senderId: socket.userId });
         });
 
-        socket.on('call_user', ({ userToCall, signal, callerName, sessionId, sessionType }) => {
-            if (!userToCall) return;
-            io.to(userToCall.toString()).emit('incoming_call', {
-                signal,
-                from: socket.userId,
-                callerSocket: socket.id,
-                callerName: socket.userName || callerName,
-                sessionId,
-                sessionType,
+        socket.on('call_user', async ({ userToCall, signal, callerName, sessionId, sessionType } = {}) => {
+            try {
+                if (!signal || typeof signal !== 'object') {
+                    socket.emit('call_error', { code: 'INVALID_SIGNAL', message: 'Invalid call signal payload.' });
+                    return;
+                }
+
+                const authResult = await authorizeWebRTCCall({
+                    callerId: socket.userId,
+                    targetUserId: userToCall,
+                    sessionId,
+                    sessionType,
+                });
+
+                if (!authResult.authorized) {
+                    socket.emit('call_error', { code: authResult.code, message: authResult.message });
+                    return;
+                }
+
+                const registered = callRegistry.registerOutgoingCall({
+                    callerSocketId: socket.id,
+                    callerUserId: socket.userId,
+                    calleeUserId: userToCall,
+                });
+
+                if (!registered) {
+                    socket.emit('call_error', { code: 'CALL_IN_PROGRESS', message: 'You already have an active call.' });
+                    return;
+                }
+
+                io.to(userToCall).emit('incoming_call', {
+                    signal,
+                    from: socket.userId,
+                    callerSocket: socket.id,
+                    callerName: socket.userName || callerName,
+                    sessionId,
+                    sessionType,
+                });
+            } catch (error) {
+                console.error('[Socket Error] call_user:', error);
+                socket.emit('call_error', { code: 'CALL_FAILED', message: 'Unable to initiate call.' });
+            }
+        });
+
+        socket.on('answer_call', ({ to, signal } = {}) => {
+            if (!signal || typeof signal !== 'object') return;
+            const accepted = callRegistry.acceptIncomingCall({
+                calleeSocketId: socket.id,
+                calleeUserId: socket.userId,
+                callerSocketId: to,
             });
+            if (!accepted) {
+                socket.emit('call_error', { code: 'INVALID_CALL', message: 'Call is no longer available or unauthorized.' });
+                return;
+            }
+            io.to(accepted.callerSocketId).emit('call_accepted', { signal, answererSocket: socket.id });
         });
 
-        socket.on('answer_call', ({ to, signal }) => {
-            if (!to) return;
-            io.to(to.toString()).emit('call_accepted', { signal, answererSocket: socket.id });
+        socket.on('ice_candidate', ({ to, candidate } = {}) => {
+            if (!candidate) return;
+            const target = callRegistry.resolveAuthorizedRelay({ socketId: socket.id, to });
+            if (!target) return;
+            io.to(target).emit('ice_candidate', { candidate });
         });
 
-        socket.on('ice_candidate', ({ to, candidate }) => {
-            if (!to) return;
-            io.to(to.toString()).emit('ice_candidate', { candidate });
+        socket.on('renegotiate_offer', ({ to, signal } = {}) => {
+            if (!signal) return;
+            const target = callRegistry.resolveAuthorizedRelay({ socketId: socket.id, to });
+            if (!target) return;
+            io.to(target).emit('renegotiate_offer', { signal });
         });
 
-        socket.on('renegotiate_offer', ({ to, signal }) => {
-            if (!to) return;
-            io.to(to.toString()).emit('renegotiate_offer', { signal });
+        socket.on('renegotiate_answer', ({ to, signal } = {}) => {
+            if (!signal) return;
+            const target = callRegistry.resolveAuthorizedRelay({ socketId: socket.id, to });
+            if (!target) return;
+            io.to(target).emit('renegotiate_answer', { signal });
         });
 
-        socket.on('renegotiate_answer', ({ to, signal }) => {
-            if (!to) return;
-            io.to(to.toString()).emit('renegotiate_answer', { signal });
+        socket.on('end_call', ({ to } = {}) => {
+            const ended = callRegistry.endOrRejectCall({
+                socketId: socket.id,
+                userId: socket.userId,
+                to,
+            });
+            if (!ended) return;
+            io.to(ended.notifyTarget).emit('call_ended');
         });
 
-        socket.on('end_call', ({ to }) => {
-            if (!to) return;
-            io.to(to.toString()).emit('call_ended');
+        socket.on('recording_started', ({ to } = {}) => {
+            if (socket.userRole !== 'alumni') return;
+            const target = callRegistry.resolveAuthorizedRelay({ socketId: socket.id, to });
+            if (!target) return;
+            io.to(target).emit('recording_started');
         });
 
-        socket.on('recording_started', ({ to }) => {
-            if (!to) return;
-            io.to(to.toString()).emit('recording_started');
-        });
-
-        socket.on('recording_stopped', ({ to }) => {
-            if (!to) return;
-            io.to(to.toString()).emit('recording_stopped');
+        socket.on('recording_stopped', ({ to } = {}) => {
+            if (socket.userRole !== 'alumni') return;
+            const target = callRegistry.resolveAuthorizedRelay({ socketId: socket.id, to });
+            if (!target) return;
+            io.to(target).emit('recording_stopped');
         });
 
         socket.on('disconnect', () => {
+            const ended = callRegistry.cleanupOnDisconnect({ socketId: socket.id });
+            if (ended) {
+                io.to(ended.notifyTarget).emit('call_ended');
+            }
             const sockets = onlineUsers.get(userId);
             if (sockets) {
                 sockets.delete(socket.id);

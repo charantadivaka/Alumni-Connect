@@ -505,6 +505,10 @@ export const VideoCallProvider = ({ children }) => {
         };
 
         const onCallEnded = () => cleanupCall();
+        const onCallError = ({ message } = {}) => {
+            showError(message || 'Unable to connect the video call.');
+            cleanupCall();
+        };
         const onRecordingStarted = () => setIsBeingRecorded(true);
         const onRecordingStopped = () => setIsBeingRecorded(false);
 
@@ -536,6 +540,7 @@ export const VideoCallProvider = ({ children }) => {
         socket.on('call_accepted',     onCallAccepted);
         socket.on('ice_candidate',     onIceCandidate);
         socket.on('call_ended',        onCallEnded);
+        socket.on('call_error',        onCallError);
         socket.on('recording_started', onRecordingStarted);
         socket.on('recording_stopped', onRecordingStopped);
         socket.on('renegotiate_offer', onRenegotiateOffer);
@@ -546,12 +551,13 @@ export const VideoCallProvider = ({ children }) => {
             socket.off('call_accepted',     onCallAccepted);
             socket.off('ice_candidate',     onIceCandidate);
             socket.off('call_ended',        onCallEnded);
+            socket.off('call_error',        onCallError);
             socket.off('recording_started', onRecordingStarted);
             socket.off('recording_stopped', onRecordingStopped);
             socket.off('renegotiate_offer', onRenegotiateOffer);
             socket.off('renegotiate_answer', onRenegotiateAnswer);
         };
-    }, [socket, flushCandidates, cleanupCall, setCallStatus, setSessionInfo]);
+    }, [socket, flushCandidates, cleanupCall, showError, setCallStatus, setSessionInfo]);
 
     return (
         <VideoCallContext.Provider
