@@ -62,6 +62,7 @@ services:
       REDIS_URL: redis://redis:6379
       ELASTICSEARCH_NODE: http://elasticsearch:9200
       JWT_SECRET: ${JWT_SECRET:-change_this_to_a_long_random_string_min_32_chars}
+      ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:-}
       CLIENT_URL: http://localhost
     depends_on:
       mongodb:
@@ -94,6 +95,7 @@ services:
       REDIS_URL: redis://redis:6379
       ELASTICSEARCH_NODE: http://elasticsearch:9200
       JWT_SECRET: ${JWT_SECRET:-change_this_to_a_long_random_string_min_32_chars}
+      ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:-}
       CLIENT_URL: http://localhost
     depends_on:
       mongodb:
