@@ -113,6 +113,7 @@ jobs:
     env:
       JWT_SECRET: ${{ secrets.JWT_SECRET || 'ci-e2e-jwt-secret-minimum-32-characters-long' }}
       ADMIN_PASSWORD_HASH: ${{ secrets.ADMIN_PASSWORD_HASH || '$2b$12$abcdefghijklmnopqrstuuABCDEFGHIJKLMNOPQRSTUVWXYZ01234' }}
+      RATE_LIMIT_MAX: "20000"
 
     steps:
       - name: Checkout code

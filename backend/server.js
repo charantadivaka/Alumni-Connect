@@ -90,10 +90,11 @@ if (morgan && logger) {
 
 // ── Rate limiting (Redis-backed when available, graceful local fallback) ───────
 const globalLimiter = rateLimit({
-    windowMs: 15 * 60 * 1000,
-    max: 300,
+    windowMs: config.rateLimit.windowMs,
+    max: config.rateLimit.globalMax,
     standardHeaders: true,
     legacyHeaders: false,
+    skip: (req) => req.path === '/health' || req.path === '/health/ready',
     store: new RedisRateLimitStore('rl:global:'),
 });
 // Auth limiter: 10 requests per minute (prevents brute-force attacks)

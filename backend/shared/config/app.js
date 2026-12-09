@@ -90,6 +90,12 @@ const config = {
     metrics: {
         token: process.env.METRICS_TOKEN || null,
     },
+
+    // ── Rate Limiting ─────────────────────────────────────────────────────────────
+    rateLimit: {
+        globalMax: parseInt(process.env.RATE_LIMIT_MAX, 10) || 300,
+        windowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS, 10) || 15 * 60 * 1000,
+    },
 };
 
 // ── Startup validation ────────────────────────────────────────────────────────
