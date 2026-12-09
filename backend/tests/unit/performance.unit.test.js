@@ -49,4 +49,28 @@ describe('Performance & Scalability Unit Suite', () => {
         expect(app).toBeDefined();
         expect(server).toBeDefined();
     });
+
+    it('helmet CSP middleware emits strict Content-Security-Policy header matching config', async () => {
+        const helmet = require('helmet');
+        const { cspDirectives } = require('../../shared/config/csp');
+        const mw = helmet({ contentSecurityPolicy: { directives: cspDirectives } });
+
+        const headers = {};
+        const req = { headers: {} };
+        const res = {
+            setHeader: (k, v) => { headers[k.toLowerCase()] = v; },
+            getHeader: (k) => headers[k.toLowerCase()],
+            removeHeader: (k) => { delete headers[k.toLowerCase()]; },
+        };
+
+        await new Promise((resolve, reject) => mw(req, res, (err) => (err ? reject(err) : resolve())));
+
+        const csp = headers['content-security-policy'];
+        expect(csp).toBeDefined();
+        expect(csp).toContain("default-src 'self'");
+        expect(csp).toContain("object-src 'none'");
+        expect(csp).toContain("frame-ancestors 'none'");
+        expect(csp).toContain('https://checkout.razorpay.com');
+        expect(csp).toContain('https://api.cloudinary.com');
+    });
 });

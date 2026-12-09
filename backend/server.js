@@ -11,6 +11,7 @@ const mongoSanitize = require('express-mongo-sanitize');
 dotenv.config();
 
 const config = require('./shared/config');
+const { cspDirectives, swaggerCspHeader } = require('./shared/config/csp');
 const connectDB = require('./config/db');
 const { errorHandler } = require('./middleware/errorMiddleware');
 const requestId = require('./shared/middleware/requestId');
@@ -47,7 +48,11 @@ initSocketManager(server);
 
 // ── Security & Performance ──────────────────────────────────────────────────
 app.use(requestId);                                // attach X-Request-ID to every request
-app.use(helmet({ contentSecurityPolicy: false }));
+app.use(helmet({
+    contentSecurityPolicy: {
+        directives: cspDirectives,
+    },
+}));
 app.use(mongoSanitize({ replaceWith: '_' }));
 
 if (compression) {
@@ -152,7 +157,16 @@ app.get('/api/health/ready', async (req, res) => {
 // ── Swagger API Documentation ────────────────────────────────────────────────
 try {
     const { swaggerUi, specs } = require('./config/swagger');
-    app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(specs));
+    app.use(
+        '/api-docs',
+        (req, res, next) => {
+            // Swagger UI renders inline initialization scripts/styles
+            res.setHeader('Content-Security-Policy', swaggerCspHeader);
+            next();
+        },
+        swaggerUi.serve,
+        swaggerUi.setup(specs)
+    );
     console.log('📄 Swagger docs available at /api-docs');
 } catch (e) {
     console.warn('⚠️ Swagger modules not found. Run npm install.');
