@@ -29,8 +29,11 @@ const {
     removeFromElasticsearch,
     executeSyncToElasticsearch,
     executeRemoveFromElasticsearch,
+    buildUserSearchDoc,
+    buildJobSearchDoc,
 } = require('../../shared/services/searchSync');
 const { processSearchSyncJob } = require('../../shared/jobs/searchSync.worker');
+const { reindexAll } = require('../../scripts/reindex-es');
 
 describe('BullMQ Elasticsearch Sync Unit Suite', () => {
     beforeEach(() => {
@@ -97,5 +100,79 @@ describe('BullMQ Elasticsearch Sync Unit Suite', () => {
         mockState.esClient = mockEsClient;
         mockEsClient.delete.mockRejectedValueOnce({ meta: { statusCode: 404 }, message: 'Not Found' });
         await expect(executeRemoveFromElasticsearch('jobs', 'missing', { strict: true })).resolves.toBe(true);
+    });
+
+    it('buildUserSearchDoc and buildJobSearchDoc normalize college references and optional fields', () => {
+        const userDoc = buildUserSearchDoc({
+            _id: 'u1',
+            name: 'Grace Hopper',
+            role: 'alumni',
+            college: { _id: 'col_99', name: 'Yale' },
+            skills: ['Compilers'],
+            verificationStatus: 'Verified',
+            isSuspended: false,
+            mentorshipAvailability: 'Available',
+            rating: 4.9,
+        });
+        expect(userDoc).toMatchObject({
+            name: 'Grace Hopper',
+            role: 'alumni',
+            college: 'col_99',
+            verificationStatus: 'Verified',
+            isSuspended: false,
+            mentorshipAvailability: 'Available',
+            rating: 4.9,
+        });
+
+        const jobDoc = buildJobSearchDoc({
+            title: 'Staff Engineer',
+            company: 'Acme',
+            description: 'Build systems',
+        });
+        expect(jobDoc).toMatchObject({
+            title: 'Staff Engineer',
+            company: 'Acme',
+            jobType: 'Full-time',
+            status: 'Active',
+        });
+    });
+
+    it('reindexAll bulk-indexes non-admin users and jobs in batches', async () => {
+        const fakeUsers = [
+            { _id: 'u1', name: 'Alumni 1', role: 'alumni', college: 'c1', verificationStatus: 'Verified' },
+            { _id: 'u2', name: 'Student 1', role: 'student', college: 'c1', verificationStatus: 'Pending' },
+        ];
+        const fakeJobs = [
+            { _id: 'j1', title: 'Backend Dev', company: 'TechCo', description: 'Node', status: 'Active' },
+        ];
+
+        const makeCursorModel = (docs) => ({
+            find: jest.fn().mockReturnValue({
+                select: jest.fn().mockReturnValue({
+                    lean: jest.fn().mockReturnValue({
+                        cursor: async function* () {
+                            for (const d of docs) yield d;
+                        },
+                    }),
+                }),
+            }),
+        });
+
+        const bulkEs = {
+            bulk: jest.fn().mockResolvedValue({ errors: false, items: [] }),
+        };
+
+        const stats = await reindexAll({
+            esClient: bulkEs,
+            UserModel: makeCursorModel(fakeUsers),
+            JobModel: makeCursorModel(fakeJobs),
+            batchSize: 1,
+        });
+
+        expect(stats).toEqual({
+            users: { indexed: 2, errors: 0 },
+            jobs: { indexed: 1, errors: 0 },
+        });
+        expect(bulkEs.bulk).toHaveBeenCalledTimes(3);
     });
 });

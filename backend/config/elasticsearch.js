@@ -5,8 +5,59 @@ const { elasticsearch: esConfig, server: serverConfig } = require('../shared/con
 
 const ELASTICSEARCH_NODE = esConfig.node || 'http://localhost:9200';
 
+const JOBS_MAPPING = {
+    properties: {
+        title: { type: 'text' },
+        company: { type: 'text' },
+        description: { type: 'text' },
+        location: { type: 'keyword' },
+        jobType: { type: 'keyword' },
+        skills: { type: 'keyword' },
+        status: { type: 'keyword' },
+    },
+};
+
+const USERS_MAPPING = {
+    properties: {
+        name: { type: 'text' },
+        company: { type: 'text' },
+        designation: { type: 'text' },
+        industry: { type: 'keyword' },
+        skills: { type: 'keyword' },
+        careerInterests: { type: 'keyword' },
+        department: { type: 'keyword' },
+        role: { type: 'keyword' },
+        college: { type: 'keyword' },
+        verificationStatus: { type: 'keyword' },
+        isSuspended: { type: 'boolean' },
+        mentorshipAvailability: { type: 'keyword' },
+        rating: { type: 'float' },
+    },
+};
+
 let esClient = null;
 let isConnected = false;
+
+const ensureIndex = async (client, index, mapping) => {
+    const exists = await client.indices.exists({ index });
+    if (!exists) {
+        await client.indices.create({
+            index,
+            body: { mappings: mapping },
+        });
+        console.log(`✅ Created "${index}" index in Elasticsearch`);
+    } else {
+        // Safely apply additive field mappings on existing indices
+        try {
+            await client.indices.putMapping({
+                index,
+                properties: mapping.properties,
+            });
+        } catch (err) {
+            console.warn(`⚠️ Could not update "${index}" ES mapping:`, err.message);
+        }
+    }
+};
 
 /**
  * Initializes and verifies the Elasticsearch client and required indices.
@@ -32,46 +83,8 @@ const initElasticsearch = async () => {
         // Ping to test connectivity before assuming client is alive
         await client.ping();
 
-        const jobsIndexExists = await client.indices.exists({ index: 'jobs' });
-        if (!jobsIndexExists) {
-            await client.indices.create({
-                index: 'jobs',
-                body: {
-                    mappings: {
-                        properties: {
-                            title: { type: 'text' },
-                            company: { type: 'text' },
-                            description: { type: 'text' },
-                            location: { type: 'keyword' },
-                            jobType: { type: 'keyword' },
-                            skills: { type: 'keyword' },
-                            status: { type: 'keyword' }
-                        }
-                    }
-                }
-            });
-            console.log('✅ Created "jobs" index in Elasticsearch');
-        }
-
-        const usersIndexExists = await client.indices.exists({ index: 'users' });
-        if (!usersIndexExists) {
-            await client.indices.create({
-                index: 'users',
-                body: {
-                    mappings: {
-                        properties: {
-                            name: { type: 'text' },
-                            company: { type: 'text' },
-                            designation: { type: 'text' },
-                            industry: { type: 'keyword' },
-                            skills: { type: 'keyword' },
-                            role: { type: 'keyword' }
-                        }
-                    }
-                }
-            });
-            console.log('✅ Created "users" index in Elasticsearch');
-        }
+        await ensureIndex(client, 'jobs', JOBS_MAPPING);
+        await ensureIndex(client, 'users', USERS_MAPPING);
 
         esClient = client;
         isConnected = true;
@@ -93,5 +106,7 @@ module.exports = {
         return isConnected ? esClient : null;
     },
     getEsClient,
-    initElasticsearch
+    initElasticsearch,
+    JOBS_MAPPING,
+    USERS_MAPPING,
 };

@@ -99,9 +99,37 @@ const removeFromElasticsearch = async (index, id) => {
     return executeRemoveFromElasticsearch(index, docId, { strict: false });
 };
 
+const buildUserSearchDoc = (doc) => ({
+    name: doc.name || '',
+    company: doc.company || '',
+    designation: doc.designation || '',
+    industry: doc.industry || '',
+    skills: Array.isArray(doc.skills) ? doc.skills : [],
+    careerInterests: Array.isArray(doc.careerInterests) ? doc.careerInterests : [],
+    department: doc.department || '',
+    role: doc.role,
+    college: doc.college ? (doc.college._id ? doc.college._id.toString() : doc.college.toString()) : null,
+    verificationStatus: doc.verificationStatus || 'Pending',
+    isSuspended: Boolean(doc.isSuspended),
+    mentorshipAvailability: doc.mentorshipAvailability || 'Available',
+    rating: typeof doc.rating === 'number' ? doc.rating : 0,
+});
+
+const buildJobSearchDoc = (doc) => ({
+    title: doc.title || '',
+    company: doc.company || '',
+    description: doc.description || '',
+    location: doc.location || '',
+    jobType: doc.jobType || 'Full-time',
+    skills: Array.isArray(doc.skills) ? doc.skills : [],
+    status: doc.status || 'Active',
+});
+
 module.exports = {
     syncToElasticsearch,
     removeFromElasticsearch,
     executeSyncToElasticsearch,
     executeRemoveFromElasticsearch,
+    buildUserSearchDoc,
+    buildJobSearchDoc,
 };

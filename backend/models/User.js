@@ -95,18 +95,11 @@ userSchema.index(
 
 // ── Elasticsearch Sync Hooks ─────────────────────────────────────────
 userSchema.post('save', async function (doc) {
-    const { syncToElasticsearch } = require('../shared/services/searchSync');
+    const { syncToElasticsearch, buildUserSearchDoc } = require('../shared/services/searchSync');
     // Only index alumni/students, ignore admins for search
     if (doc.role === 'admin') return;
 
-    await syncToElasticsearch('users', doc._id, {
-        name: doc.name,
-        company: doc.company,
-        designation: doc.designation,
-        industry: doc.industry,
-        skills: doc.skills,
-        role: doc.role,
-    });
+    await syncToElasticsearch('users', doc._id, buildUserSearchDoc(doc));
 });
 
 userSchema.post('findOneAndDelete', async function (doc) {

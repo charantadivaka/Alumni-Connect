@@ -102,6 +102,11 @@ const verifyAlumni = async (userId, status, adminUser, ip) => {
         }),
     ]);
 
+    if (user.role !== 'admin') {
+        const { syncToElasticsearch, buildUserSearchDoc } = require('../../shared/services/searchSync');
+        syncToElasticsearch('users', user._id, buildUserSearchDoc(user)).catch(() => {});
+    }
+
     return user;
 };
 

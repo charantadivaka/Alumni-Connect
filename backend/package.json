@@ -9,6 +9,7 @@
   "scripts": {
     "start": "node server.js",
     "dev": "nodemon server.js",
+    "reindex:es": "node scripts/reindex-es.js",
     "test": "jest --forceExit",
     "test:unit": "jest --selectProjects unit",
     "test:integration": "jest --selectProjects integration",

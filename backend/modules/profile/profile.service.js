@@ -11,7 +11,7 @@ const User = require('../../models/User');
 const College = require('../../models/College');
 const { invalidatePattern } = require('../../config/redis');
 const { cloudinary: cloudinaryConfig } = require('../../shared/config');
-const { syncToElasticsearch } = require('../../shared/services/searchSync');
+const { syncToElasticsearch, buildUserSearchDoc } = require('../../shared/services/searchSync');
 const { IMAGE_MIMES, validateBase64File } = require('../../shared/utils/fileValidation');
 
 const MATCH_CACHE_PATTERN = '__express__:*:/api/match*';
@@ -87,14 +87,7 @@ const updateProfile = async (userId, updates) => {
         .select('-password');
 
     if (user && user.role !== 'admin') {
-        syncToElasticsearch('users', user._id, {
-            name: user.name,
-            company: user.company,
-            designation: user.designation,
-            industry: user.industry,
-            skills: user.skills,
-            role: user.role,
-        }).catch(() => {});
+        syncToElasticsearch('users', user._id, buildUserSearchDoc(user)).catch(() => {});
     }
 
     await invalidatePattern(MATCH_CACHE_PATTERN);
