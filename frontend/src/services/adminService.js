@@ -6,6 +6,7 @@ export const adminService = {
   getUsers: (params = '') => api.get(`/admin/users${params}`),
   toggleSuspend: (id) => api.put(`/admin/users/${id}/suspend`),
   getAnalytics:      ()             => api.get('/admin/analytics'),
+  getAnalyticsCharts:()             => api.get('/admin/analytics/charts'),
   getGrowth:         (days = 30)    => api.get(`/admin/growth?days=${days}`),
   getReportedJobs:   ()             => api.get('/admin/reports/jobs'),
   getReportedEvents: ()             => api.get('/admin/reports/events'),

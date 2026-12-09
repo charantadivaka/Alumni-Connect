@@ -27,9 +27,67 @@ vi.mock('../src/services/mentorshipService', () => ({
   },
 }));
 
+vi.mock('../src/components/layout/Sidebar', () => ({
+  Sidebar: () => <nav data-testid="sidebar" />,
+}));
+
+const mockGetAnalytics = vi.fn().mockResolvedValue({
+  totalMentorships: 18,
+  mentorshipsCompleted: 12,
+  activeMentorships: 4,
+  totalMockInterviews: 10,
+  mockInterviewsCompleted: 7,
+  connectionsCreated: 42,
+  totalForums: 9,
+  totalJobs: 15,
+  jobsPostedThisMonth: 5,
+  totalJobApplications: 60,
+  averageApplicationsPerJob: '4.0',
+  referralsCompleted: 8,
+  totalStories: 6,
+  recentRegistrations: 11,
+  pendingVerifications: 3,
+});
+const mockGetAnalyticsCharts = vi.fn().mockResolvedValue({
+  mentorshipFunnel: [
+    { stage: 'Pending', count: 2 },
+    { stage: 'Accepted', count: 4 },
+    { stage: 'Completed', count: 12 },
+    { stage: 'Rejected', count: 0 },
+  ],
+  interviewFunnel: [
+    { stage: 'Pending', count: 1 },
+    { stage: 'Accepted', count: 2 },
+    { stage: 'Completed', count: 7 },
+    { stage: 'Rejected', count: 0 },
+  ],
+  jobTypes: [
+    { name: 'Full-time', value: 10 },
+    { name: 'Internship', value: 5 },
+  ],
+  verificationBreakdown: [
+    { name: 'Verified', value: 20 },
+    { name: 'Pending', value: 3 },
+    { name: 'Rejected', value: 1 },
+  ],
+});
+const mockGetGrowth = vi.fn().mockResolvedValue([
+  { date: '2026-12-08', students: 3, alumni: 1, total: 4 },
+  { date: '2026-12-09', students: 5, alumni: 2, total: 7 },
+]);
+
+vi.mock('../src/services/adminService', () => ({
+  adminService: {
+    getAnalytics: (...args) => mockGetAnalytics(...args),
+    getAnalyticsCharts: (...args) => mockGetAnalyticsCharts(...args),
+    getGrowth: (...args) => mockGetGrowth(...args),
+  },
+}));
+
 import { ProtectedRoute, RoleGuard } from '../src/components/auth/ProtectedRoute';
 import ForgotPassword from '../src/pages/Home/ForgotPassword';
 import AlumniSelector from '../src/components/ui/AlumniSelector';
+import Analytics from '../src/pages/Admin/Analytics';
 import { api } from '../src/services/api';
 
 describe('Frontend Real Component & API Tests', () => {
@@ -135,6 +193,28 @@ describe('Frontend Real Component & API Tests', () => {
 
     await waitFor(() => {
       expect(screen.getByText(/Jane Doe — Staff SWE @ Google/i)).toBeInTheDocument();
+    });
+  });
+
+  it('Analytics renders Recharts dashboards and updates growth timeframe on range click', async () => {
+    render(
+      <MemoryRouter>
+        <Analytics />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/User Registrations Over Time/i)).toBeInTheDocument();
+    });
+
+    expect(screen.getByText(/Mentorship & Interview Pipeline/i)).toBeInTheDocument();
+    expect(screen.getByText(/Alumni Verification Status/i)).toBeInTheDocument();
+    expect(screen.getByText(/Active Job Postings by Type/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '7d' }));
+
+    await waitFor(() => {
+      expect(mockGetGrowth).toHaveBeenCalledWith(7);
     });
   });
 });

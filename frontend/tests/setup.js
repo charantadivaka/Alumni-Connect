@@ -4,3 +4,11 @@
  * Uses jsdom environment (configured in vite.config.js test block).
  */
 import '@testing-library/jest-dom';
+
+if (typeof globalThis.ResizeObserver === 'undefined') {
+  globalThis.ResizeObserver = class ResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+}
