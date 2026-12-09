@@ -25,4 +25,14 @@ const verifyPayment = async (req, res, next) => {
     }
 };
 
-module.exports = { createOrder, verifyPayment };
+const handleWebhook = async (req, res, next) => {
+    try {
+        const signature = req.headers['x-razorpay-signature'];
+        const result = await paymentService.handleWebhookEvent(req.body, signature);
+        sendSuccess(res, result, 'Webhook processed');
+    } catch (err) {
+        next(err);
+    }
+};
+
+module.exports = { createOrder, verifyPayment, handleWebhook };

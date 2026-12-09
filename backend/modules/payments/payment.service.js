@@ -268,8 +268,107 @@ const verifyPaymentAndRegister = async (data) => {
     });
 };
 
+/**
+ * Verify Razorpay webhook HMAC-SHA256 signature against the raw request body.
+ */
+const verifyWebhookSignature = (rawBody, signature) => {
+    const webhookSecret = rzpConfig.webhookSecret || process.env.RAZORPAY_WEBHOOK_SECRET;
+    if (!webhookSecret) {
+        throw Object.assign(new Error('Razorpay webhook secret is not configured.'), { statusCode: 500 });
+    }
+    if (!signature || typeof signature !== 'string') {
+        throw Object.assign(new Error('Missing Razorpay webhook signature.'), { statusCode: 400 });
+    }
+    if (!rawBody || (!Buffer.isBuffer(rawBody) && typeof rawBody !== 'string')) {
+        throw Object.assign(new Error('Raw webhook payload is required for signature verification.'), { statusCode: 400 });
+    }
+
+    const expectedSignature = crypto
+        .createHmac('sha256', webhookSecret)
+        .update(rawBody)
+        .digest('hex');
+
+    const expectedBuf = Buffer.from(expectedSignature, 'utf8');
+    const actualBuf = Buffer.from(signature.trim(), 'utf8');
+    if (expectedBuf.length !== actualBuf.length || !crypto.timingSafeEqual(expectedBuf, actualBuf)) {
+        throw Object.assign(new Error('Invalid Razorpay webhook signature.'), { statusCode: 400 });
+    }
+};
+
+/**
+ * Process verified Razorpay webhook events idempotently.
+ */
+const handleWebhookEvent = async (rawBody, signature) => {
+    verifyWebhookSignature(rawBody, signature);
+
+    let payload;
+    try {
+        const text = Buffer.isBuffer(rawBody) ? rawBody.toString('utf8') : rawBody;
+        payload = JSON.parse(text);
+    } catch {
+        throw Object.assign(new Error('Invalid webhook JSON payload.'), { statusCode: 400 });
+    }
+
+    const event = payload?.event;
+    const paymentEntity = payload?.payload?.payment?.entity;
+    const orderEntity = payload?.payload?.order?.entity;
+
+    if (event === 'payment.captured' || event === 'order.paid') {
+        const orderId = paymentEntity?.order_id || orderEntity?.id;
+        const paymentId = paymentEntity?.id || `order_paid_${orderId}`;
+        if (!orderId) {
+            throw Object.assign(new Error('Webhook payload missing order ID.'), { statusCode: 400 });
+        }
+
+        const college = await provisionCollegeForOrder({ orderId, paymentId });
+        return {
+            handled: true,
+            event,
+            orderId,
+            paymentId,
+            collegeId: college._id,
+        };
+    }
+
+    if (event === 'payment.failed') {
+        const orderId = paymentEntity?.order_id;
+        const paymentId = paymentEntity?.id || null;
+        const failureReason =
+            paymentEntity?.error_description ||
+            paymentEntity?.error_reason ||
+            'Payment failed';
+
+        if (orderId) {
+            await PaymentOrder.updateOne(
+                { orderId, status: { $in: ['created', 'processing'] } },
+                {
+                    $set: {
+                        status: 'failed',
+                        paymentId,
+                        failureReason,
+                    },
+                }
+            );
+        }
+
+        return {
+            handled: true,
+            event,
+            orderId: orderId || null,
+            status: 'failed',
+        };
+    }
+
+    return {
+        handled: false,
+        event: event || 'unknown',
+    };
+};
+
 module.exports = {
     createOrder,
     provisionCollegeForOrder,
     verifyPaymentAndRegister,
+    verifyWebhookSignature,
+    handleWebhookEvent,
 };

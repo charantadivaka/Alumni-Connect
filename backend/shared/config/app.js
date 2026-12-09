@@ -82,6 +82,7 @@ const config = {
     razorpay: {
         keyId: process.env.RAZORPAY_KEY_ID || null,
         keySecret: process.env.RAZORPAY_KEY_SECRET || null,
+        webhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET || null,
         isConfigured: !!(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET),
     },
 };

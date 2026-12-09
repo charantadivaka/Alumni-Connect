@@ -94,6 +94,10 @@ app.use(cors({
     credentials: true,
 }));
 
+// ── Webhooks requiring unparsed raw body for HMAC verification ────────────────
+const paymentController = require('./modules/payments/payment.controller');
+app.post('/api/payments/webhook', express.raw({ type: 'application/json' }), paymentController.handleWebhook);
+
 // ── Body & Cookie parsers ─────────────────────────────────────────────────────
 app.use(express.json({ limit: '5mb' }));    // 5mb for base64 resumes / images
 app.use(express.urlencoded({ extended: true }));
