@@ -30,19 +30,31 @@ const WORKER_READY_FILE = path.join(os.tmpdir(), 'worker.ready');
 const redisModule = require('./config/redis');
 const { initElasticsearch } = require('./config/elasticsearch');
 
-initElasticsearch().catch((err) => {
-    logger.error('[Worker] Elasticsearch init failed', { error: err.message });
+let emailWorkerModule = null;
+let searchSyncWorkerModule = null;
+
+const bootstrap = async () => {
+    try {
+        await initElasticsearch();
+    } catch (err) {
+        logger.error('[Worker] Elasticsearch init failed', { error: err.message });
+    }
+
+    // Boot the BullMQ workers after ES initializes so queued search jobs find ES ready
+    emailWorkerModule = require('./shared/jobs/email.worker');
+    searchSyncWorkerModule = require('./shared/jobs/searchSync.worker');
+
+    try {
+        fs.writeFileSync(WORKER_READY_FILE, String(process.pid));
+    } catch (_) { /* ignore */ }
+
+    logger.info('Background worker process started', { pid: process.pid });
+};
+
+bootstrap().catch((err) => {
+    logger.error('[Worker] Fatal bootstrap error', { error: err.message });
+    process.exit(1);
 });
-
-// Boot the BullMQ workers — each registers itself against its Redis queue
-const emailWorkerModule = require('./shared/jobs/email.worker');
-const searchSyncWorkerModule = require('./shared/jobs/searchSync.worker');
-
-try {
-    fs.writeFileSync(WORKER_READY_FILE, String(process.pid));
-} catch (_) { /* ignore */ }
-
-logger.info('Background worker process started', { pid: process.pid });
 
 // ── Graceful shutdown ──────────────────────────────────────────────────────────
 // SIGTERM is sent by Docker / Kubernetes when stopping a container.
@@ -52,12 +64,16 @@ const shutdown = async (signal) => {
     logger.info(`[Worker] ${signal} received — draining in-flight jobs...`);
     try { fs.unlinkSync(WORKER_READY_FILE); } catch (_) { /* ignore */ }
     await Promise.all([
-        emailWorkerModule.emailWorker ? emailWorkerModule.emailWorker.close() : Promise.resolve(),
-        searchSyncWorkerModule.searchSyncWorker ? searchSyncWorkerModule.searchSyncWorker.close() : Promise.resolve(),
+        emailWorkerModule?.emailWorker ? emailWorkerModule.emailWorker.close() : Promise.resolve(),
+        searchSyncWorkerModule?.searchSyncWorker ? searchSyncWorkerModule.searchSyncWorker.close() : Promise.resolve(),
+    ]);
+    await Promise.all([
+        emailWorkerModule?.emailWorkerConnection?.quit?.().catch(() => {}),
+        searchSyncWorkerModule?.searchSyncWorkerConnection?.quit?.().catch(() => {}),
     ]);
     logger.info('[Worker] BullMQ workers closed cleanly.');
     const client = redisModule.getRedisClient();
-    if (client && !client.isDummy) {
+    if (client && !client.isDummy && typeof client.quit === 'function') {
         await client.quit();
         logger.info('[Worker] Redis connection closed.');
     }

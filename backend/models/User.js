@@ -122,6 +122,12 @@ userSchema.post('save', async function (doc) {
     await syncToElasticsearch('users', doc._id, buildUserSearchDoc(doc));
 });
 
+userSchema.post('findOneAndUpdate', async function (doc) {
+    if (!doc || doc.role === 'admin') return;
+    const { syncToElasticsearch, buildUserSearchDoc } = require('../shared/services/searchSync');
+    await syncToElasticsearch('users', doc._id, buildUserSearchDoc(doc));
+});
+
 userSchema.post('findOneAndDelete', async function (doc) {
     if (!doc) return;
     const { removeFromElasticsearch } = require('../shared/services/searchSync');

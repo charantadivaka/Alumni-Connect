@@ -16,6 +16,8 @@ const { IMAGE_MIMES, ID_PROOF_MIMES, validateBase64File, validateOptionalAsset }
 const { resolveActorContext, assertSameUserCollege, assertNotBlocked } = require('../../shared/utils/tenantGuard');
 
 const MATCH_CACHE_PATTERN = '__express__:*:/api/match*';
+const JOB_CACHE_PATTERN = '__express__:*:/api/jobs*';
+const ANALYTICS_CACHE_PATTERN = '__express__:*:/api/admin/analytics*';
 const MAX_IMAGE_BYTES = Math.floor(3.5 * 1024 * 1024);
 
 const PUBLIC_PROFILE_FIELDS = [
@@ -294,7 +296,16 @@ const deleteAccount = async (userId) => {
 
     await User.findByIdAndDelete(userId);
     removeFromElasticsearch('users', userId).catch(() => {});
-    await invalidatePattern(MATCH_CACHE_PATTERN);
+    if (userJobIds.length > 0) {
+        await Promise.all(
+            userJobIds.map((jobId) => removeFromElasticsearch('jobs', jobId).catch(() => {}))
+        );
+    }
+    await Promise.all([
+        invalidatePattern(MATCH_CACHE_PATTERN),
+        invalidatePattern(JOB_CACHE_PATTERN),
+        invalidatePattern(ANALYTICS_CACHE_PATTERN),
+    ]);
 };
 
 module.exports = { getMyProfile, getProfileById, updateProfile, uploadPicture, deleteAccount };

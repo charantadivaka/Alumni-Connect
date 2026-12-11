@@ -1,29 +1,44 @@
 'use strict';
 
 const { Queue } = require('bullmq');
-const { redisClient } = require('../../config/redis');
+const redisModule = require('../../config/redis');
+
+const readRedisClient = () =>
+    (typeof redisModule.getRedisClient === 'function' ? redisModule.getRedisClient() : redisModule.redisClient);
 
 let emailQueue = null;
 
 /**
  * BullMQ requires a live Redis connection before creating a Queue.
- * We defer instantiation until the 'connect' event fires to avoid the
- * race condition where the client exists but hasn't connected yet.
+ * Defer instantiation until 'ready' and configure retries + cleanup so
+ * sensitive OTP payloads do not linger in Redis.
  */
-if (redisClient && !redisClient.isDummy) {
+const liveClient = readRedisClient();
+if (liveClient && !liveClient.isDummy) {
     const initQueue = () => {
-        if (!emailQueue) {
-            emailQueue = new Queue('EmailQueue', { connection: redisClient });
-        globalThis[Symbol.for('alumni.emailQueue')] = emailQueue;
+        const current = readRedisClient();
+        if (!emailQueue && current && !current.isDummy) {
+            emailQueue = new Queue('EmailQueue', {
+                connection: current,
+                defaultJobOptions: {
+                    attempts: 4,
+                    backoff: {
+                        type: 'exponential',
+                        delay: 2000,
+                    },
+                    removeOnComplete: true,
+                    removeOnFail: 100,
+                },
+            });
+            globalThis[Symbol.for('alumni.emailQueue')] = emailQueue;
             console.log('📨 BullMQ EmailQueue initialized');
         }
     };
 
-    // If already connected (e.g. module loaded after connect), init immediately
-    if (redisClient.status === 'ready') {
+    if (liveClient.status === 'ready') {
         initQueue();
-    } else {
-        redisClient.once('connect', initQueue);
+    } else if (typeof liveClient.once === 'function') {
+        liveClient.once('ready', initQueue);
     }
 }
 

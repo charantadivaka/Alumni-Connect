@@ -1,7 +1,10 @@
 'use strict';
 
 const { Queue } = require('bullmq');
-const { redisClient } = require('../../config/redis');
+const redisModule = require('../../config/redis');
+
+const readRedisClient = () =>
+    (typeof redisModule.getRedisClient === 'function' ? redisModule.getRedisClient() : redisModule.redisClient);
 
 let searchSyncQueue = null;
 
@@ -9,11 +12,13 @@ let searchSyncQueue = null;
  * BullMQ queue for asynchronous Elasticsearch document indexing and deletion
  * with exponential backoff retries when Elasticsearch is temporarily unavailable.
  */
-if (redisClient && !redisClient.isDummy) {
+const liveClient = readRedisClient();
+if (liveClient && !liveClient.isDummy) {
     const initQueue = () => {
-        if (!searchSyncQueue) {
+        const current = readRedisClient();
+        if (!searchSyncQueue && current && !current.isDummy) {
             searchSyncQueue = new Queue('SearchSyncQueue', {
-                connection: redisClient,
+                connection: current,
                 defaultJobOptions: {
                     attempts: 5,
                     backoff: {
@@ -29,10 +34,10 @@ if (redisClient && !redisClient.isDummy) {
         }
     };
 
-    if (redisClient.status === 'ready') {
+    if (liveClient.status === 'ready') {
         initQueue();
-    } else {
-        redisClient.once('connect', initQueue);
+    } else if (typeof liveClient.once === 'function') {
+        liveClient.once('ready', initQueue);
     }
 }
 

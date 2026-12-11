@@ -47,13 +47,13 @@ const buildEsQuery = ({ collegeId, excludeUserId, query = {}, student = null }) 
         filterClauses.push({ term: { college: collegeId.toString() } });
     }
     if (industry) {
-        filterClauses.push({ term: { industry: { value: industry, case_insensitive: true } } });
+        filterClauses.push({ term: { 'industry.keyword': { value: industry, case_insensitive: true } } });
     }
     if (availability === 'true') {
         filterClauses.push({ term: { mentorshipAvailability: 'Available' } });
     }
     if (skill) {
-        filterClauses.push({ term: { skills: { value: skill, case_insensitive: true } } });
+        filterClauses.push({ term: { 'skills.keyword': { value: skill, case_insensitive: true } } });
     }
     const parsedGradYear = parseInt(graduationYear, 10);
     if (graduationYear !== undefined && graduationYear !== '' && !Number.isNaN(parsedGradYear)) {
@@ -93,7 +93,7 @@ const buildEsQuery = ({ collegeId, excludeUserId, query = {}, student = null }) 
             filter: {
                 bool: {
                     should: variants.map((v) => ({
-                        term: { skills: { value: v, case_insensitive: true } },
+                        term: { 'skills.keyword': { value: v, case_insensitive: true } },
                     })),
                     minimum_should_match: 1,
                 },
@@ -104,11 +104,11 @@ const buildEsQuery = ({ collegeId, excludeUserId, query = {}, student = null }) 
     for (const interest of student.careerInterests || []) {
         if (!interest) continue;
         functions.push({
-            filter: { term: { industry: { value: interest, case_insensitive: true } } },
+            filter: { term: { 'industry.keyword': { value: interest, case_insensitive: true } } },
             weight: 5,
         });
         functions.push({
-            filter: { term: { careerInterests: { value: interest, case_insensitive: true } } },
+            filter: { term: { 'careerInterests.keyword': { value: interest, case_insensitive: true } } },
             weight: 3,
         });
     }
@@ -118,7 +118,7 @@ const buildEsQuery = ({ collegeId, excludeUserId, query = {}, student = null }) 
     });
     if (student.department) {
         functions.push({
-            filter: { term: { department: { value: student.department, case_insensitive: true } } },
+            filter: { term: { 'department.keyword': { value: student.department, case_insensitive: true } } },
             weight: 1,
         });
     }

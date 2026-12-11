@@ -1,7 +1,10 @@
 'use strict';
 
 const { Worker } = require('bullmq');
-const { redisClient } = require('../../config/redis');
+const redisModule = require('../../config/redis');
+
+const readRedisClient = () =>
+    (typeof redisModule.getRedisClient === 'function' ? redisModule.getRedisClient() : redisModule.redisClient);
 const {
     executeSyncToElasticsearch,
     executeRemoveFromElasticsearch,
@@ -10,6 +13,7 @@ const { recordBullmqJob } = require('../../config/metrics');
 const logger = require('../../config/logger');
 
 let searchSyncWorker = null;
+let searchSyncWorkerConnection = null;
 
 /**
  * Process queued Elasticsearch indexing and deletion jobs.
@@ -42,12 +46,17 @@ const processSearchSyncJob = async (job) => {
     });
 };
 
-if (redisClient && !redisClient.isDummy) {
+const liveClient = readRedisClient();
+if (liveClient && !liveClient.isDummy) {
     const initWorker = () => {
-        if (searchSyncWorker || redisClient.status === 'end' || redisClient.status === 'close') return;
+        const current = readRedisClient();
+        if (searchSyncWorker || !current || current.isDummy || current.status === 'end' || current.status === 'close') return;
 
+        searchSyncWorkerConnection = (typeof redisModule.createDedicatedRedisConnection === 'function'
+            ? redisModule.createDedicatedRedisConnection()
+            : null) || current;
         searchSyncWorker = new Worker('SearchSyncQueue', processSearchSyncJob, {
-            connection: redisClient,
+            connection: searchSyncWorkerConnection,
             concurrency: 5,
         });
 
@@ -66,16 +75,19 @@ if (redisClient && !redisClient.isDummy) {
         console.log('🔍 BullMQ SearchSyncWorker initialized');
     };
 
-    if (redisClient.status === 'ready') {
+    if (liveClient.status === 'ready') {
         initWorker();
-    } else {
-        redisClient.once('connect', initWorker);
+    } else if (typeof liveClient.once === 'function') {
+        liveClient.once('ready', initWorker);
     }
 }
 
 module.exports = {
     get searchSyncWorker() {
         return searchSyncWorker;
+    },
+    get searchSyncWorkerConnection() {
+        return searchSyncWorkerConnection;
     },
     processSearchSyncJob,
 };

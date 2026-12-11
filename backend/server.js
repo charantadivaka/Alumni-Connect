@@ -178,7 +178,9 @@ app.get('/api/health/ready', async (req, res) => {
         timestamp: new Date().toISOString(),
     });
 });
-app.get('/metrics', metricsAuthGuard, metricsHandler);
+const { createMetricsLimiter } = require('./shared/middleware/rateLimiter');
+const metricsLimiter = createMetricsLimiter();
+app.get('/metrics', metricsLimiter, metricsAuthGuard, metricsHandler);
 
 // ── Swagger API Documentation ────────────────────────────────────────────────
 try {
@@ -247,35 +249,50 @@ const shutdown = async (signal) => {
     }, 10000);
     if (forceTimer.unref) forceTimer.unref();
 
-    server.close(async () => {
-        try {
-            if (io?.presenceStore) {
-                await io.presenceStore.cleanupOwnedConnections();
-            }
-            if (typeof initSocketManager.closeSocketAdapter === 'function') {
-                await initSocketManager.closeSocketAdapter();
-                log.info('[Server] Socket.IO Redis adapter closed.');
-            }
-            if (mongoose.connection.readyState !== 0) {
-                await mongoose.connection.close();
-                log.info('[Server] MongoDB connection closed.');
-            }
-            const { getRedisClient } = require('./config/redis');
-            const rc = getRedisClient();
-            if (rc && !rc.isDummy && typeof rc.quit === 'function') {
-                await rc.quit();
-                log.info('[Server] Redis connection closed.');
-            }
-        } catch (err) {
-            log.error('[Server] Error during graceful shutdown', { error: err.message });
+    try {
+        if (io && typeof io.close === 'function') {
+            await new Promise((resolve) => io.close(() => resolve()));
+            log.info('[Server] Socket.IO server closed.');
         }
-        process.exit(0);
-    });
+        await new Promise((resolve) => {
+            server.close(() => resolve());
+            if (typeof server.closeIdleConnections === 'function') {
+                server.closeIdleConnections();
+            }
+        });
+        if (io?.presenceStore) {
+            await io.presenceStore.cleanupOwnedConnections();
+        }
+        if (typeof initSocketManager.closeSocketAdapter === 'function') {
+            await initSocketManager.closeSocketAdapter();
+            log.info('[Server] Socket.IO Redis adapter closed.');
+        }
+        if (mongoose.connection.readyState !== 0) {
+            await mongoose.connection.close();
+            log.info('[Server] MongoDB connection closed.');
+        }
+        const { getRedisClient } = require('./config/redis');
+        const rc = getRedisClient();
+        if (rc && !rc.isDummy && typeof rc.quit === 'function') {
+            await rc.quit();
+            log.info('[Server] Redis connection closed.');
+        }
+    } catch (err) {
+        log.error('[Server] Error during graceful shutdown', { error: err.message });
+    } finally {
+        clearTimeout(forceTimer);
+    }
+    process.exit(0);
 };
 
 if (require.main === module) {
     process.on('SIGTERM', () => shutdown('SIGTERM'));
     process.on('SIGINT',  () => shutdown('SIGINT'));
+    process.on('unhandledRejection', (reason) => {
+        (logger || console).error('[Server] Unhandled rejection', {
+            error: reason?.message || String(reason),
+        });
+    });
 }
 
 module.exports = { app, server };

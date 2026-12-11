@@ -153,9 +153,29 @@ const cacheMiddleware = (durationInSeconds) => {
 
 const getRedisClient = () => redisClient;
 
+/**
+ * Create a dedicated ioredis connection (duplicate) for blocking consumers
+ * such as BullMQ Workers so BZPOPMIN never stalls sibling commands.
+ */
+const createDedicatedRedisConnection = () => {
+    const client = getRedisClient();
+    if (!client || client.isDummy || typeof client.duplicate !== 'function') {
+        return null;
+    }
+    try {
+        return client.duplicate({
+            maxRetriesPerRequest: null,
+            enableReadyCheck: false,
+        });
+    } catch (_) {
+        return null;
+    }
+};
+
 module.exports = {
     get redisClient() { return redisClient; },
     getRedisClient,
+    createDedicatedRedisConnection,
     cacheMiddleware,
     invalidatePattern,
 };

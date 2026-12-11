@@ -1,21 +1,29 @@
 'use strict';
 
 const { Worker } = require('bullmq');
-const { redisClient } = require('../../config/redis');
+const redisModule = require('../../config/redis');
 const emailService = require('../../utils/emailService');
 const { recordBullmqJob } = require('../../config/metrics');
 const logger = require('../../config/logger');
 
+const readRedisClient = () =>
+    (typeof redisModule.getRedisClient === 'function' ? redisModule.getRedisClient() : redisModule.redisClient);
+
 let emailWorker = null;
+let emailWorkerConnection = null;
 
 /**
- * BullMQ Worker must also be created only after Redis is confirmed connected.
- * Deferred with the same pattern as email.queue.js.
+ * BullMQ Worker uses a dedicated Redis connection once Redis is ready.
  */
-if (redisClient && !redisClient.isDummy) {
+const liveClient = readRedisClient();
+if (liveClient && !liveClient.isDummy) {
     const initWorker = () => {
-        if (emailWorker || redisClient.status === 'end' || redisClient.status === 'close') return;
+        const current = readRedisClient();
+        if (emailWorker || !current || current.isDummy || current.status === 'end' || current.status === 'close') return;
 
+        emailWorkerConnection = (typeof redisModule.createDedicatedRedisConnection === 'function'
+            ? redisModule.createDedicatedRedisConnection()
+            : null) || current;
         emailWorker = new Worker('EmailQueue', async (job) => {
             const { type, payload, requestId } = job.data;
             const start = process.hrtime.bigint();
@@ -43,7 +51,7 @@ if (redisClient && !redisClient.isDummy) {
                     throw err;
                 }
             });
-        }, { connection: redisClient });
+        }, { connection: emailWorkerConnection });
 
         globalThis[Symbol.for('alumni.emailWorker')] = emailWorker;
 
@@ -62,12 +70,14 @@ if (redisClient && !redisClient.isDummy) {
         console.log('📨 BullMQ EmailWorker initialized');
     };
 
-    // If already connected, init immediately; otherwise wait for the ready event
-    if (redisClient.status === 'ready') {
+    if (liveClient.status === 'ready') {
         initWorker();
-    } else {
-        redisClient.once('connect', initWorker);
+    } else if (typeof liveClient.once === 'function') {
+        liveClient.once('ready', initWorker);
     }
 }
 
-module.exports = { get emailWorker() { return emailWorker; } };
+module.exports = {
+    get emailWorker() { return emailWorker; },
+    get emailWorkerConnection() { return emailWorkerConnection; },
+};

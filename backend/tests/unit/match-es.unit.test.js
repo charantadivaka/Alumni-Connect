@@ -47,9 +47,9 @@ describe('College-Scoped ES Alumni Search & Weighted Scoring Unit Suite', () => 
                 { term: { verificationStatus: 'Verified' } },
                 { term: { isSuspended: false } },
                 { term: { college: 'col_42' } },
-                { term: { industry: { value: 'FinTech', case_insensitive: true } } },
+                { term: { 'industry.keyword': { value: 'FinTech', case_insensitive: true } } },
                 { term: { mentorshipAvailability: 'Available' } },
-                { term: { skills: { value: 'React', case_insensitive: true } } },
+                { term: { 'skills.keyword': { value: 'React', case_insensitive: true } } },
                 { term: { graduationYear: 2020 } },
             ])
         );
@@ -63,17 +63,17 @@ describe('College-Scoped ES Alumni Search & Weighted Scoring Unit Suite', () => 
                     filter: {
                         bool: {
                             should: expect.arrayContaining([
-                                { term: { skills: { value: 'react', case_insensitive: true } } },
-                                { term: { skills: { value: 'reactjs', case_insensitive: true } } },
+                                { term: { 'skills.keyword': { value: 'react', case_insensitive: true } } },
+                                { term: { 'skills.keyword': { value: 'reactjs', case_insensitive: true } } },
                             ]),
                             minimum_should_match: 1,
                         },
                     },
                 }),
-                { filter: { term: { industry: { value: 'FinTech', case_insensitive: true } } }, weight: 5 },
-                { filter: { term: { careerInterests: { value: 'FinTech', case_insensitive: true } } }, weight: 3 },
+                { filter: { term: { 'industry.keyword': { value: 'FinTech', case_insensitive: true } } }, weight: 5 },
+                { filter: { term: { 'careerInterests.keyword': { value: 'FinTech', case_insensitive: true } } }, weight: 3 },
                 { filter: { terms: { mentorshipAvailability: ['Available', 'Limited'] } }, weight: 2 },
-                { filter: { term: { department: { value: 'CSE', case_insensitive: true } } }, weight: 1 },
+                { filter: { term: { 'department.keyword': { value: 'CSE', case_insensitive: true } } }, weight: 1 },
             ])
         );
     });

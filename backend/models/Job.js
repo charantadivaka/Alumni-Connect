@@ -48,17 +48,14 @@ jobSchema.index(
 
 // ── Elasticsearch Sync Hooks ─────────────────────────────────────────
 jobSchema.post('save', async function (doc) {
-    const { syncToElasticsearch } = require('../shared/services/searchSync');
-    
-    await syncToElasticsearch('jobs', doc._id, {
-        title: doc.title,
-        company: doc.company,
-        description: doc.description,
-        location: doc.location,
-        jobType: doc.jobType,
-        skills: doc.skills,
-        status: doc.status,
-    });
+    const { syncToElasticsearch, buildJobSearchDoc } = require('../shared/services/searchSync');
+    await syncToElasticsearch('jobs', doc._id, buildJobSearchDoc(doc));
+});
+
+jobSchema.post('findOneAndUpdate', async function (doc) {
+    if (!doc) return;
+    const { syncToElasticsearch, buildJobSearchDoc } = require('../shared/services/searchSync');
+    await syncToElasticsearch('jobs', doc._id, buildJobSearchDoc(doc));
 });
 
 jobSchema.post('findOneAndDelete', async function (doc) {

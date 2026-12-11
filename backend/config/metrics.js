@@ -67,13 +67,16 @@ const elasticsearchFallbackTotal = new client.Counter({
     registers: [register],
 });
 
-const normalizeRouteLabel = (req) => {
+const normalizeRouteLabel = (req, res) => {
     if (req.route?.path) {
         return `${req.baseUrl || ''}${req.route.path}`;
     }
     const rawPath = req.path || req.originalUrl?.split('?')[0] || 'unmatched';
     if (rawPath === '/metrics' || rawPath === '/api/health' || rawPath === '/api/health/ready') {
         return rawPath;
+    }
+    if (res?.statusCode === 404) {
+        return 'unmatched';
     }
     return rawPath.replace(/\/[0-9a-fA-F]{24}(?=\/|$)/g, '/:id');
 };
@@ -87,7 +90,7 @@ const metricsMiddleware = (req, res, next) => {
         const elapsedSec = Number(process.hrtime.bigint() - start) / 1e9;
         const labels = {
             method: req.method,
-            route: normalizeRouteLabel(req),
+            route: normalizeRouteLabel(req, res),
             status_code: String(res.statusCode || 200),
         };
         httpRequestsTotal.inc(labels);

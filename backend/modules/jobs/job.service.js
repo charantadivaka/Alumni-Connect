@@ -18,6 +18,7 @@ const { parsePagination }     = require('../../shared/utils/pagination');
 const { DESCRIPTION_FILE_MIMES, validateOptionalAsset } = require('../../shared/utils/fileValidation');
 
 const JOB_CACHE_PATTERN = '__express__:*:/api/jobs*';
+const ANALYTICS_CACHE_PATTERN = '__express__:*:/api/admin/analytics*';
 
 const JOB_ALLOWED_FIELDS = [
     'title', 'company', 'companyWebsite', 'companyLinkedin', 'companyAddress',
@@ -184,7 +185,10 @@ const createJob = async (data, user) => {
 
     const safeData = pickJobFields(data);
     const job = await Job.create({ ...safeData, postedBy: user._id });
-    await invalidatePattern(JOB_CACHE_PATTERN);
+    await Promise.all([
+        invalidatePattern(JOB_CACHE_PATTERN),
+        invalidatePattern(ANALYTICS_CACHE_PATTERN),
+    ]);
     return job;
 };
 
@@ -234,7 +238,10 @@ const updateJob = async (jobId, data, user) => {
             status: updated.status,
         }).catch(() => {});
     }
-    await invalidatePattern(JOB_CACHE_PATTERN);
+    await Promise.all([
+        invalidatePattern(JOB_CACHE_PATTERN),
+        invalidatePattern(ANALYTICS_CACHE_PATTERN),
+    ]);
     return updated;
 };
 
@@ -252,8 +259,9 @@ const deleteJob = async (jobId, user) => {
     await Promise.all([
         JobApplication.deleteMany({ job: jobId }),
         Bookmark.deleteMany({ refId: jobId, refModel: 'Job' }),
+        invalidatePattern(JOB_CACHE_PATTERN),
+        invalidatePattern(ANALYTICS_CACHE_PATTERN),
     ]);
-    await invalidatePattern(JOB_CACHE_PATTERN);
 };
 
 /** Get jobs posted by the current user with application counts (bounded pagination). */
@@ -311,7 +319,10 @@ const duplicateJob = async (jobId, actorOrId) => {
     original.status = 'Paused'; // Default duplicated jobs to Paused so they aren't immediately live
 
     const duplicated = await Job.create(original);
-    await invalidatePattern(JOB_CACHE_PATTERN);
+    await Promise.all([
+        invalidatePattern(JOB_CACHE_PATTERN),
+        invalidatePattern(ANALYTICS_CACHE_PATTERN),
+    ]);
     return duplicated;
 };
 
@@ -334,7 +345,10 @@ const updateJobStatus = async (jobId, actorOrId, newStatus) => {
 
     job.status = newStatus;
     await job.save();
-    await invalidatePattern(JOB_CACHE_PATTERN);
+    await Promise.all([
+        invalidatePattern(JOB_CACHE_PATTERN),
+        invalidatePattern(ANALYTICS_CACHE_PATTERN),
+    ]);
     return job;
 };
 

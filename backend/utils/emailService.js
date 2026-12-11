@@ -2,6 +2,16 @@ const nodemailer = require('nodemailer');
 
 const emailQueueModule = require('../shared/jobs/email.queue');
 const { email: emailConfig } = require('../shared/config');
+const logger = require('../config/logger');
+
+const escapeHtml = (value) => String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
+const getRequestId = () => logger.getLogContext?.().requestId;
 
 /**
  * Creates a nodemailer transporter.
@@ -41,6 +51,12 @@ const createTransporter = async () => {
  */
 const _sendOtpEmail = async (toEmail, otp, name = 'there') => {
     const transporter = await createTransporter();
+    const safeName = escapeHtml(name);
+    const safeEmail = escapeHtml(toEmail);
+    const otpDigits = String(otp ?? '')
+        .split('')
+        .map(d => `<div class="otp-digit">${escapeHtml(d)}</div>`)
+        .join('');
 
     const html = `
 <!DOCTYPE html>
@@ -76,14 +92,14 @@ const _sendOtpEmail = async (toEmail, otp, name = 'there') => {
       <p>Email Verification</p>
     </div>
     <div class="body">
-      <p class="greeting">Hi <strong style="color:#a5b4fc">${name}</strong>,</p>
+      <p class="greeting">Hi <strong style="color:#a5b4fc">${safeName}</strong>,</p>
       <p style="color:#94a3b8;font-size:14px;margin-bottom:24px;">
         Thanks for signing up! Use the verification code below to confirm your email address.
         This code expires in <strong style="color:#e2e8f0">10 minutes</strong>.
       </p>
       <p class="otp-label">Your verification code</p>
       <div class="otp-box">
-        ${otp.split('').map(d => `<div class="otp-digit">${d}</div>`).join('')}
+        ${otpDigits}
       </div>
       <div class="info">
         <p>⏱ <strong>Expires in 10 minutes</strong></p>
@@ -92,7 +108,7 @@ const _sendOtpEmail = async (toEmail, otp, name = 'there') => {
       </div>
       <hr class="divider"/>
       <p class="footer">
-        © ${new Date().getFullYear()} AlumniConnect · Sent to ${toEmail}<br/>
+        © ${new Date().getFullYear()} AlumniConnect · Sent to ${safeEmail}<br/>
         This is an automated message — please do not reply.
       </p>
     </div>
@@ -123,6 +139,9 @@ const _sendOtpEmail = async (toEmail, otp, name = 'there') => {
  */
 const _sendPasswordResetEmail = async (toEmail, resetLink, name = 'there') => {
     const transporter = await createTransporter();
+    const safeName = escapeHtml(name);
+    const safeEmail = escapeHtml(toEmail);
+    const safeLink = escapeHtml(resetLink);
 
     const html = `
 <!DOCTYPE html>
@@ -156,20 +175,20 @@ const _sendPasswordResetEmail = async (toEmail, resetLink, name = 'there') => {
       <p>Password Reset Request</p>
     </div>
     <div class="body">
-      <p class="greeting">Hi <strong style="color:#a5b4fc">${name}</strong>,</p>
+      <p class="greeting">Hi <strong style="color:#a5b4fc">${safeName}</strong>,</p>
       <p style="color:#94a3b8;font-size:14px;margin-bottom:24px;">
         We received a request to reset your password. Click the button below to set a new one.
         This link expires in <strong style="color:#e2e8f0">15 minutes</strong>.
       </p>
-      <a href="${resetLink}" class="btn">Reset My Password</a>
+      <a href="${safeLink}" class="btn">Reset My Password</a>
       <div class="info">
         <p>⏱ <strong style="color:#c7d2fe">Expires in 15 minutes</strong></p>
         <p>🔒 If you didn't request this, you can safely ignore this email.</p>
-        <p>🔗 Or copy this link: <span class="link-text">${resetLink}</span></p>
+        <p>🔗 Or copy this link: <span class="link-text">${safeLink}</span></p>
       </div>
       <hr class="divider"/>
       <p class="footer">
-        © ${new Date().getFullYear()} AlumniConnect · Sent to ${toEmail}<br/>
+        © ${new Date().getFullYear()} AlumniConnect · Sent to ${safeEmail}<br/>
         This is an automated message — please do not reply.
       </p>
     </div>
@@ -195,44 +214,38 @@ const _sendPasswordResetEmail = async (toEmail, resetLink, name = 'there') => {
 
 /**
  * Internal worker function: Sends an email when a mentorship session is accepted.
+ * Propagates SMTP failures so BullMQ retries failed jobs.
  */
 const _sendMentorshipAcceptedEmail = async (studentEmail, studentName, alumniName, topic) => {
     if (!emailConfig.isConfigured) return; // only fire if SMTP is configured
-    try {
-        const transporter = await createTransporter();
-        await transporter.sendMail({
-            from:    emailConfig.from,
-            to:      studentEmail,
-            subject: `Your mentorship session with ${alumniName} is confirmed!`,
-            html: `<p>Hi ${studentName},</p>
-                   <p><strong>${alumniName}</strong> has accepted your mentorship request for <em>"${topic}"</em>.</p>
-                   <p>Log in to AlumniConnect to view session details and connect.</p>
-                   <p>Best,<br/>The AlumniConnect Team</p>`,
-        });
-    } catch (err) {
-        console.error('[Email] sendMentorshipAcceptedEmail failed:', err.message);
-    }
+    const transporter = await createTransporter();
+    await transporter.sendMail({
+        from:    emailConfig.from,
+        to:      studentEmail,
+        subject: `Your mentorship session with ${alumniName} is confirmed!`,
+        html: `<p>Hi ${escapeHtml(studentName)},</p>
+               <p><strong>${escapeHtml(alumniName)}</strong> has accepted your mentorship request for <em>"${escapeHtml(topic)}"</em>.</p>
+               <p>Log in to AlumniConnect to view session details and connect.</p>
+               <p>Best,<br/>The AlumniConnect Team</p>`,
+    });
 };
 
 /**
  * Internal worker function: Sends an email to alumni when a student applies for their job.
+ * Propagates SMTP failures so BullMQ retries failed jobs.
  */
 const _sendJobApplicationEmail = async (alumniEmail, alumniName, studentName, jobTitle) => {
     if (!emailConfig.isConfigured) return; // only fire if SMTP is configured
-    try {
-        const transporter = await createTransporter();
-        await transporter.sendMail({
-            from:    emailConfig.from,
-            to:      alumniEmail,
-            subject: `New application for "${jobTitle}"`,
-            html: `<p>Hi ${alumniName},</p>
-                   <p><strong>${studentName}</strong> has applied for your job posting: <em>"${jobTitle}"</em>.</p>
-                   <p>Log in to AlumniConnect to review their application.</p>
-                   <p>Best,<br/>The AlumniConnect Team</p>`,
-        });
-    } catch (err) {
-        console.error('[Email] sendJobApplicationEmail failed:', err.message);
-    }
+    const transporter = await createTransporter();
+    await transporter.sendMail({
+        from:    emailConfig.from,
+        to:      alumniEmail,
+        subject: `New application for "${jobTitle}"`,
+        html: `<p>Hi ${escapeHtml(alumniName)},</p>
+               <p><strong>${escapeHtml(studentName)}</strong> has applied for your job posting: <em>"${escapeHtml(jobTitle)}"</em>.</p>
+               <p>Log in to AlumniConnect to review their application.</p>
+               <p>Best,<br/>The AlumniConnect Team</p>`,
+    });
 };
 
 // ── Wrapper Enqueuer Functions ──────────────────────────────────────────────
@@ -241,7 +254,11 @@ const sendOtpEmail = async (toEmail, otp, name = 'there') => {
     const queue = emailQueueModule.emailQueue;
     if (queue) {
         try {
-            await queue.add('sendOtpEmail', { type: 'OTP', payload: { toEmail, otp, name } });
+            await queue.add(
+                'sendOtpEmail',
+                { type: 'OTP', payload: { toEmail, otp, name }, requestId: getRequestId() },
+                { removeOnComplete: true, removeOnFail: true }
+            );
             return;
         } catch (err) {
             console.error('[Email Queue] Failed to queue OTP email. Falling back to direct send.', err.message);
@@ -254,7 +271,11 @@ const sendPasswordResetEmail = async (toEmail, resetLink, name = 'there') => {
     const queue = emailQueueModule.emailQueue;
     if (queue) {
         try {
-            await queue.add('sendPasswordResetEmail', { type: 'RESET_PASSWORD', payload: { toEmail, resetLink, name } });
+            await queue.add(
+                'sendPasswordResetEmail',
+                { type: 'RESET_PASSWORD', payload: { toEmail, resetLink, name }, requestId: getRequestId() },
+                { removeOnComplete: true, removeOnFail: true }
+            );
             return;
         } catch (err) {
             console.error('[Email Queue] Failed to queue reset email. Falling back to direct send.', err.message);
@@ -267,26 +288,42 @@ const sendMentorshipAcceptedEmail = async (studentEmail, studentName, alumniName
     const queue = emailQueueModule.emailQueue;
     if (queue) {
         try {
-            await queue.add('sendMentorshipAcceptedEmail', { type: 'MENTORSHIP_ACCEPTED', payload: { studentEmail, studentName, alumniName, topic } });
+            await queue.add('sendMentorshipAcceptedEmail', {
+                type: 'MENTORSHIP_ACCEPTED',
+                payload: { studentEmail, studentName, alumniName, topic },
+                requestId: getRequestId(),
+            });
             return;
         } catch (err) {
             console.error('[Email Queue] Failed to queue mentorship email. Falling back to direct send.', err.message);
         }
     }
-    await _sendMentorshipAcceptedEmail(studentEmail, studentName, alumniName, topic);
+    try {
+        await _sendMentorshipAcceptedEmail(studentEmail, studentName, alumniName, topic);
+    } catch (err) {
+        console.error('[Email] sendMentorshipAcceptedEmail failed:', err.message);
+    }
 };
 
 const sendJobApplicationEmail = async (alumniEmail, alumniName, studentName, jobTitle) => {
     const queue = emailQueueModule.emailQueue;
     if (queue) {
         try {
-            await queue.add('sendJobApplicationEmail', { type: 'JOB_APPLICATION', payload: { alumniEmail, alumniName, studentName, jobTitle } });
+            await queue.add('sendJobApplicationEmail', {
+                type: 'JOB_APPLICATION',
+                payload: { alumniEmail, alumniName, studentName, jobTitle },
+                requestId: getRequestId(),
+            });
             return;
         } catch (err) {
             console.error('[Email Queue] Failed to queue job application email. Falling back to direct send.', err.message);
         }
     }
-    await _sendJobApplicationEmail(alumniEmail, alumniName, studentName, jobTitle);
+    try {
+        await _sendJobApplicationEmail(alumniEmail, alumniName, studentName, jobTitle);
+    } catch (err) {
+        console.error('[Email] sendJobApplicationEmail failed:', err.message);
+    }
 };
 
 module.exports = {

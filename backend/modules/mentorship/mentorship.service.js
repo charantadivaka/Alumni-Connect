@@ -14,6 +14,11 @@ const User = require('../../models/User');
 const { checkAndAwardBadges } = require('../../utils/badgeService');
 const { sendMentorshipAcceptedEmail } = require('../../utils/emailService');
 const { parsePagination } = require('../../shared/utils/pagination');
+const { invalidatePattern } = require('../../config/redis');
+const { syncToElasticsearch, buildUserSearchDoc } = require('../../shared/services/searchSync');
+
+const MATCH_CACHE_PATTERN = '__express__:*:/api/match*';
+const ANALYTICS_CACHE_PATTERN = '__express__:*:/api/admin/analytics*';
 
 /**
  * Create a new mentorship session request.
@@ -210,10 +215,19 @@ const completeSession = async (sessionId, sessionNotes, alumniUser) => {
         throw Object.assign(new Error('Only accepted mentorship sessions can be marked completed'), { statusCode: 400 });
     }
 
-    // Update alumni mentorship stats
-    await User.findByIdAndUpdate(session.alumni, {
-        $inc: { mentorshipsCount: 1, studentsHelped: 1 },
-    });
+    // Update alumni mentorship stats and sync ES + caches
+    const updatedAlumni = await User.findByIdAndUpdate(
+        session.alumni,
+        { $inc: { mentorshipsCount: 1, studentsHelped: 1 } },
+        { new: true }
+    );
+    if (updatedAlumni && updatedAlumni.role !== 'admin') {
+        syncToElasticsearch('users', updatedAlumni._id, buildUserSearchDoc(updatedAlumni)).catch(() => {});
+    }
+    await Promise.all([
+        invalidatePattern(MATCH_CACHE_PATTERN),
+        invalidatePattern(ANALYTICS_CACHE_PATTERN),
+    ]);
 
     // Non-blocking badge check
     checkAndAwardBadges(session.alumni.toString(), 'mentorship_complete').catch(() => {});
@@ -252,7 +266,15 @@ const submitFeedback = async (sessionId, rating, comment, studentUser) => {
 
     if (allFeedback.length > 0) {
         const avg = allFeedback.reduce((sum, s) => sum + s.studentFeedback.rating, 0) / allFeedback.length;
-        await User.findByIdAndUpdate(session.alumni, { rating: Math.round(avg * 10) / 10 });
+        const updatedAlumni = await User.findByIdAndUpdate(
+            session.alumni,
+            { rating: Math.round(avg * 10) / 10 },
+            { new: true }
+        );
+        if (updatedAlumni && updatedAlumni.role !== 'admin') {
+            syncToElasticsearch('users', updatedAlumni._id, buildUserSearchDoc(updatedAlumni)).catch(() => {});
+        }
+        await invalidatePattern(MATCH_CACHE_PATTERN);
     }
 
     return session;

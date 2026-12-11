@@ -10,9 +10,9 @@ const JOBS_MAPPING = {
         title: { type: 'text' },
         company: { type: 'text' },
         description: { type: 'text' },
-        location: { type: 'keyword' },
+        location: { type: 'text', fields: { keyword: { type: 'keyword' } } },
         jobType: { type: 'keyword' },
-        skills: { type: 'keyword' },
+        skills: { type: 'text', fields: { keyword: { type: 'keyword' } } },
         status: { type: 'keyword' },
     },
 };
@@ -22,10 +22,10 @@ const USERS_MAPPING = {
         name: { type: 'text' },
         company: { type: 'text' },
         designation: { type: 'text' },
-        industry: { type: 'keyword' },
-        skills: { type: 'keyword' },
-        careerInterests: { type: 'keyword' },
-        department: { type: 'keyword' },
+        industry: { type: 'text', fields: { keyword: { type: 'keyword' } } },
+        skills: { type: 'text', fields: { keyword: { type: 'keyword' } } },
+        careerInterests: { type: 'text', fields: { keyword: { type: 'keyword' } } },
+        department: { type: 'text', fields: { keyword: { type: 'keyword' } } },
         role: { type: 'keyword' },
         college: { type: 'keyword' },
         verificationStatus: { type: 'keyword' },
@@ -64,9 +64,9 @@ const ensureIndex = async (client, index, mapping) => {
  * Initializes and verifies the Elasticsearch client and required indices.
  */
 const initElasticsearch = async () => {
-    // If not in production and no explicit node provided, skip to avoid spamming connection errors
-    if (!esConfig.node && !serverConfig.isProduction) {
-        console.log('📦 Elasticsearch not configured. Search sync is disabled for development.');
+    // Skip whenever ELASTICSEARCH_NODE is unset (in dev or split-cloud production)
+    if (!esConfig.node) {
+        console.log('📦 Elasticsearch not configured. Search sync is disabled.');
         esClient = null;
         isConnected = false;
         return;
