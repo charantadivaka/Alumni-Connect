@@ -16,7 +16,9 @@ const getCollegeStatus = async (collegeId) => {
         } catch (_) { /* fallback to DB */ }
     }
 
-    const college = await College.findById(collegeId).select('subscriptionStatus name').lean();
+    const college = await College.findById(collegeId)
+        .select('subscriptionStatus subscriptionExpiry isActive name')
+        .lean();
     if (college && rc && !rc.isDummy) {
         rc.setex(cacheKey, COLLEGE_STATUS_TTL_SEC, JSON.stringify(college)).catch(() => {});
     }
@@ -62,11 +64,20 @@ const protect = async (req, res, next) => {
             const college = await getCollegeStatus(user.college);
             if (college) {
                 req.college = college; // Available to routes that need the college status
-                if (college.subscriptionStatus !== 'Active') {
-                    // Allow /api/auth/me and /api/auth/logout so the user can still be loaded and log out
-                    const path = req.originalUrl || req.url;
-                    if (!path.includes('/api/auth/me') && !path.includes('/api/auth/logout')) {
-                        return res.status(403).json({ 
+                const isExpiredByDate = college.subscriptionExpiry && new Date(college.subscriptionExpiry).getTime() < Date.now();
+                const isBlocked =
+                    college.isActive === false ||
+                    college.subscriptionStatus !== 'Active' ||
+                    Boolean(isExpiredByDate);
+
+                if (isBlocked) {
+                    // Match normalized route path (strip query string) so ?/api/auth/me cannot bypass the gate
+                    const rawPath = (req.baseUrl || req.path)
+                        ? `${req.baseUrl || ''}${req.path || ''}`
+                        : (req.originalUrl || req.url || '');
+                    const cleanPath = rawPath.split('?')[0].replace(/\/+$/, '');
+                    if (cleanPath !== '/api/auth/me' && cleanPath !== '/api/auth/logout') {
+                        return res.status(403).json({
                             message: 'College subscription is not active.',
                             code: 'COLLEGE_SUBSCRIPTION_EXPIRED'
                         });
@@ -78,7 +89,10 @@ const protect = async (req, res, next) => {
         req.user = user;
         next();
     } catch (err) {
-        return res.status(401).json({ message: 'Token invalid or expired' });
+        if (err.name === 'JsonWebTokenError' || err.name === 'TokenExpiredError' || err.name === 'NotBeforeError') {
+            return res.status(401).json({ message: 'Token invalid or expired' });
+        }
+        return next(err);
     }
 };
 

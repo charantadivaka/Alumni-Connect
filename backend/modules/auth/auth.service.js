@@ -59,18 +59,26 @@ const purgeExpiredOtps = () => {
 };
 
 /** Persist OTP — prefers live Redis (TTL handled by Redis), falls back to Map */
-const storeOtp = async (key, record) => {
-    const payload = { ...record, attempts: record.attempts ?? 0 };
+const storeOtp = async (key, record, preserveTtl = false) => {
+    const expiresAt = record.expiresAt || (Date.now() + OTP_TTL_MS);
+    const payload = { ...record, attempts: record.attempts ?? 0, expiresAt };
     const rc = getRedisClient();
     if (rc && !rc.isDummy) {
         try {
-            await rc.setex(`otp:${key}`, 600, JSON.stringify(payload));
+            let ttlSec = 600;
+            if (preserveTtl) {
+                const currentTtl = await rc.ttl(`otp:${key}`);
+                ttlSec = currentTtl > 0
+                    ? currentTtl
+                    : Math.max(1, Math.ceil((expiresAt - Date.now()) / 1000));
+            }
+            await rc.setex(`otp:${key}`, ttlSec, JSON.stringify(payload));
             return;
         } catch (err) {
             console.warn('[AuthService] Redis storeOtp failed, using in-memory fallback:', err.message);
         }
     }
-    otpStore.set(key, { ...payload, expiresAt: Date.now() + OTP_TTL_MS });
+    otpStore.set(key, payload);
 };
 
 /** Retrieve OTP record */
@@ -87,15 +95,68 @@ const getOtp = async (key) => {
     return otpStore.get(key) || null;
 };
 
-/** Delete OTP record after use */
-const deleteOtp = async (key) => {
+/**
+ * Atomically validate and consume an OTP record so concurrent submissions cannot
+ * both redeem the same OTP, while preserving original TTL on incorrect attempts.
+ * Returns { status: 'OK', record } | { status: 'MISSING' | 'EXPIRED' | 'INVALID' | 'LOCKED' }.
+ */
+const CONSUME_OTP_LUA = `
+local raw = redis.call('GET', KEYS[1])
+if not raw then return {'MISSING'} end
+local rec = cjson.decode(raw)
+if rec.otp == ARGV[1] then
+  redis.call('DEL', KEYS[1])
+  return {'OK', raw}
+end
+local attempts = (rec.attempts or 0) + 1
+if attempts >= tonumber(ARGV[2]) then
+  redis.call('DEL', KEYS[1])
+  return {'LOCKED'}
+end
+rec.attempts = attempts
+local pttl = redis.call('PTTL', KEYS[1])
+if pttl <= 0 then pttl = 600000 end
+redis.call('PSETEX', KEYS[1], pttl, cjson.encode(rec))
+return {'INVALID'}
+`;
+
+const consumeOtp = async (key, submittedOtp) => {
+    const candidate = String(submittedOtp ?? '').trim();
     const rc = getRedisClient();
-    if (rc && !rc.isDummy) {
+
+    if (rc && !rc.isDummy && typeof rc.eval === 'function') {
         try {
-            await rc.del(`otp:${key}`);
-        } catch (_) { /* ignore */ }
+            const res = await rc.eval(CONSUME_OTP_LUA, 1, `otp:${key}`, candidate, String(MAX_OTP_ATTEMPTS));
+            const status = Array.isArray(res) ? res[0] : null;
+            if (status === 'OK') {
+                return { status: 'OK', record: JSON.parse(res[1]) };
+            }
+            if (status === 'LOCKED' || status === 'INVALID' || status === 'MISSING') {
+                return { status };
+            }
+        } catch (err) {
+            console.warn('[AuthService] Redis atomic consumeOtp failed, falling back:', err.message);
+        }
+    }
+
+    // Atomic within single-threaded JS turn when backed by in-memory Map
+    const record = otpStore.get(key);
+    if (!record) return { status: 'MISSING' };
+    if (record.expiresAt && Date.now() > record.expiresAt) {
+        otpStore.delete(key);
+        return { status: 'EXPIRED' };
+    }
+    if (record.otp !== candidate) {
+        const attempts = (record.attempts || 0) + 1;
+        if (attempts >= MAX_OTP_ATTEMPTS) {
+            otpStore.delete(key);
+            return { status: 'LOCKED' };
+        }
+        record.attempts = attempts;
+        return { status: 'INVALID' };
     }
     otpStore.delete(key);
+    return { status: 'OK', record };
 };
 
 /** Update OTP record for resend — returns false if session expired */
@@ -105,7 +166,7 @@ const updateOtp = async (key, newOtp) => {
     record.otp = newOtp;
     record.attempts = 0;
     record.expiresAt = Date.now() + OTP_TTL_MS;
-    await storeOtp(key, record);
+    await storeOtp(key, record, false);
     return record;
 };
 
@@ -152,8 +213,10 @@ const initiateSendOtp = async (data) => {
     }
 
     const otp = generateOtp();
+    // Pre-hash password before caching pending registration in Redis/memory
+    const passwordHash = await bcrypt.hash(password, 12);
     const userData = {
-        name, email, password, role, collegeRollNumber,
+        name, email, password: passwordHash, role, collegeRollNumber,
         college: collegeId || null,
         skills: skills || [],
         department, bio,
@@ -169,41 +232,32 @@ const initiateSendOtp = async (data) => {
 
 /**
  * Step 2 of registration.
- * Verifies OTP, creates user in DB, returns user document.
+ * Atomically verifies/consumes OTP, creates user in DB, returns sanitized user.
  */
 const verifyAndCreateUser = async (rawEmail, otp) => {
     const email = normalizeEmail(rawEmail);
-    const record = await getOtp(email);
+    const result = await consumeOtp(email, otp);
 
-    if (!record) {
+    if (result.status === 'MISSING') {
         throw Object.assign(
             new Error('No OTP found for this email. Please register again.'),
             { statusCode: 400 }
         );
     }
-
-    // In-memory fallback: check manual expiry
-    if (record.expiresAt && Date.now() > record.expiresAt) {
-        await deleteOtp(email);
+    if (result.status === 'EXPIRED') {
         throw Object.assign(new Error('OTP has expired. Please register again.'), { statusCode: 400 });
     }
-
-    if (record.otp !== String(otp).trim()) {
-        const attempts = (record.attempts || 0) + 1;
-        if (attempts >= MAX_OTP_ATTEMPTS) {
-            await deleteOtp(email);
-            throw Object.assign(
-                new Error('Too many incorrect OTP attempts. Please register again.'),
-                { statusCode: 429 }
-            );
-        }
-        record.attempts = attempts;
-        await storeOtp(email, record);
+    if (result.status === 'LOCKED') {
+        throw Object.assign(
+            new Error('Too many incorrect OTP attempts. Please register again.'),
+            { statusCode: 429 }
+        );
+    }
+    if (result.status === 'INVALID') {
         throw Object.assign(new Error('Incorrect OTP. Please try again.'), { statusCode: 400 });
     }
 
-    const { userData } = record;
-    await deleteOtp(email);
+    const { userData } = result.record;
 
     // Final duplicate check (edge case: registered between OTP send and verify)
     const existingEmail = await User.findOne({ email: userData.email });
@@ -211,8 +265,16 @@ const verifyAndCreateUser = async (rawEmail, otp) => {
         throw Object.assign(new Error('Email already registered'), { statusCode: 400 });
     }
 
-    const user = await User.create(userData);
-    return sanitizeUser(user);
+    try {
+        const user = await User.create(userData);
+        return sanitizeUser(user);
+    } catch (err) {
+        // Restore OTP session (preserving original TTL) only on transient/unexpected failures
+        if (err?.code !== 11000 && err?.name !== 'ValidationError') {
+            await storeOtp(email, result.record, true);
+        }
+        throw err;
+    }
 };
 
 /**
@@ -313,32 +375,28 @@ const loginUser = async (rawEmail, password) => {
  */
 const verify2FALogin = async (rawEmail, otp) => {
     const email = normalizeEmail(rawEmail);
-    const record = await getOtp(`2fa:${email}`);
+    const result = await consumeOtp(`2fa:${email}`, otp);
 
-    if (!record || (record.expiresAt && Date.now() > record.expiresAt)) {
-        await deleteOtp(`2fa:${email}`);
+    if (result.status === 'MISSING' || result.status === 'EXPIRED') {
         throw Object.assign(new Error('OTP expired or invalid. Please login again.'), { statusCode: 400 });
     }
-
-    if (record.otp !== String(otp).trim()) {
-        const attempts = (record.attempts || 0) + 1;
-        if (attempts >= MAX_OTP_ATTEMPTS) {
-            await deleteOtp(`2fa:${email}`);
-            throw Object.assign(
-                new Error('Too many incorrect 2FA attempts. Please login again.'),
-                { statusCode: 429 }
-            );
-        }
-        record.attempts = attempts;
-        await storeOtp(`2fa:${email}`, record);
+    if (result.status === 'LOCKED') {
+        throw Object.assign(
+            new Error('Too many incorrect 2FA attempts. Please login again.'),
+            { statusCode: 429 }
+        );
+    }
+    if (result.status === 'INVALID') {
         throw Object.assign(new Error('Incorrect OTP. Please try again.'), { statusCode: 400 });
     }
 
-    await deleteOtp(`2fa:${email}`);
-    const user = await User.findById(record.userId);
+    const user = await User.findById(result.record.userId);
     if (!user) throw Object.assign(new Error('User not found'), { statusCode: 404 });
+    if (user.isSuspended) {
+        throw Object.assign(new Error('Account suspended'), { statusCode: 403 });
+    }
 
-    return user;
+    return sanitizeUser(user);
 };
 
 /**
@@ -474,20 +532,28 @@ const rotateRefreshToken = async (rawToken) => {
     }
 
     const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
-    const existing = await RefreshToken.findOne({ tokenHash });
+    const now = new Date();
+
+    // Atomically claim the token so concurrent refresh requests cannot race
+    const existing = await RefreshToken.findOneAndUpdate(
+        { tokenHash, isRevoked: false, expiresAt: { $gt: now } },
+        { $set: { isRevoked: true } },
+        { new: false }
+    );
 
     if (!existing) {
-        throw new UnauthorizedError('Invalid refresh token');
-    }
-
-    if (existing.isRevoked) {
-        await RefreshToken.updateMany({ familyId: existing.familyId }, { isRevoked: true });
-        throw new UnauthorizedError('Refresh token reuse detected. Please log in again.');
-    }
-
-    if (existing.expiresAt <= new Date()) {
-        existing.isRevoked = true;
-        await existing.save();
+        const stored = await RefreshToken.findOne({ tokenHash });
+        if (!stored) {
+            throw new UnauthorizedError('Invalid refresh token');
+        }
+        if (stored.isRevoked) {
+            await RefreshToken.updateMany({ familyId: stored.familyId }, { isRevoked: true });
+            throw new UnauthorizedError('Refresh token reuse detected. Please log in again.');
+        }
+        await RefreshToken.updateOne(
+            { _id: stored._id, isRevoked: false },
+            { $set: { isRevoked: true } }
+        );
         throw new UnauthorizedError('Refresh token expired. Please log in again.');
     }
 
@@ -506,9 +572,12 @@ const rotateRefreshToken = async (rawToken) => {
     }
 
     const next = await issueRefreshToken(user._id, existing.familyId);
-    existing.isRevoked = true;
-    existing.replacedByHash = next.tokenHash;
-    await existing.save();
+    if (existing._id) {
+        await RefreshToken.updateOne(
+            { _id: existing._id },
+            { $set: { replacedByHash: next.tokenHash } }
+        );
+    }
 
     return { user, refreshToken: next.rawToken };
 };

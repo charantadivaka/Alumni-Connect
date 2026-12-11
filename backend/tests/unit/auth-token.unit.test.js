@@ -5,8 +5,13 @@ process.env.JWT_SECRET = 'unit-test-jwt-secret-at-least-32-characters';
 jest.mock('../../models/User');
 jest.mock('../../models/RefreshToken');
 jest.mock('../../models/College');
+jest.mock('../../utils/emailService', () => ({
+    sendOtpEmail: jest.fn().mockResolvedValue(true),
+    sendPasswordResetEmail: jest.fn().mockResolvedValue(true),
+}));
+const mockRedisState = { client: { isDummy: true } };
 jest.mock('../../config/redis', () => ({
-    getRedisClient: () => ({ isDummy: true }),
+    getRedisClient: () => mockRedisState.client,
     invalidatePattern: jest.fn().mockResolvedValue(null),
     cacheMiddleware: () => (req, res, next) => next(),
 }));
@@ -31,18 +36,20 @@ describe('Auth Token Rotation & Mass-Assignment Unit Suite', () => {
         expect(decoded.exp - decoded.iat).toBe(15 * 60);
     });
 
-    it('rotateRefreshToken rotates valid token and preserves familyId', async () => {
+    it('rotateRefreshToken atomically claims valid token and preserves familyId (HIGH-01)', async () => {
         const raw = 'a'.repeat(80);
+        const tokenHash = crypto.createHash('sha256').update(raw).digest('hex');
         const tokenDoc = {
+            _id: 'rt1',
             userId: 'u1',
-            tokenHash: crypto.createHash('sha256').update(raw).digest('hex'),
+            tokenHash,
             familyId: 'fam-1',
             isRevoked: false,
             expiresAt: new Date(Date.now() + 60_000),
             createdAt: new Date(),
-            save: jest.fn().mockResolvedValue(true),
         };
-        RefreshToken.findOne.mockResolvedValue(tokenDoc);
+        RefreshToken.findOneAndUpdate.mockResolvedValue(tokenDoc);
+        RefreshToken.updateOne.mockResolvedValue({ modifiedCount: 1 });
         RefreshToken.create.mockResolvedValue({});
         User.findById.mockReturnValue({
             select: jest.fn().mockResolvedValue({ _id: 'u1', role: 'student', isSuspended: false }),
@@ -52,15 +59,23 @@ describe('Auth Token Rotation & Mass-Assignment Unit Suite', () => {
         expect(result.user._id).toBe('u1');
         expect(result.refreshToken).toBeTruthy();
         expect(result.refreshToken).not.toBe(raw);
-        expect(tokenDoc.isRevoked).toBe(true);
-        expect(tokenDoc.save).toHaveBeenCalledTimes(1);
+        expect(RefreshToken.findOneAndUpdate).toHaveBeenCalledWith(
+            expect.objectContaining({ tokenHash, isRevoked: false }),
+            { $set: { isRevoked: true } },
+            { new: false }
+        );
+        expect(RefreshToken.updateOne).toHaveBeenCalledWith(
+            { _id: 'rt1' },
+            { $set: { replacedByHash: expect.any(String) } }
+        );
         expect(RefreshToken.create).toHaveBeenCalledWith(
             expect.objectContaining({ userId: 'u1', familyId: 'fam-1' })
         );
     });
 
-    it('rotateRefreshToken revokes entire token family on reuse detection', async () => {
+    it('rotateRefreshToken revokes entire token family on concurrent/reuse detection (HIGH-01)', async () => {
         const raw = 'b'.repeat(80);
+        RefreshToken.findOneAndUpdate.mockResolvedValue(null);
         RefreshToken.findOne.mockResolvedValue({
             userId: 'u1',
             familyId: 'fam-compromised',
@@ -76,6 +91,65 @@ describe('Auth Token Rotation & Mass-Assignment Unit Suite', () => {
             { familyId: 'fam-compromised' },
             { isRevoked: true }
         );
+    });
+
+    it('verify2FALogin atomically consumes OTP once and rejects suspended users (HIGH-02)', async () => {
+        const { sendOtpEmail } = require('../../utils/emailService');
+        const userDoc = {
+            _id: 'u-2fa',
+            name: 'Two Factor',
+            email: '2fa@college.edu',
+            role: 'student',
+            isSuspended: false,
+            isTwoFactorEnabled: true,
+            comparePassword: jest.fn().mockResolvedValue(true),
+            toObject: () => ({ _id: 'u-2fa', email: '2fa@college.edu', role: 'student' }),
+        };
+        User.findOne.mockReturnValue({
+            select: jest.fn().mockResolvedValue(userDoc),
+        });
+
+        await authService.loginUser('2fa@college.edu', 'SecretPass1!');
+        const sentOtp = sendOtpEmail.mock.calls[0][1];
+
+        User.findById.mockResolvedValue(userDoc);
+        const first = await authService.verify2FALogin('2fa@college.edu', sentOtp);
+        expect(first._id).toBe('u-2fa');
+
+        // Replay of exact same OTP fails because it was consumed atomically
+        await expect(authService.verify2FALogin('2fa@college.edu', sentOtp)).rejects.toMatchObject({
+            statusCode: 400,
+        });
+
+        // Suspended account cannot complete 2FA login even with valid OTP
+        sendOtpEmail.mockClear();
+        await authService.loginUser('2fa@college.edu', 'SecretPass1!');
+        const secondOtp = sendOtpEmail.mock.calls[0][1];
+        User.findById.mockResolvedValue({ ...userDoc, isSuspended: true });
+        await expect(authService.verify2FALogin('2fa@college.edu', secondOtp)).rejects.toMatchObject({
+            statusCode: 403,
+        });
+    });
+
+    it('initiateSendOtp hashes signup password before storing pending registration (INFO-02)', async () => {
+        const storedPayloads = [];
+        mockRedisState.client = {
+            isDummy: false,
+            setex: jest.fn(async (_k, _ttl, val) => { storedPayloads.push(JSON.parse(val)); }),
+        };
+        User.findOne.mockResolvedValue(null);
+
+        await authService.initiateSendOtp({
+            name: 'Signup User',
+            email: 'signup@college.edu',
+            password: 'PlaintextPassword123',
+            role: 'student',
+        });
+
+        expect(storedPayloads).toHaveLength(1);
+        expect(storedPayloads[0].userData.password).not.toBe('PlaintextPassword123');
+        expect(storedPayloads[0].userData.password).toMatch(/^\$2[aby]\$/);
+        mockRedisState.client = { isDummy: true };
     });
 
     it('profileService.updateProfile strips privileged fields (mass assignment protection)', async () => {

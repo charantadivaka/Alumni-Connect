@@ -72,9 +72,11 @@ const userSchema = new mongoose.Schema({
     }],
 }, { timestamps: true });
 
-// Hash password before save
+const BCRYPT_HASH_RE = /^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/;
+
+// Hash password before save (skip if already bcrypt-hashed during OTP pre-registration)
 userSchema.pre('save', async function () {
-    if (!this.isModified('password')) return;
+    if (!this.isModified('password') || BCRYPT_HASH_RE.test(this.password)) return;
     const salt = await bcrypt.genSalt(12);
     this.password = await bcrypt.hash(this.password, salt);
 });

@@ -119,6 +119,63 @@ describe('Middleware Unit Suite', () => {
         expect(req.college.subscriptionStatus).toBe('Expired');
     });
 
+    it('rejects ?/api/auth/me query-string bypass and past subscriptionExpiry (HIGH-03)', async () => {
+        jwt.verify.mockReturnValue({ id: 's1', iat: 5000 });
+        User.findById.mockReturnValue({
+            select: jest.fn().mockResolvedValue({ _id: 's1', role: 'student', college: 'col1', isSuspended: false }),
+        });
+
+        // Bypass attempt via query string on Expired college
+        College.findById.mockReturnValue({
+            select: jest.fn().mockReturnValue({
+                lean: jest.fn().mockResolvedValue({ subscriptionStatus: 'Expired', isActive: true, name: 'Test U' }),
+            }),
+        });
+        const reqBypass = {
+            headers: { authorization: 'Bearer tok' },
+            cookies: {},
+            originalUrl: '/api/jobs?/api/auth/me',
+        };
+        const resBypass = mockRes();
+        await protect(reqBypass, resBypass, next);
+        expect(resBypass.status).toHaveBeenCalledWith(403);
+        expect(next).not.toHaveBeenCalled();
+
+        // Active status string but expired date
+        College.findById.mockReturnValue({
+            select: jest.fn().mockReturnValue({
+                lean: jest.fn().mockResolvedValue({
+                    subscriptionStatus: 'Active',
+                    subscriptionExpiry: new Date(Date.now() - 86_400_000).toISOString(),
+                    isActive: true,
+                    name: 'Test U',
+                }),
+            }),
+        });
+        const reqDateExp = {
+            headers: { authorization: 'Bearer tok' },
+            cookies: {},
+            originalUrl: '/api/jobs',
+        };
+        const resDateExp = mockRes();
+        await protect(reqDateExp, resDateExp, next);
+        expect(resDateExp.status).toHaveBeenCalledWith(403);
+        expect(next).not.toHaveBeenCalled();
+    });
+
+    it('forwards non-JWT database errors in protect to next(err) instead of returning 401 (INFO-03)', async () => {
+        const dbErr = new Error('MongoNetworkTimeoutError');
+        jwt.verify.mockReturnValue({ id: 'u1', iat: 5000 });
+        User.findById.mockReturnValue({
+            select: jest.fn().mockRejectedValue(dbErr),
+        });
+        const req = { headers: { authorization: 'Bearer tok' }, cookies: {} };
+        const res = mockRes();
+        await protect(req, res, next);
+        expect(next).toHaveBeenCalledWith(dbErr);
+        expect(res.status).not.toHaveBeenCalledWith(401);
+    });
+
     it('roleCheck & restrict enforce role membership', () => {
         const res1 = mockRes();
         roleCheck(['admin'])({ user: { role: 'student' } }, res1, next);
