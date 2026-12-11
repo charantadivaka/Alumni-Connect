@@ -9,4 +9,10 @@ const resumeSchema = new mongoose.Schema({
     isDefault:          { type: Boolean, default: false },
 }, { timestamps: true });
 
+resumeSchema.index({ student: 1, createdAt: -1 });
+resumeSchema.index(
+    { student: 1 },
+    { unique: true, partialFilterExpression: { isDefault: true } }
+);
+
 module.exports = mongoose.model('Resume', resumeSchema);

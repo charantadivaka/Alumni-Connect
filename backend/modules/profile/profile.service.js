@@ -11,7 +11,7 @@ const User = require('../../models/User');
 const College = require('../../models/College');
 const { invalidatePattern } = require('../../config/redis');
 const { cloudinary: cloudinaryConfig } = require('../../shared/config');
-const { syncToElasticsearch, buildUserSearchDoc } = require('../../shared/services/searchSync');
+const { syncToElasticsearch, removeFromElasticsearch, buildUserSearchDoc } = require('../../shared/services/searchSync');
 const { IMAGE_MIMES, ID_PROOF_MIMES, validateBase64File, validateOptionalAsset } = require('../../shared/utils/fileValidation');
 const { resolveActorContext, assertSameUserCollege, assertNotBlocked } = require('../../shared/utils/tenantGuard');
 
@@ -222,10 +222,44 @@ const deleteAccount = async (userId) => {
     const Bookmark      = require('../../models/Bookmark');
     const PasswordReset = require('../../models/PasswordReset');
     const RefreshToken  = require('../../models/RefreshToken');
+    const { destroyCloudinaryResumeAsset } = require('../resumes/resume.service');
 
-    const userJobIds = (await Job.find({ postedBy: userId }).select('_id').lean()).map(j => j._id);
+    const [mentorshipDocs, interviewDocs, userResumes, targetUser, userJobs] = await Promise.all([
+        Mentorship.find({ student: userId, slot: { $ne: null } }).select('slot').lean(),
+        MockInterview.find({ student: userId, slot: { $ne: null } }).select('slot').lean(),
+        Resume.find({ student: userId }).select('fileData cloudinaryPublicId').lean(),
+        User.findById(userId).select('profilePicture').lean(),
+        Job.find({ postedBy: userId }).select('_id').lean(),
+    ]);
 
-    await Promise.all([
+    const userJobIds = (userJobs || []).map(j => j._id);
+    const bookedSlotIds = [
+        ...(mentorshipDocs || []).map(m => m.slot),
+        ...(interviewDocs || []).map(i => i.slot),
+    ].filter(Boolean);
+
+    // Clean up Cloudinary assets (profile picture + uploaded resumes)
+    if (cloudinaryConfig.isConfigured) {
+        const cloudinary = require('../../config/cloudinary');
+        if (targetUser?.profilePicture && targetUser.profilePicture.includes('cloudinary.com')) {
+            try {
+                const urlParts = targetUser.profilePicture.split('/');
+                const uploadIndex = urlParts.indexOf('upload');
+                if (uploadIndex !== -1) {
+                    const pathAfterUpload = urlParts.slice(uploadIndex + 2).join('/');
+                    const publicId = pathAfterUpload.replace(/\.[^/.]+$/, '');
+                    await cloudinary.uploader.destroy(publicId);
+                }
+            } catch (err) {
+                console.warn('[Cloudinary] Failed to delete profile picture on account deletion:', err.message);
+            }
+        }
+        if (Array.isArray(userResumes) && userResumes.length > 0) {
+            await Promise.all(userResumes.map(r => destroyCloudinaryResumeAsset(r)));
+        }
+    }
+
+    const cleanupOps = [
         Job.deleteMany({ postedBy: userId }),
         JobApplication.deleteMany({ $or: [{ applicant: userId }, { job: { $in: userJobIds } }] }),
         Event.deleteMany({ createdBy: userId }),
@@ -239,12 +273,27 @@ const deleteAccount = async (userId) => {
         MentorSlot.deleteMany({ alumni: userId }),
         Resume.deleteMany({ student: userId }),
         Referral.deleteMany({ $or: [{ student: userId }, { alumni: userId }] }),
-        Bookmark.deleteMany({ user: userId }),
+        Bookmark.deleteMany({ $or: [{ user: userId }, { refId: { $in: userJobIds }, refModel: 'Job' }] }),
         PasswordReset.deleteMany({ userId }),
         RefreshToken.deleteMany({ userId }),
-    ]);
+        // Remove stale userId references from peer documents
+        User.updateMany({ blockedUsers: userId }, { $pull: { blockedUsers: userId } }),
+        Event.updateMany({ rsvps: userId }, { $pull: { rsvps: userId } }),
+        Forum.updateMany(
+            { $or: [{ upvotes: userId }, { followers: userId }] },
+            { $pull: { upvotes: userId, followers: userId } }
+        ),
+        Story.updateMany({ likes: userId }, { $pull: { likes: userId } }),
+    ];
+
+    if (bookedSlotIds.length > 0) {
+        cleanupOps.push(MentorSlot.updateMany({ _id: { $in: bookedSlotIds } }, { isBooked: false }));
+    }
+
+    await Promise.all(cleanupOps);
 
     await User.findByIdAndDelete(userId);
+    removeFromElasticsearch('users', userId).catch(() => {});
     await invalidatePattern(MATCH_CACHE_PATTERN);
 };
 

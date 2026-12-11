@@ -42,7 +42,7 @@ jobSchema.index({ status: 1, createdAt: -1 });
 jobSchema.index({ postedBy: 1, createdAt: -1 });
 jobSchema.index({ status: 1, deadline: 1 });
 jobSchema.index(
-    { _id: 1, createdAt: -1 },
+    { createdAt: -1, _id: 1 },
     { partialFilterExpression: { 'reports.0': { $exists: true } } }
 );
 

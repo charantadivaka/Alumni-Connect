@@ -4,7 +4,6 @@ const collegeSchema = new mongoose.Schema({
     name: {
         type: String,
         required: true,
-        unique: true,
         trim: true,
     },
     // Stored as a regex pattern string, e.g. "^S\\d{4}\\d{7}$"
@@ -76,6 +75,7 @@ const collegeSchema = new mongoose.Schema({
     },
 }, { timestamps: true });
 
+collegeSchema.index({ name: 1 }, { unique: true, collation: { locale: 'en', strength: 2 } });
 collegeSchema.index({ razorpayOrderId: 1 }, { unique: true, sparse: true });
 collegeSchema.index({ razorpayPaymentId: 1 }, { unique: true, sparse: true });
 

@@ -146,9 +146,10 @@ describe('Signed Cloudinary Resume Upload & Cleanup Unit Suite', () => {
         ).rejects.toMatchObject({ statusCode: 400 });
     });
 
-    it('deleteResume removes Cloudinary asset using stored cloudinaryPublicId', async () => {
+    it('deleteResume removes Cloudinary asset using stored cloudinaryPublicId and preserves raw extension fallback', async () => {
         Resume.findOneAndDelete.mockResolvedValue({
             _id: 'r1',
+            isDefault: false,
             fileData: 'https://res.cloudinary.com/demo-cloud/raw/upload/v1/alumniconnect/resumes/student123/cv.pdf',
             cloudinaryPublicId: 'alumniconnect/resumes/student123/cv',
         });
@@ -157,6 +158,28 @@ describe('Signed Cloudinary Resume Upload & Cleanup Unit Suite', () => {
         await resumeService.deleteResume('r1', 'student123');
         expect(mockUploaderDestroy).toHaveBeenCalledWith(
             'alumniconnect/resumes/student123/cv',
+            { resource_type: 'raw' }
+        );
+
+        // Auto-promotes newest remaining resume when deleting the default resume, and preserves .docx for legacy raw URLs
+        jest.clearAllMocks();
+        Resume.findOneAndDelete.mockResolvedValue({
+            _id: 'r_def',
+            isDefault: true,
+            fileData: 'https://res.cloudinary.com/demo-cloud/raw/upload/v9/alumniconnect/resumes/student123/cv.docx',
+            cloudinaryPublicId: '',
+        });
+        Resume.findOneAndUpdate.mockResolvedValue({ _id: 'r_next', isDefault: true });
+        mockUploaderDestroy.mockResolvedValue({ result: 'ok' });
+
+        await resumeService.deleteResume('r_def', 'student123');
+        expect(Resume.findOneAndUpdate).toHaveBeenCalledWith(
+            { student: 'student123' },
+            { isDefault: true },
+            { sort: { createdAt: -1 }, new: true }
+        );
+        expect(mockUploaderDestroy).toHaveBeenCalledWith(
+            'alumniconnect/resumes/student123/cv.docx',
             { resource_type: 'raw' }
         );
     });

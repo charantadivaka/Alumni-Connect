@@ -81,10 +81,35 @@ const updateCollege = async (collegeId, data) => {
     return college;
 };
 
-/** Admin delete college. */
+/** Admin delete college — blocks deletion if any users or community content remain linked. */
 const deleteCollege = async (collegeId) => {
-    const college = await College.findByIdAndDelete(collegeId);
+    const college = await College.findById(collegeId);
     if (!college) throw Object.assign(new Error('College not found'), { statusCode: 404 });
+
+    const User  = require('../../models/User');
+    const Event = require('../../models/Event');
+    const Forum = require('../../models/Forum');
+    const Story = require('../../models/Story');
+
+    const [userCount, eventCount, forumCount, storyCount] = await Promise.all([
+        User.countDocuments({ college: collegeId }),
+        Event.countDocuments({ college: collegeId }),
+        Forum.countDocuments({ college: collegeId }),
+        Story.countDocuments({ college: collegeId }),
+    ]);
+
+    const contentCount = eventCount + forumCount + storyCount;
+    if (userCount > 0 || contentCount > 0) {
+        throw Object.assign(
+            new Error(
+                `Cannot delete college with ${userCount} associated user(s) and ${contentCount} community item(s). ` +
+                'Deactivate the college instead.'
+            ),
+            { statusCode: 400 }
+        );
+    }
+
+    await college.deleteOne();
     await invalidateCollegeStatusCache(collegeId);
 };
 

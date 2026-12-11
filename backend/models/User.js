@@ -103,12 +103,13 @@ userSchema.index(
         },
     }
 );
+userSchema.index({ college: 1 });
 userSchema.index({ role: 1, college: 1 });
 userSchema.index({ role: 1, verificationStatus: 1, isSuspended: 1, college: 1 });
 userSchema.index({ industry: 1 });
 userSchema.index({ createdAt: -1 });
 userSchema.index(
-    { _id: 1, createdAt: -1 },
+    { createdAt: -1, _id: 1 },
     { partialFilterExpression: { 'reports.0': { $exists: true } } }
 );
 

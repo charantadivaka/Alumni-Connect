@@ -135,16 +135,24 @@ const uploadResume = async (data, studentUser) => {
     }
 
     const count = await Resume.countDocuments({ student: studentUser._id });
-    const isDefault = count === 0;
-
-    return Resume.create({
+    const baseDoc = {
         student:            studentUser._id,
         name:               String(name).trim(),
         fileData:           finalFileData,
         cloudinaryPublicId: finalPublicId,
         fileType:           resolvedMime,
-        isDefault,
-    });
+        isDefault:          count === 0,
+    };
+
+    try {
+        return await Resume.create(baseDoc);
+    } catch (err) {
+        // Handle concurrent first-upload race hitting partial unique index on { student, isDefault: true }
+        if (err?.code === 11000 && baseDoc.isDefault) {
+            return Resume.create({ ...baseDoc, isDefault: false });
+        }
+        throw err;
+    }
 };
 
 /** Get resumes for a user without file payload. */
@@ -166,44 +174,90 @@ const getResumeById = async (resumeId, user) => {
     return resume;
 };
 
+const extractCloudinaryPath = (fileUrl) => {
+    if (!fileUrl || !fileUrl.includes('cloudinary.com')) return null;
+    const urlParts = fileUrl.split('/');
+    const uploadIndex = urlParts.indexOf('upload');
+    if (uploadIndex === -1) return null;
+    const isRaw = urlParts[uploadIndex - 1] === 'raw';
+    const afterUpload = urlParts.slice(uploadIndex + 1);
+    const startIdx = /^v\d+$/.test(afterUpload[0] || '') ? 1 : 0;
+    const withExt = afterUpload.slice(startIdx).join('/').split('?')[0];
+    const withoutExt = withExt.replace(/\.[^/.]+$/, '');
+    return { isRaw, withExt, withoutExt };
+};
+
+/** Delete a resume's Cloudinary asset, preserving raw extensions when required. */
+const destroyCloudinaryResumeAsset = async (resume) => {
+    if (!cloudinaryConfig.isConfigured) return;
+    if (!resume?.cloudinaryPublicId && !resume?.fileData?.includes('cloudinary.com')) return;
+
+    try {
+        const cloudinary = require('../../config/cloudinary');
+        const parsed = extractCloudinaryPath(resume.fileData);
+        const storedId = resume.cloudinaryPublicId || '';
+
+        if (storedId) {
+            const res = await cloudinary.uploader.destroy(storedId, { resource_type: 'raw' });
+            if (res?.result === 'not found') {
+                if (parsed?.isRaw && parsed.withExt && parsed.withExt !== storedId) {
+                    const rawWithExtRes = await cloudinary.uploader.destroy(parsed.withExt, { resource_type: 'raw' });
+                    if (rawWithExtRes?.result !== 'not found') return;
+                }
+                await cloudinary.uploader.destroy(storedId.replace(/\.[^/.]+$/, ''), { resource_type: 'image' });
+            }
+            return;
+        }
+
+        if (parsed?.isRaw && parsed.withExt) {
+            const res = await cloudinary.uploader.destroy(parsed.withExt, { resource_type: 'raw' });
+            if (res?.result === 'not found' && parsed.withoutExt) {
+                await cloudinary.uploader.destroy(parsed.withoutExt, { resource_type: 'image' });
+            }
+        } else if (parsed?.withoutExt) {
+            const res = await cloudinary.uploader.destroy(parsed.withoutExt, { resource_type: 'image' });
+            if (res?.result === 'not found' && parsed.withExt) {
+                await cloudinary.uploader.destroy(parsed.withExt, { resource_type: 'raw' });
+            }
+        }
+    } catch (err) {
+        console.warn('[Cloudinary] Failed to delete old resume:', err.message);
+    }
+};
+
 /** Set a resume as default (checks ownership before clearing others). */
 const setDefault = async (resumeId, userId) => {
     const target = await Resume.findOne({ _id: resumeId, student: userId });
     if (!target) throw new NotFoundError('Resume not found');
 
-    await Resume.updateMany({ student: userId, _id: { $ne: resumeId } }, { isDefault: false });
+    await Resume.updateMany({ student: userId, _id: { $ne: resumeId }, isDefault: true }, { isDefault: false });
     target.isDefault = true;
     await target.save();
     return target;
 };
 
-/** Delete a resume (and clean up Cloudinary asset if applicable). */
+/** Delete a resume, auto-promote newest remaining default if needed, and clean up Cloudinary asset. */
 const deleteResume = async (resumeId, userId) => {
     const resume = await Resume.findOneAndDelete({ _id: resumeId, student: userId });
     if (!resume) throw new NotFoundError('Not found or not authorized');
 
-    if (cloudinaryConfig.isConfigured && (resume.cloudinaryPublicId || resume.fileData?.includes('cloudinary.com'))) {
-        try {
-            const cloudinary = require('../../config/cloudinary');
-            let publicId = resume.cloudinaryPublicId;
-            if (!publicId) {
-                const urlParts = resume.fileData.split('/');
-                const uploadIndex = urlParts.indexOf('upload');
-                if (uploadIndex !== -1) {
-                    const pathAfterUpload = urlParts.slice(uploadIndex + 2).join('/');
-                    publicId = pathAfterUpload.replace(/\.[^/.]+$/, '');
-                }
-            }
-            if (publicId) {
-                const res = await cloudinary.uploader.destroy(publicId, { resource_type: 'raw' });
-                if (res?.result === 'not found') {
-                    await cloudinary.uploader.destroy(publicId, { resource_type: 'image' });
-                }
-            }
-        } catch (err) {
-            console.warn('[Cloudinary] Failed to delete old resume:', err.message);
-        }
+    if (resume.isDefault && typeof Resume.findOneAndUpdate === 'function') {
+        await Resume.findOneAndUpdate(
+            { student: userId },
+            { isDefault: true },
+            { sort: { createdAt: -1 }, new: true }
+        );
     }
+
+    await destroyCloudinaryResumeAsset(resume);
 };
 
-module.exports = { getUploadSignature, uploadResume, getMyResumes, getResumeById, setDefault, deleteResume };
+module.exports = {
+    getUploadSignature,
+    uploadResume,
+    getMyResumes,
+    getResumeById,
+    setDefault,
+    deleteResume,
+    destroyCloudinaryResumeAsset,
+};
