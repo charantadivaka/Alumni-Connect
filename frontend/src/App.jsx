@@ -99,7 +99,8 @@ const ThemeToggle = () => {
 };
 
 const NetworkRedirect = () => {
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
+  if (loading) return <Spinner />;
   if (!user) return <Navigate to="/login" replace />;
   return <Navigate to={`/${user.role === 'admin' ? 'admin/users' : `${user.role}/network`}`} replace />;
 };
@@ -110,7 +111,7 @@ const AlumniApplicationsRedirect = () => {
 };
 
 const App = () => {
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
 
   return (
     <VideoCallProvider>
@@ -122,8 +123,8 @@ const App = () => {
           {/* ── Public ── */}
           <Route path="/"            element={<Landing />} />
           <Route path="/about"       element={<About />} />
-          <Route path="/login"       element={user ? <Navigate to={`/${user.role}/dashboard`} /> : <Login />} />
-          <Route path="/admin/login" element={user?.role === 'admin' ? <Navigate to="/admin/dashboard" /> : <AdminLogin />} />
+          <Route path="/login"       element={loading ? <Spinner /> : user ? <Navigate to={`/${user.role}/dashboard`} /> : <Login />} />
+          <Route path="/admin/login" element={loading ? <Spinner /> : user?.role === 'admin' ? <Navigate to="/admin/dashboard" /> : <AdminLogin />} />
           <Route path="/role-select" element={<RoleSelection />} />
           <Route path="/register/student"  element={<StudentRegister />} />
           <Route path="/register/alumni"   element={<AlumniRegister />} />

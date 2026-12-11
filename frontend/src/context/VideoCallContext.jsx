@@ -60,12 +60,27 @@ export const VideoCallProvider = ({ children }) => {
     const [sessionInfo, setSessionInfoState]    = useState(null);
     const [errorMessage, setErrorMessage]       = useState(null);
 
+    const errorTimeoutRef      = useRef(null);
+    const disconnectTimerRef   = useRef(null);
+
     const showError = useCallback((msg) => {
+        if (errorTimeoutRef.current) {
+            clearTimeout(errorTimeoutRef.current);
+        }
         setErrorMessage(msg);
-        setTimeout(() => setErrorMessage(null), 5000);
+        errorTimeoutRef.current = setTimeout(() => {
+            setErrorMessage(null);
+            errorTimeoutRef.current = null;
+        }, 5000);
     }, []);
 
-    const clearError = useCallback(() => setErrorMessage(null), []);
+    const clearError = useCallback(() => {
+        if (errorTimeoutRef.current) {
+            clearTimeout(errorTimeoutRef.current);
+            errorTimeoutRef.current = null;
+        }
+        setErrorMessage(null);
+    }, []);
 
     // ── Refs (stable mutable values — no re-render side effects) ─────────────
     const peerRef              = useRef(null);   // RTCPeerConnection instance
@@ -76,7 +91,9 @@ export const VideoCallProvider = ({ children }) => {
     const mediaRecorderRef     = useRef(null);   // MediaRecorder for recording
     const recordedChunksRef    = useRef([]);     // recorded Blob chunks
     const incomingDataRef      = useRef(null);   // { offer, from } from incoming_call
-    const pendingCandidatesRef = useRef([]);     // ICE candidates queued before remote SDP
+    const pendingCandidatesRef = useRef([]);     // incoming ICE candidates queued before remote SDP
+    const outgoingCandidatesRef= useRef([]);     // outgoing ICE candidates buffered until signaling offer/answer emitted
+    const outgoingReadyRef     = useRef(false);  // true after call_user / answer_call is emitted
     const remoteDescReadyRef   = useRef(false);  // has setRemoteDescription been called?
     const activeSocketIdRef    = useRef(null);   // exact socket ID of the peer tab
     const callStatusRef        = useRef('idle'); // mirrors callStatus without closure staleness
@@ -97,6 +114,10 @@ export const VideoCallProvider = ({ children }) => {
 
     // ── Cleanup ───────────────────────────────────────────────────────────────
     const cleanupCall = useCallback(() => {
+        if (disconnectTimerRef.current) {
+            clearTimeout(disconnectTimerRef.current);
+            disconnectTimerRef.current = null;
+        }
         // Stop recording if active
         if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
             mediaRecorderRef.current.stop();
@@ -120,6 +141,8 @@ export const VideoCallProvider = ({ children }) => {
         incomingDataRef.current   = null;
         recordedChunksRef.current = [];
         pendingCandidatesRef.current = [];
+        outgoingCandidatesRef.current = [];
+        outgoingReadyRef.current  = false;
         remoteDescReadyRef.current = false;
         activeSocketIdRef.current = null;
         screenSenderRef.current   = null;
@@ -163,16 +186,32 @@ export const VideoCallProvider = ({ children }) => {
         pendingCandidatesRef.current = [];
     }, []);
 
+    // ── Flush queued outgoing ICE candidates after signaling offer/answer emits ──
+    const flushOutgoingCandidates = useCallback((fallbackTargetId) => {
+        if (!socket || outgoingCandidatesRef.current.length === 0) {
+            outgoingCandidatesRef.current = [];
+            return;
+        }
+        const routeTo = activeSocketIdRef.current || fallbackTargetId;
+        if (!routeTo) return;
+        for (const candidate of outgoingCandidatesRef.current) {
+            socket.emit('ice_candidate', { to: routeTo, candidate });
+        }
+        outgoingCandidatesRef.current = [];
+    }, [socket]);
+
     // ── Build RTCPeerConnection ───────────────────────────────────────────────
     const buildPeer = useCallback((targetUserId) => {
         const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
 
         pc.onicecandidate = ({ candidate }) => {
-            if (candidate && socket) {
-                // Route explicitly to the peer's socket ID if we have it, else fallback to user ID
-                const routeTo = activeSocketIdRef.current || targetUserId;
-                socket.emit('ice_candidate', { to: routeTo, candidate });
+            if (!candidate || !socket) return;
+            const routeTo = activeSocketIdRef.current || targetUserId;
+            if (!outgoingReadyRef.current || !routeTo) {
+                outgoingCandidatesRef.current.push(candidate);
+                return;
             }
+            socket.emit('ice_candidate', { to: routeTo, candidate });
         };
 
         pc.ontrack = ({ track, streams }) => {
@@ -227,8 +266,26 @@ export const VideoCallProvider = ({ children }) => {
         };
 
         pc.onconnectionstatechange = () => {
-            if (['disconnected', 'failed', 'closed'].includes(pc.connectionState)) {
+            const state = pc.connectionState;
+            if (state === 'connected') {
+                if (disconnectTimerRef.current) {
+                    clearTimeout(disconnectTimerRef.current);
+                    disconnectTimerRef.current = null;
+                }
+                return;
+            }
+            if (['failed', 'closed'].includes(state)) {
                 cleanupCall();
+                return;
+            }
+            // Tolerate brief transient 'disconnected' drops on Wi-Fi/mobile handoffs
+            if (state === 'disconnected' && !disconnectTimerRef.current) {
+                disconnectTimerRef.current = setTimeout(() => {
+                    disconnectTimerRef.current = null;
+                    if (peerRef.current && ['disconnected', 'failed', 'closed'].includes(peerRef.current.connectionState)) {
+                        cleanupCall();
+                    }
+                }, 8000);
             }
         };
 
@@ -242,6 +299,8 @@ export const VideoCallProvider = ({ children }) => {
         setCallStatus('calling');
         setRemoteUserName(targetName);
         setSessionInfo({ targetUserId, targetName, sessionId, sessionType });
+        outgoingReadyRef.current = false;
+        outgoingCandidatesRef.current = [];
 
         try {
             const stream = await acquireMedia();
@@ -263,18 +322,24 @@ export const VideoCallProvider = ({ children }) => {
                 sessionId,
                 sessionType,
             });
+            outgoingReadyRef.current = true;
+            flushOutgoingCandidates(targetUserId);
         } catch (err) {
             console.error('[VideoCall] startCall error:', err);
             showError(err.message || 'Could not access camera/microphone. Please allow permissions and try again.');
             cleanupCall();
         }
-    }, [socket, user, acquireMedia, buildPeer, cleanupCall, setCallStatus, setSessionInfo]);
+    }, [socket, user, acquireMedia, buildPeer, flushOutgoingCandidates, cleanupCall, setCallStatus, setSessionInfo, showError]);
 
     // ── Answer Call (student) ─────────────────────────────────────────────────
     const answerCall = useCallback(async () => {
         const incoming = incomingDataRef.current;
         if (!incoming || !socket) return;
 
+        // Bind caller socket & hold outgoing ICE until answer_call settles
+        activeSocketIdRef.current = incoming.callerSocket;
+        outgoingReadyRef.current = false;
+        outgoingCandidatesRef.current = [];
         setCallStatus('active');
 
         try {
@@ -293,15 +358,15 @@ export const VideoCallProvider = ({ children }) => {
             const answer = await pc.createAnswer();
             await pc.setLocalDescription(answer);
 
-            // Connect specifically to the exact tab that called
-            activeSocketIdRef.current = incoming.callerSocket;
             socket.emit('answer_call', { to: incoming.callerSocket, signal: answer });
+            outgoingReadyRef.current = true;
+            flushOutgoingCandidates(incoming.callerSocket || incoming.from);
         } catch (err) {
             console.error('[VideoCall] answerCall error:', err);
             showError(err.message || 'Failed to join the call. Please check your camera and microphone.');
             cleanupCall();
         }
-    }, [socket, acquireMedia, buildPeer, flushCandidates, cleanupCall, setCallStatus]);
+    }, [socket, acquireMedia, buildPeer, flushCandidates, flushOutgoingCandidates, cleanupCall, setCallStatus, showError]);
 
     // ── Reject Incoming Call ──────────────────────────────────────────────────
     const rejectCall = useCallback(() => {
@@ -442,7 +507,7 @@ export const VideoCallProvider = ({ children }) => {
             console.error('[Recording]', err);
             showError('Recording failed to start. Your browser may not support this feature.');
         }
-    }, [user, socket]);
+    }, [user, socket, showError]);
 
     // ── Stop Recording (alumni only) ──────────────────────────────────────────
     const stopRecording = useCallback(() => {
@@ -558,6 +623,27 @@ export const VideoCallProvider = ({ children }) => {
             socket.off('renegotiate_answer', onRenegotiateAnswer);
         };
     }, [socket, flushCandidates, cleanupCall, showError, setCallStatus, setSessionInfo]);
+
+    // ── Release media tracks, timers & peer state on unmount or logout ────────
+    useEffect(() => {
+        if (!user?._id && callStatusRef.current !== 'idle') {
+            cleanupCall();
+        }
+    }, [user?._id, cleanupCall]);
+
+    useEffect(() => {
+        return () => {
+            if (errorTimeoutRef.current) {
+                clearTimeout(errorTimeoutRef.current);
+                errorTimeoutRef.current = null;
+            }
+            const targetId = activeSocketIdRef.current || sessionInfoRef.current?.targetUserId || incomingDataRef.current?.from;
+            if (callStatusRef.current !== 'idle' && targetId && socket) {
+                socket.emit('end_call', { to: targetId });
+            }
+            cleanupCall();
+        };
+    }, [cleanupCall, socket]);
 
     return (
         <VideoCallContext.Provider

@@ -1,7 +1,7 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
 import { useAuth } from './AuthContext';
-import { api } from '../services/api';
+import { api, refreshSession } from '../services/api';
 
 const SocketContext = createContext(null);
 
@@ -9,6 +9,7 @@ export const SocketProvider = ({ children }) => {
   const { user } = useAuth();
   const [socket, setSocket] = useState(null);
   const [onlineUsers, setOnlineUsers] = useState([]);
+  const lastRefreshRef = useRef(0);
 
   const userId = user?._id;
 
@@ -18,6 +19,9 @@ export const SocketProvider = ({ children }) => {
       setOnlineUsers([]);
       return;
     }
+
+    let isActive = true;
+    let refreshing = false;
 
     // Connect to server (Vite/Nginx proxy handles '/' in dev & Docker; set VITE_SOCKET_URL on split hosting like Vercel+Render)
     const socketUrl = import.meta.env.VITE_SOCKET_URL || '/';
@@ -35,17 +39,47 @@ export const SocketProvider = ({ children }) => {
     });
     setSocket(newSocket);
 
-    newSocket.on('connect', () => {
+    const handleConnect = () => {
+      if (!isActive) return;
       newSocket.emit('user_online', userId);
-    });
+    };
 
-    newSocket.on('online_users', (users) => {
+    const handleOnlineUsers = (users) => {
+      if (!isActive) return;
       setOnlineUsers(users);
-    });
+    };
+
+    const handleConnectError = async () => {
+      if (!isActive || refreshing) return;
+      const now = Date.now();
+      if (now - lastRefreshRef.current < 10000) return;
+
+      refreshing = true;
+      lastRefreshRef.current = now;
+      try {
+        const refreshed = await refreshSession();
+        if (refreshed && isActive) {
+          newSocket.connect();
+        }
+      } finally {
+        refreshing = false;
+      }
+    };
+
+    newSocket.on('connect', handleConnect);
+    newSocket.io?.on?.('reconnect', handleConnect);
+    newSocket.on('online_users', handleOnlineUsers);
+    newSocket.on('connect_error', handleConnectError);
 
     return () => {
+      isActive = false;
+      newSocket.off('connect', handleConnect);
+      newSocket.io?.off?.('reconnect', handleConnect);
+      newSocket.off('online_users', handleOnlineUsers);
+      newSocket.off('connect_error', handleConnectError);
       newSocket.disconnect();
       setSocket(null);
+      setOnlineUsers([]);
     };
   }, [userId]);
 

@@ -36,6 +36,7 @@ export const AuthProvider = ({ children }) => {
         }
       } catch {
         setUser(null);
+        localStorage.removeItem('alumni_user');
       } finally {
         setLoading(false);
       }
@@ -68,6 +69,7 @@ export const AuthProvider = ({ children }) => {
 
   const updateUser = useCallback((updates) => {
     setUser(prev => {
+      if (!prev) return prev;
       const updated = { ...prev, ...updates };
       localStorage.setItem('alumni_user', JSON.stringify(updated));
       return updated;
