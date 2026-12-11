@@ -14,7 +14,7 @@
     "test:unit": "jest --selectProjects unit",
     "test:integration": "jest --selectProjects integration",
     "test:coverage": "jest --coverage --forceExit",
-    "kill-port": "powershell -Command \"Get-NetTCPConnection -LocalPort 5000 -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess | Sort-Object -Unique | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }; Write-Host 'Port 5000 cleared'\""
+    "kill-port": "node -e \"const cp=require('child_process');try{if(process.platform==='win32'){cp.execSync('powershell -Command \\\"Get-NetTCPConnection -LocalPort 5000 -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess | Sort-Object -Unique | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }\\\"');}else{cp.execSync('fuser -k 5000/tcp || true');}}catch{};console.log('Port 5000 cleared');\""
   },
   "dependencies": {
     "@elastic/elasticsearch": "^8.19.2",

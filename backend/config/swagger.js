@@ -1,3 +1,4 @@
+const path = require('path');
 const swaggerJsDoc = require('swagger-jsdoc');
 const swaggerUi = require('swagger-ui-express');
 
@@ -35,7 +36,11 @@ const options = {
             bearerAuth: []
         }]
     },
-    apis: ['./modules/*/*.routes.js', './models/*.js', './modules/*/*.controller.js'], // Files containing annotations
+    apis: [
+        path.join(__dirname, '../modules/*/*.routes.js').replace(/\\/g, '/'),
+        path.join(__dirname, '../models/*.js').replace(/\\/g, '/'),
+        path.join(__dirname, '../modules/*/*.controller.js').replace(/\\/g, '/'),
+    ],
 };
 
 const specs = swaggerJsDoc(options);

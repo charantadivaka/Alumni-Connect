@@ -2,7 +2,6 @@ import { useState, useEffect } from 'react';
 import { Sidebar } from '../../components/layout/Sidebar';
 import AlumniSelector from '../../components/ui/AlumniSelector';
 import { interviewService } from '../../services/mentorshipService';
-import '../../styles/Student/MockInterviews.css';
 
 const BADGE = {
   Pending:   'badge-primary',

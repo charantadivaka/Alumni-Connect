@@ -4,7 +4,6 @@ import { Sidebar } from '../../components/layout/Sidebar';
 import { useAuth } from '../../context/AuthContext';
 import { bookmarkService } from '../../services/otherServices';
 import { JobModal } from '../../components/ui/JobModal';
-import '../../styles/Student/SavedItems.css';
 
 const TABS = ['All', 'Jobs', 'Community', 'People'];
 

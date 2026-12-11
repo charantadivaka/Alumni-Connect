@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useParams, Link, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate } from 'react-router-dom';
 import { Sidebar } from '../../components/layout/Sidebar';
 import { profileService } from '../../services/profileService';
 import { connectionService } from '../../services/otherServices';
@@ -11,7 +11,6 @@ const StudentPublicProfile = () => {
   const navigate = useNavigate();
   const [profile, setProfile] = useState(null);
   const [connectionStatus, setConnectionStatus] = useState('None');
-  const [connId, setConnId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -30,7 +29,6 @@ const StudentPublicProfile = () => {
         );
         if (conn) {
           setConnectionStatus(conn.status);
-          setConnId(conn._id);
         }
       } catch (err) {
         setError(err.message || 'Failed to load profile');
@@ -49,8 +47,6 @@ const StudentPublicProfile = () => {
       alert(err.message || 'Failed to send request.');
     }
   };
-
-  const backPath = `/${user.role}/network`;
 
   return (
     <div className="dashboard-layout">

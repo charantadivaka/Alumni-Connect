@@ -2,7 +2,6 @@ import { useState, useEffect } from 'react';
 import { Sidebar } from '../../components/layout/Sidebar';
 import { jobService } from '../../services/jobService';
 import { useNavigate } from 'react-router-dom';
-import '../../styles/Alumni/ManageJobs.css';
 
 const ManageJobs = () => {
   const navigate = useNavigate();

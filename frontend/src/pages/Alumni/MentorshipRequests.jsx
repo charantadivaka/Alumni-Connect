@@ -2,7 +2,6 @@ import { useState, useEffect } from 'react';
 import { Sidebar } from '../../components/layout/Sidebar';
 import { mentorshipService, slotService } from '../../services/mentorshipService';
 import { useVideoCall } from '../../context/VideoCallContext';
-import '../../styles/Alumni/MentorshipRequests.css';
 
 const STAGE_COLORS = {
   Pending:   'badge-primary',

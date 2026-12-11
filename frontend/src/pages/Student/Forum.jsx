@@ -5,7 +5,6 @@ import { Sidebar } from '../../components/layout/Sidebar';
 import { useAuth } from '../../context/AuthContext';
 import { forumService } from '../../services/eventService';
 import { bookmarkService } from '../../services/otherServices';
-import '../../styles/Student/Forum.css';
 
 const CATEGORIES = ['General', 'Career', 'Technical', 'Campus Life', 'Opportunities', 'Other'];
 
@@ -115,7 +114,7 @@ const Forum = () => {
         else next.add(threadId);
         return next;
       });
-    } catch (err) { alert('Failed to toggle bookmark'); }
+    } catch { alert('Failed to toggle bookmark'); }
   };
 
   const handleCreateOrUpdate = async (e) => {
@@ -150,7 +149,7 @@ const Forum = () => {
       await forumService.remove(id);
       setThreads(prev => prev.filter(t => t._id !== id));
       if (openThread?._id === id) setOpenThread(null);
-    } catch(err) { alert('Failed to delete thread'); }
+    } catch { alert('Failed to delete thread'); }
   };
 
   const handleUpvote = async (id) => {
@@ -213,7 +212,7 @@ const Forum = () => {
       await forumService.deleteReply(threadId, replyId);
       setOpenThread(prev => ({ ...prev, replies: prev.replies.filter(r => r._id !== replyId) }));
       setThreads(prev => prev.map(t => t._id === threadId ? { ...t, replies: t.replies.filter(r => r._id !== replyId) } : t));
-    } catch(err) { alert('Failed to delete reply'); }
+    } catch { alert('Failed to delete reply'); }
   };
 
   const handleAcceptReply = async (threadId, replyId) => {
@@ -227,7 +226,7 @@ const Forum = () => {
         ...t,
         replies: (t.replies || []).map(r => ({ ...r, isAccepted: r._id === replyId ? res.isAccepted : false }))
       } : t));
-    } catch (err) { alert('Failed to mark accepted answer'); }
+    } catch { alert('Failed to mark accepted answer'); }
   };
 
   return (

@@ -2,7 +2,6 @@ import { useState, useEffect, useMemo } from 'react';
 import { Sidebar } from '../../components/layout/Sidebar';
 import { applicationService, jobService } from '../../services/jobService';
 import { JobModal } from '../../components/ui/JobModal';
-import '../../styles/Student/MyApplications.css';
 
 const MyApplications = () => {
   const [applications, setApplications] = useState([]);

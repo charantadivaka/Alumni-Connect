@@ -1,6 +1,6 @@
 import { BrowserRouter, Routes, Route, Navigate, useParams } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
-import React, { useState, useEffect, Suspense, lazy } from 'react';
+import { useState, useEffect, Suspense, lazy } from 'react';
 import { Spinner } from './components/ui';
 import { VideoCallProvider } from './context/VideoCallContext';
 import VideoCallModal from './components/ui/VideoCallModal';

@@ -10,7 +10,7 @@ router.use(protect);
 
 router.get('/', storyController.getStories);
 
-router.get('/my', roleCheck(['alumni', 'student']), storyController.getMyStories);
+router.get('/my', roleCheck(['alumni', 'admin', 'student']), storyController.getMyStories);
 router.post('/', roleCheck(['alumni', 'admin', 'student']), validate.validateCreateStory, storyController.createStory);
 router.put('/:id/like', storyController.likeStory);
 router.delete('/:id', roleCheck(['alumni', 'admin', 'student']), storyController.deleteStory);

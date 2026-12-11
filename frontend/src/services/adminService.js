@@ -20,5 +20,4 @@ export const adminService = {
   createCollege: (data) => api.post('/colleges/admin', data),
   updateCollege: (id, data) => api.put(`/colleges/admin/${id}`, data),
   renewCollegeSubscription: (id, data) => api.put(`/colleges/admin/${id}/renew`, data),
-  deleteCollege: (id) => api.delete(`/colleges/admin/${id}`),
 };

@@ -3,13 +3,10 @@ import { useDebounce } from '../../hooks/useDebounce';
 import { Sidebar } from '../../components/layout/Sidebar';
 import { jobService } from '../../services/jobService';
 import { bookmarkService } from '../../services/otherServices';
-import { useAuth } from '../../context/AuthContext';
 import Pagination from '../../components/ui/Pagination';
 import { JobModal } from '../../components/ui/JobModal';
-import '../../styles/Student/JobBoard.css';
 
 const JobBoard = () => {
-  const { user } = useAuth();
   const [jobs, setJobs] = useState([]);
   const [bookmarks, setBookmarks] = useState(new Set());
   const [loading, setLoading] = useState(true);
@@ -76,7 +73,7 @@ const JobBoard = () => {
         else next.add(jobId);
         return next;
       });
-    } catch (err) {
+    } catch {
       alert('Failed to toggle bookmark');
     }
   };

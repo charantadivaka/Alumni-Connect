@@ -1,4 +1,3 @@
-import React from 'react';
 import '../../styles/Shared/PublicFooter.css';
 
 export const PublicFooter = () => (

@@ -109,7 +109,6 @@ const config = {
 // can still start with partial configuration during local testing.
 const INSECURE_JWT_PLACEHOLDER = 'change_this_to_a_long_random_string_min_32_chars';
 const errors = [];
-const warnings = [];
 
 // JWT_SECRET checks
 if (!config.jwt.secret) {

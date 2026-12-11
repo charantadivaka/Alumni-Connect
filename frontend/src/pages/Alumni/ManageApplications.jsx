@@ -2,7 +2,6 @@ import { useState, useEffect, useMemo } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Sidebar } from '../../components/layout/Sidebar';
 import { applicationService } from '../../services/jobService';
-import '../../styles/Alumni/ManageApplications.css';
 
 const ManageApplications = () => {
   const location = useLocation();

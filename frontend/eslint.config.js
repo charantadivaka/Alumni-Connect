@@ -19,7 +19,7 @@ export default defineConfig([
     },
     rules: {
       'no-unused-vars': 'warn',
-      'react-refresh/only-export-components': 'warn',
+      'react-refresh/only-export-components': ['warn', { allowExportNames: ['useAuth', 'useSocket', 'useVideoCall'] }],
       'react-hooks/set-state-in-effect': 'off'
     }
   },

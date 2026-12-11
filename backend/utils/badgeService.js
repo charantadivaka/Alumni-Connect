@@ -22,9 +22,10 @@ const BADGES = {
  */
 const awardBadge = async (userId, badgeType) => {
     try {
+        const label = BADGES[badgeType]?.label || badgeType;
         await User.updateOne(
             { _id: userId, 'badges.type': { $ne: badgeType } },
-            { $push: { badges: { type: badgeType, awardedAt: new Date() } } }
+            { $push: { badges: { type: badgeType, label, awardedAt: new Date() } } }
         );
     } catch (err) {
         // Badge award is non-critical — log but don't crash

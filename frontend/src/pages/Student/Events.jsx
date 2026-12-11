@@ -5,7 +5,6 @@ import { useAuth } from '../../context/AuthContext';
 import { eventService } from '../../services/eventService';
 import { bookmarkService } from '../../services/otherServices';
 import { useDebounce } from '../../hooks/useDebounce';
-import '../../styles/Student/Events.css';
 
 const CATEGORIES = ['Hackathon', 'Workshop', 'Webinar', 'Networking', 'Career Fair', 'Seminar', 'Tech Talk', 'Coding Contest', 'Other'];
 const STUDENT_CREATE_CATEGORIES = ['Hackathon', 'Coding Contest', 'Workshop', 'Other'];

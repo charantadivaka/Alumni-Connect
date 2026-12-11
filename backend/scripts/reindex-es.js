@@ -21,13 +21,44 @@ const flushBatch = async (esClient, index, batch) => {
     const res = await esClient.bulk({ operations });
     let errors = 0;
     if (res?.errors && Array.isArray(res.items)) {
-        errors = res.items.filter((it) => Boolean(it.index?.error)).length;
+        const failed = res.items.filter((it) => Boolean(it.index?.error));
+        errors = failed.length;
+        failed.slice(0, 5).forEach((it) => {
+            console.error(`[Reindex:${index}] Doc ${it.index?._id} error:`, it.index?.error?.reason || it.index?.error);
+        });
     }
 
     return {
         indexed: batch.length - errors,
         errors,
     };
+};
+
+const pruneStaleDocs = async (esClient, index, validIds) => {
+    if (!esClient || typeof esClient.search !== 'function' || typeof esClient.deleteByQuery !== 'function') {
+        return 0;
+    }
+    try {
+        let deleted = 0;
+        const { hits } = await esClient.search({
+            index,
+            body: { _source: false, size: 5000, query: { match_all: {} } },
+        });
+        const staleIds = (hits?.hits || [])
+            .map((h) => h._id)
+            .filter((id) => !validIds.has(id));
+        if (staleIds.length > 0) {
+            await esClient.deleteByQuery({
+                index,
+                body: { query: { ids: { values: staleIds } } },
+            });
+            deleted = staleIds.length;
+        }
+        return deleted;
+    } catch (err) {
+        console.warn(`[Reindex:${index}] Orphan prune skipped:`, err.message);
+        return 0;
+    }
 };
 
 /**
@@ -44,10 +75,11 @@ const reindexAll = async ({
     }
 
     const stats = {
-        users: { indexed: 0, errors: 0 },
-        jobs: { indexed: 0, errors: 0 },
+        users: { indexed: 0, errors: 0, pruned: 0 },
+        jobs: { indexed: 0, errors: 0, pruned: 0 },
     };
 
+    const userIds = new Set();
     const userCursor = UserModel.find({ role: { $ne: 'admin' } })
         .select('name company designation industry skills careerInterests department role college verificationStatus isSuspended mentorshipAvailability graduationYear rating')
         .lean()
@@ -55,7 +87,9 @@ const reindexAll = async ({
 
     let batch = [];
     for await (const user of userCursor) {
-        batch.push({ id: user._id.toString(), doc: buildUserSearchDoc(user) });
+        const id = user._id.toString();
+        userIds.add(id);
+        batch.push({ id, doc: buildUserSearchDoc(user) });
         if (batch.length >= batchSize) {
             const res = await flushBatch(esClient, 'users', batch);
             stats.users.indexed += res.indexed;
@@ -68,7 +102,9 @@ const reindexAll = async ({
         stats.users.indexed += res.indexed;
         stats.users.errors += res.errors;
     }
+    stats.users.pruned = await pruneStaleDocs(esClient, 'users', userIds);
 
+    const jobIds = new Set();
     const jobCursor = JobModel.find({})
         .select('title company description location jobType skills status')
         .lean()
@@ -76,7 +112,9 @@ const reindexAll = async ({
 
     batch = [];
     for await (const job of jobCursor) {
-        batch.push({ id: job._id.toString(), doc: buildJobSearchDoc(job) });
+        const id = job._id.toString();
+        jobIds.add(id);
+        batch.push({ id, doc: buildJobSearchDoc(job) });
         if (batch.length >= batchSize) {
             const res = await flushBatch(esClient, 'jobs', batch);
             stats.jobs.indexed += res.indexed;
@@ -89,6 +127,7 @@ const reindexAll = async ({
         stats.jobs.indexed += res.indexed;
         stats.jobs.errors += res.errors;
     }
+    stats.jobs.pruned = await pruneStaleDocs(esClient, 'jobs', jobIds);
 
     return stats;
 };

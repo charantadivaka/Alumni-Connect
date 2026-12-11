@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Sidebar } from '../../components/layout/Sidebar';
 import { adminService } from '../../services/adminService';
 import { useNavigate } from 'react-router-dom';
@@ -84,12 +84,12 @@ const ManageColleges = () => {
 
   const navigate = useNavigate();
 
-  const flash = (msg, type = 'success') => {
+  const flash = useCallback((msg, type = 'success') => {
     if (type === 'success') { setSuccess(msg); setTimeout(() => setSuccess(''), 3000); }
     else { setError(msg); setTimeout(() => setError(''), 5000); }
-  };
+  }, []);
 
-  const fetchColleges = async () => {
+  const fetchColleges = useCallback(async () => {
     setLoading(true);
     try {
       const data = await adminService.getColleges();
@@ -99,9 +99,9 @@ const ManageColleges = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [flash]);
 
-  useEffect(() => { fetchColleges(); }, []);
+  useEffect(() => { fetchColleges(); }, [fetchColleges]);
 
   const handleSave = async (form) => {
     setSaving(true);

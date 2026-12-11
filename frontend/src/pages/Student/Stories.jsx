@@ -5,7 +5,6 @@ import { Sidebar } from '../../components/layout/Sidebar';
 import { useAuth } from '../../context/AuthContext';
 import { storyService } from '../../services/eventService';
 import { bookmarkService } from '../../services/otherServices';
-import '../../styles/Student/Stories.css';
 
 const CATEGORIES = ['Interview Experience', 'Career Journey', 'Placement Story', 'Internship', 'Career Advice', 'Higher Studies', 'Other'];
 
@@ -106,7 +105,7 @@ const Stories = () => {
         else next.add(storyId);
         return next;
       });
-    } catch (err) { alert('Failed to toggle bookmark'); }
+    } catch { alert('Failed to toggle bookmark'); }
   };
 
   const handleCreate = async (e) => {

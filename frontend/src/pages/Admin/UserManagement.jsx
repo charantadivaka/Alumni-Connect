@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Sidebar } from '../../components/layout/Sidebar';
 import { adminService } from '../../services/adminService';
 import { useNavigate } from 'react-router-dom';
@@ -42,7 +42,7 @@ const UserManagement = () => {
     fetchColleges();
   }, []);
 
-  const fetchUsers = async () => {
+  const fetchUsers = useCallback(async () => {
     try {
       setLoading(true);
       const queryParams = new URLSearchParams();
@@ -67,7 +67,7 @@ const UserManagement = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [roleFilter, debouncedSearch, collegeFilter, departmentFilter, accountStatusFilter, verificationStatusFilter, sortFilter, page]);
 
   useEffect(() => {
     setPage(1);
@@ -75,7 +75,7 @@ const UserManagement = () => {
 
   useEffect(() => {
     fetchUsers();
-  }, [roleFilter, debouncedSearch, collegeFilter, departmentFilter, accountStatusFilter, verificationStatusFilter, sortFilter, page]);
+  }, [fetchUsers]);
 
   const handleSuspend = async (id) => {
     try {

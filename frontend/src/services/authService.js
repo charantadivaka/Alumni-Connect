@@ -10,7 +10,6 @@ export const authService = {
   toggle2FA:      (isEnabled)=> api.post('/auth/toggle-2fa', { isEnabled }),
   adminLogin:     (data)     => api.post('/auth/admin/login', data),
   logout:         ()         => api.post('/auth/logout'),
-  getMe:          ()         => api.get('/auth/me'),
   changePassword: (data)     => api.put('/auth/change-password', data),
 
 };

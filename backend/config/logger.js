@@ -1,8 +1,11 @@
 'use strict';
 
 const { AsyncLocalStorage } = require('async_hooks');
+const path = require('path');
 const winston = require('winston');
 const { server: serverConfig } = require('../shared/config');
+
+const LOGS_DIR = path.join(__dirname, '..', 'logs');
 
 const logContextStore = new AsyncLocalStorage();
 
@@ -28,13 +31,13 @@ const logger = winston.createLogger({
     defaultMeta: { service: 'alumni-network-backend' },
     transports: [
         new winston.transports.File({
-            filename: 'logs/error.log',
+            filename: path.join(LOGS_DIR, 'error.log'),
             level: 'error',
             maxsize: 5 * 1024 * 1024,
             maxFiles: 5,
         }),
         new winston.transports.File({
-            filename: 'logs/combined.log',
+            filename: path.join(LOGS_DIR, 'combined.log'),
             maxsize: 10 * 1024 * 1024,
             maxFiles: 5,
         }),

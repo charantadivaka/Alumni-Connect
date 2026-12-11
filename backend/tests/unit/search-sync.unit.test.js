@@ -172,8 +172,8 @@ describe('BullMQ Elasticsearch Sync Unit Suite', () => {
         });
 
         expect(stats).toEqual({
-            users: { indexed: 2, errors: 0 },
-            jobs: { indexed: 1, errors: 0 },
+            users: { indexed: 2, errors: 0, pruned: 0 },
+            jobs: { indexed: 1, errors: 0, pruned: 0 },
         });
         expect(bulkEs.bulk).toHaveBeenCalledTimes(3);
     });

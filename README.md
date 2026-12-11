@@ -58,21 +58,24 @@ Frontend runs on **http://localhost:5173** (Vite proxies `/api` → backend)
 ```
 AlumniConnect-holidays/
 ├── backend/
-│   ├── server.js           ← Express + Socket.io entry
-│   ├── config/             ← DB, Redis, Swagger, Cloudinary, Logger
-│   ├── controllers/        ← 20 business logic modules
-│   ├── models/             ← 18 Mongoose schemas
-│   ├── routes/             ← 19 API route modules
-│   ├── middleware/         ← Auth, RBAC, Validation, Error handling
-│   └── utils/              ← Tokens, Matching algorithm, Email & In-app Notifications
+│   ├── server.js           ← Express + Socket.io API entry
+│   ├── worker.js           ← BullMQ background worker entry
+│   ├── config/             ← DB, Redis, Elasticsearch, Cloudinary, Prometheus, Logger, Swagger
+│   ├── modules/            ← Modular routes, controllers & services (auth, admin, colleges, community, connections, events, interviews, jobs, match, mentorship, messages, notifications, payments, profile, referrals, resumes, bookmarks)
+│   ├── models/             ← Mongoose schemas & hooks
+│   ├── middleware/         ← Auth, RBAC, CSRF, Validation, Rate limiting, Error handling
+│   ├── shared/             ← Config, BullMQ queues/workers, Socket/WebRTC/presence/eventBus, utilities
+│   ├── scripts/            ← CLI utilities (e.g. reindex-es.js)
+│   ├── tests/              ← Jest unit & integration suites
+│   └── utils/              ← Badges, Email service, JWT generation, Matching algorithm
 ├── frontend/
 │   └── src/
-│       ├── context/        ← AuthContext, SocketContext
-│       ├── services/       ← Fetch-based API service layer
-│       ├── components/     ← Layout, Auth, UI components
+│       ├── context/        ← AuthContext, SocketContext, VideoCallContext
+│       ├── services/       ← Fetch-based API service layer + CSRF/refresh handling
+│       ├── components/     ← Layout, Auth, ChatWorkspace, UI components
 │       ├── pages/          ← Student / Alumni / Admin / Home / Shared pages
 │       └── styles/         ← Modular CSS stylesheets
-├── tests/                  ← Integration & Jest test suite
+├── tests/                  ← Docker E2E & k6 load smoke tests
 └── docker-compose.yml
 ```
 
@@ -84,7 +87,7 @@ AlumniConnect-holidays/
 |---|---|
 | `student` | Browse alumni, apply for jobs, book mentorship/interviews |
 | `alumni` | Post jobs, manage applications, mentor students |
-| `admin` | Verify alumni, manage users, view analytics |
+| `admin` | Verify alumni, manage users/colleges, view analytics |
 
 Create an admin user directly in MongoDB:
 ```js
@@ -95,9 +98,17 @@ db.users.updateOne({ email: "admin@college.edu" }, { $set: { role: "admin" } })
 
 ## 🛠 Tech Stack
 
-- **Backend**: Node.js, Express.js, MongoDB, Mongoose, Socket.io
-- **Auth**: JWT + httpOnly cookies, bcryptjs
-- **Frontend**: React 18, Vite, React Router v6
+- **Backend**: Node.js, Express.js, MongoDB, Mongoose, Redis (`ioredis`), BullMQ, Elasticsearch, Socket.io, Prometheus (`prom-client`)
+- **Auth**: JWT + httpOnly cookies (`SameSite` + double-submit CSRF), `bcrypt`
+- **Frontend**: React 19, Vite, React Router v7, Recharts, WebRTC
 - **HTTP**: Native `fetch` API (no Axios)
 - **Styling**: Vanilla CSS with custom design system
-- **Security**: helmet, express-rate-limit, express-mongo-sanitize
+- **Testing**: Jest, Supertest, Vitest, React Testing Library
+- **Security**: `helmet` (CSP), `express-rate-limit`, `express-mongo-sanitize`, Zod validation
+
+
+
+
+
+
+

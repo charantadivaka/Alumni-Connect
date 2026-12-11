@@ -13,7 +13,7 @@ const { parsePagination } = require('../../shared/utils/pagination');
 
 /** Get notifications for a user (paginated). */
 const getMyNotifications = async (userId, query) => {
-    const { limit, skip } = parsePagination(query, 20, 100);
+    const { page, limit, skip } = parsePagination(query, 20, 100);
 
     const [total, notifications] = await Promise.all([
         Notification.countDocuments({ user: userId }),
@@ -23,7 +23,12 @@ const getMyNotifications = async (userId, query) => {
             .limit(limit),
     ]);
 
-    return { notifications, total };
+    return {
+        notifications,
+        page,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+    };
 };
 
 /** Mark a specific notification as read. */

@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Sidebar } from '../../components/layout/Sidebar';
 import { referralService } from '../../services/otherServices';
-import '../../styles/Alumni/ManageReferrals.css';
 
 const BADGE = { Pending: 'badge-primary', Submitted: 'badge-success', Rejected: 'badge-danger', 'Not Available': 'badge-ghost' };
 

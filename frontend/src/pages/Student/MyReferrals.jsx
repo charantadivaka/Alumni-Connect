@@ -2,7 +2,6 @@ import { useState, useEffect } from 'react';
 import { Sidebar } from '../../components/layout/Sidebar';
 import AlumniSelector from '../../components/ui/AlumniSelector';
 import { referralService, resumeService } from '../../services/otherServices';
-import '../../styles/Student/MyReferrals.css';
 
 const BADGE = { Pending: 'badge-primary', Submitted: 'badge-success', Rejected: 'badge-danger', 'Not Available': 'badge-ghost' };
 

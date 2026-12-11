@@ -40,6 +40,20 @@ const bootstrap = async () => {
         logger.error('[Worker] Elasticsearch init failed', { error: err.message });
     }
 
+    const client = redisModule.getRedisClient();
+    if (client && !client.isDummy && client.status !== 'ready') {
+        await new Promise((resolve) => {
+            const timeout = setTimeout(resolve, 5000);
+            if (typeof client.once === 'function') {
+                client.once('ready', () => { clearTimeout(timeout); resolve(); });
+                client.once('end', () => { clearTimeout(timeout); resolve(); });
+            } else {
+                clearTimeout(timeout);
+                resolve();
+            }
+        });
+    }
+
     // Boot the BullMQ workers after ES initializes so queued search jobs find ES ready
     emailWorkerModule = require('./shared/jobs/email.worker');
     searchSyncWorkerModule = require('./shared/jobs/searchSync.worker');
