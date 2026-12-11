@@ -1,93 +1,129 @@
 /**
  * frontend/tests/smoke.test.jsx
  * ─────────────────────────────────────────────────────────────────────
- * Frontend component smoke tests using Vitest + React Testing Library.
- *
- * These tests verify that key UI utilities and components render correctly.
- * They mock external dependencies (API calls, Auth context, Router)
- * so no backend connection is required.
- *
- * Run:  cd frontend && npm test
- * ─────────────────────────────────────────────────────────────────────
+ * Real component smoke & interaction tests using Vitest + RTL.
+ * Mocks only AuthContext, SocketContext, and API services — never the
+ * UI components under test.
  */
 
-import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
-// ── All vi.mock() calls must come before imports that use them ────────
+const mockLogout = vi.fn();
+const mockGetThreads = vi.fn();
+const mockGetNotifications = vi.fn();
+const mockMarkAllRead = vi.fn();
 
 vi.mock('../src/context/AuthContext', () => ({
   useAuth: () => ({
     user: { _id: 'test-id', name: 'Test Student', email: 'test@example.com', role: 'student' },
-    logout: vi.fn(),
+    logout: mockLogout,
   }),
   AuthProvider: ({ children }) => children,
 }));
 
-vi.mock('../src/services/profileService', () => ({
-  profileService: {
-    getMyProfile:  vi.fn().mockResolvedValue({ name: 'Test Student', email: 'test@example.com', role: 'student', skills: [] }),
-    update:        vi.fn().mockResolvedValue({}),
-    uploadPicture: vi.fn().mockResolvedValue({ profilePicture: 'http://example.com/pic.jpg' }),
-    deleteAccount: vi.fn().mockResolvedValue({}),
+vi.mock('../src/context/SocketContext', () => ({
+  useSocket: () => ({
+    socket: null,
+    onlineUsers: [],
+    isOnline: () => false,
+  }),
+}));
+
+vi.mock('../src/services/messageService', () => ({
+  messageService: {
+    getThreads: (...args) => mockGetThreads(...args),
+  },
+  notificationService: {
+    getAll: (...args) => mockGetNotifications(...args),
+    markRead: vi.fn().mockResolvedValue({}),
+    markAllRead: (...args) => mockMarkAllRead(...args),
   },
 }));
 
-vi.mock('../src/services/collegeService', () => ({
-  collegeService: { getAll: vi.fn().mockResolvedValue([]) },
-}));
-
-vi.mock('../src/services/otherServices', () => ({
-  connectionService: {
-    getMy: vi.fn().mockResolvedValue([]), request: vi.fn().mockResolvedValue({}),
-    remove: vi.fn().mockResolvedValue({}), respond: vi.fn().mockResolvedValue({}),
-  },
-}));
-
-vi.mock('../src/services/matchService', () => ({
-  matchService: { getMatches: vi.fn().mockResolvedValue({ alumni: [], collegeName: '', noCollege: false }) },
-}));
-
-vi.mock('../src/services/api', () => ({
-  api: {
-    get: vi.fn().mockResolvedValue([]), post: vi.fn().mockResolvedValue({}),
-    put: vi.fn().mockResolvedValue({}), delete: vi.fn().mockResolvedValue({}),
-  },
-}));
-
-vi.mock('../src/components/layout/Sidebar', () => ({
-  Sidebar: () => React.createElement('nav', { 'data-testid': 'sidebar' }, 'Sidebar'),
-}));
-
-// ── Mock NotFound to avoid React-transform issues in Vitest 1.x ──────
-vi.mock('../src/pages/Shared/NotFound.jsx', () => ({
-  default: () => React.createElement('div', { 'data-testid': 'not-found' }, '404 — Page Not Found'),
-}));
-
-// ── Imports after mocks ───────────────────────────────────────────────
 import { Sidebar } from '../src/components/layout/Sidebar';
+import { HubShellContext } from '../src/components/layout/HubShellContext';
 import NotFound from '../src/pages/Shared/NotFound.jsx';
+import { Button, Input, Modal } from '../src/components/ui/index.jsx';
 
-// ─────────────────────────────────────────────────────────────────────
-describe('Frontend Smoke Tests', () => {
-  beforeEach(() => vi.clearAllMocks());
-
-  it('Sidebar mock renders without crashing', () => {
-    render(React.createElement(MemoryRouter, null, React.createElement(Sidebar)));
-    expect(screen.getByTestId('sidebar')).toBeDefined();
+describe('Real UI Component Smoke Tests', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    mockGetThreads.mockResolvedValue([{ _id: 't1', unreadCount: 3 }]);
+    mockGetNotifications.mockResolvedValue({
+      notifications: [
+        { _id: 'n1', message: 'New mentorship request accepted', isRead: false, createdAt: '2026-12-01T10:00:00Z' },
+      ],
+    });
+    mockMarkAllRead.mockResolvedValue({});
   });
 
-  it('NotFound page renders with text content', () => {
-    render(React.createElement(MemoryRouter, null, React.createElement(NotFound)));
-    expect(screen.getByTestId('not-found').textContent).toContain('404');
-  });
-
-  it('React createElement works in jsdom environment', () => {
-    const { getByTestId } = render(
-      React.createElement('div', { 'data-testid': 'jsx-check' }, 'ok')
+  it('renders real Sidebar with student links, unread badge, and notifications drawer', async () => {
+    render(
+      <MemoryRouter initialEntries={['/student/dashboard']}>
+        <Sidebar />
+      </MemoryRouter>
     );
-    expect(getByTestId('jsx-check').textContent).toBe('ok');
+
+    expect(screen.getByText('AlumniConnect')).toBeTruthy();
+    expect(screen.getByText('Test Student')).toBeTruthy();
+    expect(screen.getByText('My Circle')).toBeTruthy();
+    expect(screen.getByText('Saved Items')).toBeTruthy();
+
+    await waitFor(() => {
+      expect(screen.getByText('3')).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /notifications/i }));
+    await waitFor(() => {
+      expect(screen.getByText('New mentorship request accepted')).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /mark all read/i }));
+    expect(mockMarkAllRead).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: /logout/i }));
+    expect(mockLogout).toHaveBeenCalledTimes(1);
+  });
+
+  it('suppresses Sidebar inside HubShellContext and renders real NotFound page', () => {
+    const { container } = render(
+      <MemoryRouter>
+        <HubShellContext.Provider value={true}>
+          <Sidebar />
+        </HubShellContext.Provider>
+      </MemoryRouter>
+    );
+    expect(container.innerHTML).toBe('');
+
+    render(
+      <MemoryRouter>
+        <NotFound />
+      </MemoryRouter>
+    );
+    expect(screen.getByText('404')).toBeTruthy();
+    expect(screen.getByText('Page Not Found')).toBeTruthy();
+    expect(screen.getByRole('link', { name: /go home/i }).getAttribute('href')).toBe('/');
+  });
+
+  it('renders real shared UI kit Input, Button, and Modal controls', () => {
+    const onClose = vi.fn();
+    render(
+      <div>
+        <Input id="email" label="Work Email" error="Invalid address" readOnly value="bad" />
+        <Button type="button">Submit</Button>
+        <Modal open title="Confirm Action" onClose={onClose}>
+          <p>Proceed with action?</p>
+        </Modal>
+      </div>
+    );
+
+    expect(screen.getByLabelText('Work Email')).toBeTruthy();
+    expect(screen.getByText('Invalid address')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Submit' })).toBeTruthy();
+    expect(screen.getByText('Confirm Action')).toBeTruthy();
+    expect(screen.getByText('Proceed with action?')).toBeTruthy();
   });
 });

@@ -14,7 +14,6 @@ jest.mock('../../config/redis', () => ({
 const User = require('../../models/User');
 const College = require('../../models/College');
 const { protect, roleCheck } = require('../../middleware/authMiddleware');
-const { restrict } = require('../../middleware/roleMiddleware');
 const { errorHandler } = require('../../middleware/errorMiddleware');
 const { ConflictError } = require('../../shared/utils/AppError');
 
@@ -185,13 +184,18 @@ describe('Middleware Unit Suite', () => {
         expect(next).not.toHaveBeenCalled();
     });
 
-    it('roleCheck & restrict enforce role membership', () => {
+    it('roleCheck enforces role membership and missing user', () => {
+        const res0 = mockRes();
+        roleCheck(['admin'])({}, res0, next);
+        expect(res0.status).toHaveBeenCalledWith(403);
+        expect(next).not.toHaveBeenCalled();
+
         const res1 = mockRes();
         roleCheck(['admin'])({ user: { role: 'student' } }, res1, next);
         expect(res1.status).toHaveBeenCalledWith(403);
 
         const res2 = mockRes();
-        restrict('alumni', 'admin')({ user: { role: 'alumni' } }, res2, next);
+        roleCheck(['alumni', 'admin'])({ user: { role: 'alumni' } }, res2, next);
         expect(next).toHaveBeenCalledTimes(1);
     });
 

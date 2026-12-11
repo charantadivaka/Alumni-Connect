@@ -39,11 +39,9 @@ const collegeSchema = new mongoose.Schema({
     },
     razorpayOrderId: {
         type: String,
-        default: null,
     },
     razorpayPaymentId: {
         type: String,
-        default: null,
     },
     
     // ── Subscription Details ─────────────────────────────────────────────
@@ -76,7 +74,13 @@ const collegeSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 collegeSchema.index({ name: 1 }, { unique: true, collation: { locale: 'en', strength: 2 } });
-collegeSchema.index({ razorpayOrderId: 1 }, { unique: true, sparse: true });
-collegeSchema.index({ razorpayPaymentId: 1 }, { unique: true, sparse: true });
+collegeSchema.index(
+    { razorpayOrderId: 1 },
+    { unique: true, partialFilterExpression: { razorpayOrderId: { $type: 'string' } } }
+);
+collegeSchema.index(
+    { razorpayPaymentId: 1 },
+    { unique: true, partialFilterExpression: { razorpayPaymentId: { $type: 'string' } } }
+);
 
 module.exports = mongoose.model('College', collegeSchema);

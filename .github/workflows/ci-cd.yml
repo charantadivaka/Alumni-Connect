@@ -47,6 +47,10 @@ jobs:
         working-directory: backend
         run: npm ci
 
+      - name: Audit backend production dependencies
+        working-directory: backend
+        run: npm audit --omit=dev --audit-level=high
+
       - name: Run full backend suite with coverage threshold
         working-directory: backend
         env:
@@ -85,6 +89,10 @@ jobs:
         working-directory: frontend
         run: npm ci
 
+      - name: Audit frontend production dependencies
+        working-directory: frontend
+        run: npm audit --omit=dev --audit-level=high
+
       - name: Lint frontend
         working-directory: frontend
         run: npm run lint
@@ -113,7 +121,6 @@ jobs:
     env:
       JWT_SECRET: ${{ secrets.JWT_SECRET || 'ci-e2e-jwt-secret-minimum-32-characters-long' }}
       ADMIN_PASSWORD_HASH: ${{ secrets.ADMIN_PASSWORD_HASH || '$2b$12$abcdefghijklmnopqrstuuABCDEFGHIJKLMNOPQRSTUVWXYZ01234' }}
-      RATE_LIMIT_MAX: "20000"
 
     steps:
       - name: Checkout code
@@ -131,7 +138,6 @@ jobs:
           cat > .env << 'EOF'
           JWT_SECRET=${{ secrets.JWT_SECRET || 'ci-e2e-jwt-secret-minimum-32-characters-long' }}
           ADMIN_PASSWORD_HASH=${{ secrets.ADMIN_PASSWORD_HASH || '$2b$12$abcdefghijklmnopqrstuuABCDEFGHIJKLMNOPQRSTUVWXYZ01234' }}
-          RATE_LIMIT_MAX=20000
           EOF
 
       - name: Build and boot Docker Compose stack

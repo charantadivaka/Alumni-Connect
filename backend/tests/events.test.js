@@ -11,27 +11,16 @@
 
 const request = require('supertest');
 const express = require('express');
-const mongoose = require('mongoose');
-const eventRoutes = require('../modules/events/event.routes');
+const cookieParser = require('cookie-parser');
+const jwt = require('jsonwebtoken');
+const College = require('../models/College');
 const User = require('../models/User');
 const Event = require('../models/Event');
 
-// ── Mocks ─────────────────────────────────────────────────────────────────────
-// Mock auth: inject req.user based on Authorization header
-jest.mock('../middleware/authMiddleware', () => ({
-    protect: (req, res, next) => {
-        if (!req.headers.authorization) {
-            return res.status(401).json({ message: 'Not authorized' });
-        }
-        req.user = JSON.parse(req.headers.authorization);
-        next();
-    },
-    roleCheck: () => (req, res, next) => next(),
-}));
-
-// Role middleware is the real one (we want to test it works end-to-end)
+// ── Mocks (external infra only — real authMiddleware.protect runs end-to-end) ─
 // Redis: bypass caching and invalidation
 jest.mock('../config/redis', () => ({
+    getRedisClient: () => ({ isDummy: true }),
     invalidatePattern: jest.fn().mockResolvedValue(null),
     cacheMiddleware: () => (req, res, next) => next(),
 }));
@@ -41,41 +30,61 @@ jest.mock('../utils/badgeService', () => ({
     checkAndAwardBadges: jest.fn().mockResolvedValue(null),
 }));
 
+const eventRoutes = require('../modules/events/event.routes');
+
 // ── App setup ─────────────────────────────────────────────────────────────────
 const app = express();
 app.use(express.json());
+app.use(cookieParser());
 app.use('/api/events', eventRoutes);
 app.use(require('../middleware/errorMiddleware').errorHandler);
 
+const signToken = (user) =>
+    `Bearer ${jwt.sign({ id: user._id.toString(), role: user.role }, process.env.JWT_SECRET, { expiresIn: '15m' })}`;
+
 // ─────────────────────────────────────────────────────────────────────────────
 describe('Events API Integration Tests', () => {
-    let student, alumni, adminUser;
+    let student, alumni, adminUser, activeCollege;
 
-    const authHeader = (user) =>
-        JSON.stringify({ _id: user._id.toString(), role: user.role, college: user.college });
+    const authHeader = (user) => signToken(user);
 
     beforeEach(async () => {
+        activeCollege = await College.create({
+            name: 'Events Test University',
+            rollNumberPattern: '^ETU\\d{3}$',
+            exampleFormat: 'ETU001',
+            isActive: true,
+            subscriptionStatus: 'Active',
+        });
         student = await User.create({
             name: 'Eve Student',
             email: 'eve@test.com',
             password: 'pass123',
             role: 'student',
-            collegeRollNumber: 'ROLL-E-001',
+            college: activeCollege._id,
+            collegeRollNumber: 'ETU001',
         });
         alumni = await User.create({
             name: 'Al Umni',
             email: 'al@test.com',
             password: 'pass123',
             role: 'alumni',
-            collegeRollNumber: 'ROLL-E-002',
+            college: activeCollege._id,
+            collegeRollNumber: 'ETU002',
+            verificationStatus: 'Verified',
         });
         adminUser = await User.create({
             name: 'Admin User',
             email: 'admin@test.com',
             password: 'pass123',
             role: 'admin',
-            collegeRollNumber: 'ROLL-E-003',
+            collegeRollNumber: 'ETU003',
         });
+    });
+
+    it('should reject unauthenticated requests via real protect middleware', async () => {
+        const res = await request(app).get('/api/events');
+        expect(res.status).toBe(401);
     });
 
     // ── GET /api/events ───────────────────────────────────────────────────────
