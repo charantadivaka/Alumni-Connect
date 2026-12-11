@@ -21,7 +21,7 @@ const requestSession = async (req, res, next) => {
 
 const getMySessions = async (req, res, next) => {
     try {
-        const sessions = await mentorshipService.getMySessions(req.user);
+        const sessions = await mentorshipService.getMySessions(req.user, req.query);
         sendSuccess(res, sessions);
     } catch (err) {
         next(err);

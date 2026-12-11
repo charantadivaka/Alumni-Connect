@@ -13,6 +13,7 @@ const MentorSlot = require('../../models/MentorSlot');
 const User = require('../../models/User');
 const { checkAndAwardBadges } = require('../../utils/badgeService');
 const { sendMentorshipAcceptedEmail } = require('../../utils/emailService');
+const { parsePagination } = require('../../shared/utils/pagination');
 
 /**
  * Create a new mentorship session request.
@@ -86,17 +87,28 @@ const requestSession = async (data, studentUser) => {
     return { session, alumniId };
 };
 
-/** Get all sessions for the current user (filtered by role). */
-const getMySessions = async (user) => {
+/** Get sessions for the current user (filtered by role, bounded pagination). */
+const getMySessions = async (user, query = {}) => {
     const filter = user.role === 'student'
         ? { student: user._id }
         : { alumni:  user._id };
 
-    return Mentorship.find(filter)
-        .populate('student', 'name profilePicture department skills')
-        .populate('alumni',  'name profilePicture company designation')
-        .populate('slot',    'date startTime duration')
-        .sort({ createdAt: -1 });
+    const { page, limit, skip } = parsePagination(query, 50, 100);
+    const [total, sessions] = await Promise.all([
+        Mentorship.countDocuments(filter),
+        Mentorship.find(filter)
+            .populate('student', 'name profilePicture department skills')
+            .populate('alumni',  'name profilePicture company designation')
+            .populate('slot',    'date startTime duration')
+            .sort({ createdAt: -1 })
+            .skip(skip)
+            .limit(limit),
+    ]);
+
+    if (query && (query.page !== undefined || query.limit !== undefined)) {
+        return { sessions, page, total, totalPages: Math.max(1, Math.ceil(total / limit)) };
+    }
+    return sessions;
 };
 
 /**

@@ -11,6 +11,7 @@ const User = require('../../models/User');
 const Resume = require('../../models/Resume');
 const { checkAndAwardBadges } = require('../../utils/badgeService');
 const { resolveActorContext, assertSameUserCollege, assertNotBlocked } = require('../../shared/utils/tenantGuard');
+const { parsePagination } = require('../../shared/utils/pagination');
 
 /**
  * Request a referral (student).
@@ -53,17 +54,28 @@ const requestReferral = async (data, studentUser) => {
     return { referral, alumniId };
 };
 
-/** Get referrals involving the current user. */
-const getMyReferrals = async (user) => {
+/** Get referrals involving the current user (bounded pagination). */
+const getMyReferrals = async (user, query = {}) => {
     const filter = user.role === 'student'
         ? { student: user._id }
         : { alumni:  user._id };
 
-    return Referral.find(filter)
-        .populate('student', 'name profilePicture department skills')
-        .populate('alumni', 'name profilePicture company designation')
-        .populate('resume', 'name')
-        .sort({ createdAt: -1 });
+    const { page, limit, skip } = parsePagination(query, 50, 100);
+    const [total, referrals] = await Promise.all([
+        Referral.countDocuments(filter),
+        Referral.find(filter)
+            .populate('student', 'name profilePicture department skills')
+            .populate('alumni', 'name profilePicture company designation')
+            .populate('resume', 'name')
+            .sort({ createdAt: -1 })
+            .skip(skip)
+            .limit(limit),
+    ]);
+
+    if (query && (query.page !== undefined || query.limit !== undefined)) {
+        return { referrals, page, total, totalPages: Math.max(1, Math.ceil(total / limit)) };
+    }
+    return referrals;
 };
 
 /**

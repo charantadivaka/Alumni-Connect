@@ -72,7 +72,7 @@ const deleteJob = async (req, res, next) => {
 
 const getMyJobs = async (req, res, next) => {
     try {
-        const jobs = await jobService.getMyJobs(req.user._id);
+        const jobs = await jobService.getMyJobs(req.user._id, req.query);
         sendSuccess(res, jobs);
     } catch (err) {
         next(err);

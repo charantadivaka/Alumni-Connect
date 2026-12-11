@@ -1,4 +1,5 @@
 const { z } = require('zod');
+const { isPublicHttpUrl } = require('../shared/utils/fileValidation');
 
 /**
  * Middleware that parses and validates req.body, req.query, req.params using Zod.
@@ -29,8 +30,8 @@ const validateZod = (schema) => (req, res, next) => {
 // ── Shared helpers ───────────────────────────────────────────────────────────
 const objectIdSchema = z.string().regex(/^[0-9a-fA-F]{24}$/, 'Valid ID is required');
 const safeUrlOrEmpty = z.string().refine(
-    (v) => v === '' || /^https?:\/\/.+/i.test(v),
-    { message: 'URL must start with http:// or https://' }
+    (v) => v === '' || isPublicHttpUrl(v),
+    { message: 'URL must be a valid public http:// or https:// address' }
 );
 
 // ── Rule Sets (Zod v4 Schemas) ───────────────────────────────────────────────
@@ -219,6 +220,98 @@ const validateInterviewFeedback = validateZod(z.object({
     }),
 }));
 
+const validateUpdateProfile = validateZod(z.object({
+    body: z.object({
+        name: z.string().trim().min(2, 'Name must be 2–100 characters').max(100).optional(),
+        bio: z.string().max(600, 'Bio cannot exceed 600 characters').optional(),
+        department: z.string().max(150).optional(),
+        skills: z.array(z.string().max(100)).max(50).optional(),
+        careerInterests: z.array(z.string().max(100)).max(50).optional(),
+        college: objectIdSchema.optional().nullable(),
+        collegeRollNumber: z.string().trim().max(100).optional(),
+        graduationYear: z.coerce.number().int().min(1950).max(2040).optional(),
+        company: z.string().max(200).optional(),
+        designation: z.string().max(200).optional(),
+        industry: z.string().max(150).optional(),
+        linkedin: safeUrlOrEmpty.optional(),
+        yearsOfExperience: z.coerce.number().min(0).max(80).optional(),
+        mentorshipAvailability: z.enum(['Available', 'Limited', 'Fully Booked']).optional(),
+        idProof: z.string().max(10_000_000).optional(),
+        currentYear: z.coerce.number().int().min(1).max(10).optional(),
+        gpa: z.coerce.number().min(0).max(10).optional(),
+        portfolio: z.object({
+            github: safeUrlOrEmpty.optional(),
+            portfolioUrl: safeUrlOrEmpty.optional(),
+            projects: z.array(z.object({
+                title: z.string().max(150).optional(),
+                description: z.string().max(1000).optional(),
+                link: safeUrlOrEmpty.optional(),
+                techStack: z.array(z.string().max(50)).max(20).optional(),
+            })).max(20).optional(),
+        }).optional(),
+        location: z.union([
+            z.object({
+                city: z.string().max(100).optional(),
+                country: z.string().max(100).optional(),
+                lat: z.number().min(-90).max(90).nullable().optional(),
+                lng: z.number().min(-180).max(180).nullable().optional(),
+            }),
+            z.string().max(200),
+        ]).optional(),
+    }),
+}));
+
+const validateUpdateEvent = validateZod(z.object({
+    body: z.object({
+        title: z.string().trim().min(3, 'Event title must be 3–200 characters').max(200).optional(),
+        description: z.string().trim().min(10, 'Description must be at least 10 characters').optional(),
+        date: z.string().datetime({ message: 'Valid event date is required (ISO8601)' }).optional(),
+        category: z.enum(['Webinar', 'Career Fair', 'Networking', 'Workshop', 'Hackathon', 'Seminar', 'Tech Talk', 'Coding Contest', 'Other']).optional(),
+        location: z.string().max(200).optional(),
+        link: safeUrlOrEmpty.optional(),
+        banner: z.string().max(10_000_000).optional(),
+        status: z.enum(['Active', 'Cancelled', 'Completed', 'Upcoming']).optional(),
+    }),
+}));
+
+const validateEditThread = validateZod(z.object({
+    body: z.object({
+        title: z.string().trim().min(3).max(300).optional(),
+        content: z.string().trim().min(10).optional(),
+        category: z.enum(['Career', 'Technical', 'Campus', 'General', 'Interview Tips', 'Campus Life', 'Opportunities', 'Other']).optional(),
+    }),
+}));
+
+const validateReply = validateZod(z.object({
+    body: z.object({
+        content: z.string({ error: 'Reply content is required' }).trim().min(1, 'Reply content is required').max(5000),
+    }),
+}));
+
+const validateForumReport = validateZod(z.object({
+    body: z.object({
+        replyId: objectIdSchema.optional(),
+        reason: z.string().trim().min(1, 'Report reason cannot be empty').max(1000).optional(),
+    }),
+}));
+
+const validateSaveMessage = validateZod(z.object({
+    body: z.object({
+        receiverId: objectIdSchema,
+        text: z.string().max(5000).optional(),
+        replyTo: objectIdSchema.optional().nullable(),
+        fileUrl: z.string().max(10_000_000).optional(),
+        fileType: z.string().max(150).optional(),
+        fileName: z.string().max(255).optional(),
+    }),
+}));
+
+const validateEditMessage = validateZod(z.object({
+    body: z.object({
+        text: z.string({ error: 'Message text is required' }).trim().min(1, 'Message text cannot be empty').max(5000),
+    }),
+}));
+
 module.exports = {
     validateZod,
     validateLogin,
@@ -239,4 +332,11 @@ module.exports = {
     validateCreateSlot,
     validateMentorshipFeedback,
     validateInterviewFeedback,
+    validateUpdateProfile,
+    validateUpdateEvent,
+    validateEditThread,
+    validateReply,
+    validateForumReport,
+    validateSaveMessage,
+    validateEditMessage,
 };

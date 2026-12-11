@@ -15,6 +15,7 @@ const { escapeRegex }       = require('../../shared/utils/escapeRegex');
 const { getEsClient }       = require('../../config/elasticsearch');
 const { syncToElasticsearch } = require('../../shared/services/searchSync');
 const { parsePagination }     = require('../../shared/utils/pagination');
+const { DESCRIPTION_FILE_MIMES, validateOptionalAsset } = require('../../shared/utils/fileValidation');
 
 const JOB_CACHE_PATTERN = '__express__:*:/api/jobs*';
 
@@ -158,6 +159,14 @@ const getJobById = async (id, requestingUser = null) => {
  * Enforces that alumni can only post for their own company.
  */
 const createJob = async (data, user) => {
+    if (data.descriptionFile) {
+        validateOptionalAsset(data.descriptionFile, {
+            allowedMimes: DESCRIPTION_FILE_MIMES,
+            maxBytes: 5 * 1024 * 1024,
+            label: 'Description file',
+        });
+    }
+
     if (user.role === 'alumni') {
         if (!user.company) {
             throw Object.assign(
@@ -181,6 +190,14 @@ const createJob = async (data, user) => {
 
 /** Update an existing job — only the owner or admin can update. */
 const updateJob = async (jobId, data, user) => {
+    if (data.descriptionFile) {
+        validateOptionalAsset(data.descriptionFile, {
+            allowedMimes: DESCRIPTION_FILE_MIMES,
+            maxBytes: 5 * 1024 * 1024,
+            label: 'Description file',
+        });
+    }
+
     const job = await Job.findById(jobId);
     if (!job) throw Object.assign(new Error('Job not found'), { statusCode: 404 });
 
@@ -239,22 +256,35 @@ const deleteJob = async (jobId, user) => {
     await invalidatePattern(JOB_CACHE_PATTERN);
 };
 
-/** Get jobs posted by the current user with application counts. */
-const getMyJobs = async (userId) => {
-    const myJobs = await Job.find({ postedBy: userId }).lean().sort({ createdAt: -1 });
-    const jobIds = myJobs.map(j => j._id);
-    
-    const counts = await JobApplication.aggregate([
-        { $match: { job: { $in: jobIds } } },
-        { $group: { _id: '$job', count: { $sum: 1 } } }
+/** Get jobs posted by the current user with application counts (bounded pagination). */
+const getMyJobs = async (userId, query = {}) => {
+    const { page, limit, skip } = parsePagination(query, 50, 100);
+    const filter = { postedBy: userId };
+
+    const [total, myJobs] = await Promise.all([
+        Job.countDocuments(filter),
+        Job.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
     ]);
-    
+    const jobIds = myJobs.map(j => j._id);
+
+    const counts = jobIds.length > 0
+        ? await JobApplication.aggregate([
+            { $match: { job: { $in: jobIds } } },
+            { $group: { _id: '$job', count: { $sum: 1 } } }
+        ])
+        : [];
+
     const countMap = counts.reduce((acc, curr) => ({ ...acc, [curr._id]: curr.count }), {});
-    
-    return myJobs.map(j => ({
+
+    const jobs = myJobs.map(j => ({
         ...j,
         applicationCount: countMap[j._id] || 0
     }));
+
+    if (query && (query.page !== undefined || query.limit !== undefined)) {
+        return { jobs, page, total, totalPages: Math.max(1, Math.ceil(total / limit)) };
+    }
+    return jobs;
 };
 
 /** Duplicate an existing job (owner or admin). Strips moderation reports. */
@@ -311,16 +341,18 @@ const updateJobStatus = async (jobId, actorOrId, newStatus) => {
 const reportJob = async (jobId, userId, reason) => {
     if (!reason) throw Object.assign(new Error('Report reason is required'), { statusCode: 400 });
 
-    const job = await Job.findById(jobId);
+    const job = await Job.findById(jobId).select('_id');
     if (!job) throw Object.assign(new Error('Job not found'), { statusCode: 404 });
 
-    const alreadyReported = job.reports.some(r => r.reportedBy.toString() === userId.toString());
-    if (alreadyReported) {
+    const updated = await Job.findOneAndUpdate(
+        { _id: jobId, 'reports.reportedBy': { $ne: userId } },
+        { $push: { reports: { reportedBy: userId, reason } } },
+        { new: true }
+    );
+    if (!updated) {
         throw Object.assign(new Error('You have already reported this job'), { statusCode: 400 });
     }
 
-    job.reports.push({ reportedBy: userId, reason });
-    await job.save();
     await invalidatePattern(JOB_CACHE_PATTERN);
 };
 

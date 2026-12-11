@@ -118,7 +118,11 @@ describe('Task 3.1 — Tenant Isolation, Public Allowlists & Scoped Roll Numbers
         expect(eventSelectMock).toHaveBeenCalledWith('-reports');
 
         // Cross-college RSVP rejected with 403
-        Event.findById.mockResolvedValue({ _id: 'ev_B', college: 'col_B', isActive: true, rsvps: [] });
+        Event.findById.mockReturnValueOnce({
+            select: jest.fn().mockReturnValue({
+                lean: jest.fn().mockResolvedValue({ _id: 'ev_B', college: 'col_B', isActive: true }),
+            }),
+        });
         await expect(eventService.rsvpEvent('ev_B', userA)).rejects.toMatchObject({ statusCode: 403 });
 
         // Forum thread list & getThreadById exclude reports & enforce college boundary
@@ -146,7 +150,11 @@ describe('Task 3.1 — Tenant Isolation, Public Allowlists & Scoped Roll Numbers
         await expect(forumService.getThreadById('th_B', userA)).rejects.toMatchObject({ statusCode: 403 });
 
         // Cross-college story like rejected with 403
-        Story.findById.mockResolvedValue({ _id: 'st_B', college: 'col_B', isPublished: true, likes: [] });
+        Story.findById.mockReturnValueOnce({
+            select: jest.fn().mockReturnValue({
+                lean: jest.fn().mockResolvedValue({ _id: 'st_B', college: 'col_B', isPublished: true }),
+            }),
+        });
         await expect(storyService.likeStory('st_B', userA)).rejects.toMatchObject({ statusCode: 403 });
     });
 

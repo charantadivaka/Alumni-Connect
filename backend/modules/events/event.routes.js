@@ -11,7 +11,7 @@ router.use(protect);
 router.get('/', eventController.getEvents); // Now protected
 
 router.post('/', validate.validateCreateEvent, eventController.createEvent);
-router.put('/:id', eventController.updateEvent);
+router.put('/:id', validate.validateUpdateEvent, eventController.updateEvent);
 router.put('/:id/rsvp', eventController.rsvpEvent);
 router.delete('/:id', eventController.deleteEvent);
 router.post('/:id/report', eventController.reportEvent);

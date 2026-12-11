@@ -5,7 +5,7 @@ const { sendSuccess } = require('../../shared/utils/response');
 
 const getThreads = async (req, res, next) => {
     try {
-        const threads = await messageService.getThreads(req.user._id);
+        const threads = await messageService.getThreads(req.user._id, req.query);
         sendSuccess(res, threads);
     } catch (err) {
         next(err);
@@ -14,7 +14,8 @@ const getThreads = async (req, res, next) => {
 
 const getConversation = async (req, res, next) => {
     try {
-        const messages = await messageService.getConversation(req.user._id, req.params.userId);
+        const { limit, before } = req.query;
+        const messages = await messageService.getConversation(req.user._id, req.params.userId, limit, before);
         sendSuccess(res, messages);
     } catch (err) {
         next(err);

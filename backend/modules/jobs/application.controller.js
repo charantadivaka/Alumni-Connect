@@ -24,7 +24,7 @@ const applyForJob = async (req, res, next) => {
 
 const getMyApplications = async (req, res, next) => {
     try {
-        const applications = await applicationService.getMyApplications(req.user._id);
+        const applications = await applicationService.getMyApplications(req.user._id, req.query);
         sendSuccess(res, applications);
     } catch (err) {
         next(err);
@@ -33,7 +33,7 @@ const getMyApplications = async (req, res, next) => {
 
 const getJobApplications = async (req, res, next) => {
     try {
-        const applications = await applicationService.getJobApplications(req.params.jobId, req.user);
+        const applications = await applicationService.getJobApplications(req.params.jobId, req.user, req.query);
         sendSuccess(res, applications);
     } catch (err) {
         next(err);
@@ -42,7 +42,7 @@ const getJobApplications = async (req, res, next) => {
 
 const getAlumniApplications = async (req, res, next) => {
     try {
-        const applications = await applicationService.getAlumniApplications(req.user._id);
+        const applications = await applicationService.getAlumniApplications(req.user._id, req.query);
         sendSuccess(res, applications);
     } catch (err) {
         next(err);

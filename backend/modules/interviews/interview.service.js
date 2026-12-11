@@ -9,6 +9,7 @@
 const MockInterview = require('../../models/MockInterview');
 const MentorSlot = require('../../models/MentorSlot');
 const User = require('../../models/User');
+const { parsePagination } = require('../../shared/utils/pagination');
 
 /**
  * Book a mock interview slot.
@@ -68,17 +69,28 @@ const bookInterview = async (data, studentUser) => {
     return { interview, alumniId };
 };
 
-/** Get interviews involving the current user. */
-const getMyInterviews = async (user) => {
+/** Get interviews involving the current user (bounded pagination). */
+const getMyInterviews = async (user, query = {}) => {
     const filter = user.role === 'student'
         ? { student: user._id }
         : { alumni:  user._id };
 
-    return MockInterview.find(filter)
-        .populate('student', 'name profilePicture department')
-        .populate('alumni',  'name profilePicture company designation')
-        .populate('slot', 'date startTime duration')
-        .sort({ createdAt: -1 });
+    const { page, limit, skip } = parsePagination(query, 50, 100);
+    const [total, interviews] = await Promise.all([
+        MockInterview.countDocuments(filter),
+        MockInterview.find(filter)
+            .populate('student', 'name profilePicture department')
+            .populate('alumni',  'name profilePicture company designation')
+            .populate('slot', 'date startTime duration')
+            .sort({ createdAt: -1 })
+            .skip(skip)
+            .limit(limit),
+    ]);
+
+    if (query && (query.page !== undefined || query.limit !== undefined)) {
+        return { interviews, page, total, totalPages: Math.max(1, Math.ceil(total / limit)) };
+    }
+    return interviews;
 };
 
 /**

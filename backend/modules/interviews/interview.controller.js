@@ -21,7 +21,7 @@ const bookInterview = async (req, res, next) => {
 
 const getMyInterviews = async (req, res, next) => {
     try {
-        const interviews = await interviewService.getMyInterviews(req.user);
+        const interviews = await interviewService.getMyInterviews(req.user, req.query);
         sendSuccess(res, interviews);
     } catch (err) {
         next(err);

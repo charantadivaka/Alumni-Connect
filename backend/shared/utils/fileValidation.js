@@ -15,6 +15,58 @@ const IMAGE_MIMES = [
     'image/gif',
 ];
 
+const ID_PROOF_MIMES = [...IMAGE_MIMES, 'application/pdf'];
+const DESCRIPTION_FILE_MIMES = [...IMAGE_MIMES, ...RESUME_MIMES];
+
+const isBlockedInternalHost = (hostname) => {
+    const h = String(hostname || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+    if (!h) return true;
+    if (h === 'localhost' || h === '0.0.0.0' || h === '::1' || h.endsWith('.local') || h.endsWith('.internal')) {
+        return true;
+    }
+    const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+    if (ipv4) {
+        const [, a, b] = ipv4.map(Number);
+        if (a === 10 || a === 127 || a === 0) return true;
+        if (a === 169 && b === 254) return true;
+        if (a === 192 && b === 168) return true;
+        if (a === 172 && b >= 16 && b <= 31) return true;
+    }
+    if (h.startsWith('fc') || h.startsWith('fd') || h.startsWith('fe80:')) return true;
+    return false;
+};
+
+const isPublicHttpUrl = (val) => {
+    if (!val || typeof val !== 'string') return false;
+    try {
+        const parsed = new URL(val.trim());
+        if (!['http:', 'https:'].includes(parsed.protocol)) return false;
+        return !isBlockedInternalHost(parsed.hostname);
+    } catch {
+        return false;
+    }
+};
+
+/**
+ * Validate optional asset field (base64 data URI via magic bytes, or safe external HTTP/HTTPS URL).
+ */
+const validateOptionalAsset = (value, { allowedMimes, maxBytes, label = 'File', allowHttpUrl = true }) => {
+    if (value === undefined || value === null || value === '') return;
+    if (typeof value !== 'string') {
+        throw new BadRequestError(`Invalid ${label.toLowerCase()} format.`);
+    }
+    const trimmed = value.trim();
+    if (!trimmed) return;
+    if (/^data:/i.test(trimmed)) {
+        validateBase64File(trimmed, { allowedMimes, maxBytes, label });
+        return;
+    }
+    if (allowHttpUrl && isPublicHttpUrl(trimmed)) {
+        return;
+    }
+    throw new BadRequestError(`Invalid ${label.toLowerCase()} URL or base64 data URI.`);
+};
+
 const startsWithBytes = (buf, bytes, offset = 0) => {
     if (!buf || buf.length < offset + bytes.length) return false;
     for (let i = 0; i < bytes.length; i++) {
@@ -101,5 +153,9 @@ const validateBase64File = (dataUri, { allowedMimes, maxBytes, label = 'File' })
 module.exports = {
     RESUME_MIMES,
     IMAGE_MIMES,
+    ID_PROOF_MIMES,
+    DESCRIPTION_FILE_MIMES,
+    isPublicHttpUrl,
     validateBase64File,
+    validateOptionalAsset,
 };

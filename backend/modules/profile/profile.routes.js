@@ -10,7 +10,7 @@ router.use(protect);
 
 router.get('/my-profile', profileController.getMyProfile);
 router.get('/:id', profileController.getProfileById);
-router.put('/', profileController.updateProfile);
+router.put('/', validate.validateUpdateProfile, profileController.updateProfile);
 router.post('/upload-picture', profileController.uploadProfilePicture);
 router.delete('/', profileController.deleteAccount);
 

@@ -21,7 +21,7 @@ const requestReferral = async (req, res, next) => {
 
 const getMyReferrals = async (req, res, next) => {
     try {
-        const referrals = await referralService.getMyReferrals(req.user);
+        const referrals = await referralService.getMyReferrals(req.user, req.query);
         sendSuccess(res, referrals);
     } catch (err) {
         next(err);

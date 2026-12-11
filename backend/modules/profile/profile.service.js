@@ -12,7 +12,7 @@ const College = require('../../models/College');
 const { invalidatePattern } = require('../../config/redis');
 const { cloudinary: cloudinaryConfig } = require('../../shared/config');
 const { syncToElasticsearch, buildUserSearchDoc } = require('../../shared/services/searchSync');
-const { IMAGE_MIMES, validateBase64File } = require('../../shared/utils/fileValidation');
+const { IMAGE_MIMES, ID_PROOF_MIMES, validateBase64File, validateOptionalAsset } = require('../../shared/utils/fileValidation');
 const { resolveActorContext, assertSameUserCollege, assertNotBlocked } = require('../../shared/utils/tenantGuard');
 
 const MATCH_CACHE_PATTERN = '__express__:*:/api/match*';
@@ -82,37 +82,61 @@ const updateProfile = async (userId, updates) => {
         }
     }
 
-    // Validate roll number against new college's pattern if college is changing
-    if (safeUpdates.college) {
-        const collegeDoc = await College.findById(safeUpdates.college);
-        if (!collegeDoc) throw Object.assign(new Error('Selected college not found'), { statusCode: 400 });
+    if (safeUpdates.idProof) {
+        validateOptionalAsset(safeUpdates.idProof, {
+            allowedMimes: ID_PROOF_MIMES,
+            maxBytes: Math.floor(4 * 1024 * 1024),
+            label: 'ID proof',
+        });
+    }
 
+    // Validate roll number against selected or stored college pattern
+    if (safeUpdates.college || safeUpdates.collegeRollNumber !== undefined) {
         const currentUser = await User.findById(userId);
-        const rollToTest  = (safeUpdates.collegeRollNumber || currentUser.collegeRollNumber || '').trim();
+        const targetCollegeId = safeUpdates.college || currentUser?.college;
 
-        const { compileSafePattern } = require('../../shared/utils/safeRegex');
-        const pattern = compileSafePattern(collegeDoc.rollNumberPattern);
-        if (!pattern) {
-            console.error(`[ProfileService] Malformed rollNumberPattern for college ${collegeDoc._id}`);
-        } else if (!pattern.test(rollToTest)) {
-            throw Object.assign(
-                new Error(
-                    `Your roll number "${rollToTest}" doesn't match the ${collegeDoc.name} format. ` +
-                    `Expected: ${collegeDoc.exampleFormat}` +
-                    (collegeDoc.patternDescription ? ` — ${collegeDoc.patternDescription}` : '')
-                ),
-                { statusCode: 400 }
-            );
+        if (targetCollegeId) {
+            const collegeDoc = await College.findById(targetCollegeId);
+            if (!collegeDoc) throw Object.assign(new Error('Selected college not found'), { statusCode: 400 });
+
+            const rollToTest = (
+                safeUpdates.collegeRollNumber !== undefined
+                    ? safeUpdates.collegeRollNumber
+                    : currentUser?.collegeRollNumber || ''
+            ).trim();
+
+            const { compileSafePattern } = require('../../shared/utils/safeRegex');
+            const pattern = compileSafePattern(collegeDoc.rollNumberPattern);
+            if (!pattern) {
+                console.error(`[ProfileService] Malformed rollNumberPattern for college ${collegeDoc._id}`);
+            } else if (!pattern.test(rollToTest)) {
+                throw Object.assign(
+                    new Error(
+                        `Your roll number "${rollToTest}" doesn't match the ${collegeDoc.name} format. ` +
+                        `Expected: ${collegeDoc.exampleFormat}` +
+                        (collegeDoc.patternDescription ? ` — ${collegeDoc.patternDescription}` : '')
+                    ),
+                    { statusCode: 400 }
+                );
+            }
         }
     }
 
-    const user = await User.findByIdAndUpdate(
-        userId,
-        { $set: safeUpdates },
-        { new: true, runValidators: true }
-    )
-        .populate('college', 'name rollNumberPattern exampleFormat patternDescription')
-        .select('-password');
+    let user;
+    try {
+        user = await User.findByIdAndUpdate(
+            userId,
+            { $set: safeUpdates },
+            { new: true, runValidators: true }
+        )
+            .populate('college', 'name rollNumberPattern exampleFormat patternDescription')
+            .select('-password');
+    } catch (err) {
+        if (err?.code === 11000) {
+            throw Object.assign(new Error('Roll number already registered for this college'), { statusCode: 400 });
+        }
+        throw err;
+    }
 
     if (user && user.role !== 'admin') {
         syncToElasticsearch('users', user._id, buildUserSearchDoc(user)).catch(() => {});

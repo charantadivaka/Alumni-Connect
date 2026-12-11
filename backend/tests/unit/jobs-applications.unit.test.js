@@ -56,8 +56,13 @@ describe('Task 2.2 Jobs & Applications Reliability Unit Suite (HIGH-12)', () => 
     });
 
     it('getMyApplications populates Job status instead of nonexistent isActive field', async () => {
+        JobApplication.countDocuments.mockResolvedValue(0);
         const secondPopulate = jest.fn().mockReturnValue({
-            sort: jest.fn().mockResolvedValue([]),
+            sort: jest.fn().mockReturnValue({
+                skip: jest.fn().mockReturnValue({
+                    limit: jest.fn().mockResolvedValue([]),
+                }),
+            }),
         });
         const firstPopulate = jest.fn().mockReturnValue({ populate: secondPopulate });
         JobApplication.find.mockReturnValue({ populate: firstPopulate });

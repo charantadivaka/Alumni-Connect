@@ -11,44 +11,55 @@ const Connection = require('../../models/Connection');
 const User = require('../../models/User');
 const mongoose = require('mongoose');
 const { BadRequestError, ForbiddenError, NotFoundError } = require('../../shared/utils/AppError');
+const { IMAGE_MIMES, isPublicHttpUrl, validateBase64File } = require('../../shared/utils/fileValidation');
+const { parsePagination } = require('../../shared/utils/pagination');
 
-const isSafeAttachmentUrl = (url) => {
-    if (!url) return true;
-    if (typeof url !== 'string') return false;
-    return (
-        /^https?:\/\/.+/i.test(url) ||
-        /^data:image\/(jpeg|png|webp|gif);base64,/i.test(url) ||
-        /^data:application\/pdf;base64,/i.test(url)
-    );
+const MAX_ATTACHMENT_BYTES = Math.floor(4 * 1024 * 1024);
+const ATTACHMENT_MIMES = [...IMAGE_MIMES, 'application/pdf'];
+
+const validateMessageAttachment = (url) => {
+    if (!url) return;
+    if (typeof url !== 'string') {
+        throw new BadRequestError('Unsupported or unsafe attachment URL.');
+    }
+    const trimmed = url.trim();
+    if (!trimmed) return;
+    if (/^data:/i.test(trimmed)) {
+        validateBase64File(trimmed, {
+            allowedMimes: ATTACHMENT_MIMES,
+            maxBytes: MAX_ATTACHMENT_BYTES,
+            label: 'Attachment',
+        });
+        return;
+    }
+    if (!isPublicHttpUrl(trimmed)) {
+        throw new BadRequestError('Unsupported or unsafe attachment URL.');
+    }
 };
 
-/** Get all conversation threads for current user (aggregated). */
-const getThreads = async (userId) => {
-    const threads = await Message.aggregate([
+/** Get conversation threads for current user (bounded pagination). */
+const getThreads = async (userId, query = {}) => {
+    const { page, limit, skip } = parsePagination(query, 50, 100);
+    const uid = new mongoose.Types.ObjectId(userId);
+
+    const basePipeline = [
         {
             $match: {
-                $or: [
-                    { sender: new mongoose.Types.ObjectId(userId) },
-                    { receiver: new mongoose.Types.ObjectId(userId) },
-                ],
-                deletedBy: { $ne: new mongoose.Types.ObjectId(userId) }
+                $or: [{ sender: uid }, { receiver: uid }],
+                deletedBy: { $ne: uid },
             },
         },
         { $sort: { createdAt: -1 } },
         {
             $group: {
                 _id: {
-                    $cond: [
-                        { $eq: ['$sender', new mongoose.Types.ObjectId(userId)] },
-                        '$receiver',
-                        '$sender',
-                    ],
+                    $cond: [{ $eq: ['$sender', uid] }, '$receiver', '$sender'],
                 },
                 lastMessage: { $first: '$$ROOT' },
                 unreadCount: {
                     $sum: {
                         $cond: [
-                            { $and: [{ $eq: ['$receiver', new mongoose.Types.ObjectId(userId)] }, { $eq: ['$isRead', false] }] },
+                            { $and: [{ $eq: ['$receiver', uid] }, { $eq: ['$isRead', false] }] },
                             1, 0,
                         ],
                     },
@@ -81,33 +92,57 @@ const getThreads = async (userId) => {
             },
         },
         { $sort: { 'lastMessage.createdAt': -1 } },
+    ];
+
+    const [facetRes] = await Message.aggregate([
+        ...basePipeline,
+        {
+            $facet: {
+                metadata: [{ $count: 'total' }],
+                data: [{ $skip: skip }, { $limit: limit }],
+            },
+        },
     ]);
+
+    const threads = facetRes?.data || [];
+    const total = facetRes?.metadata?.[0]?.total || 0;
 
     // Fetch the current user to get their blockedUsers list
     const currentUser = await User.findById(userId).select('blockedUsers');
-    const blockedIds = (currentUser.blockedUsers || []).map(id => id.toString());
+    const blockedIds = (currentUser?.blockedUsers || []).map(id => id.toString());
 
     // Flag threads that are blocked
     threads.forEach(t => {
         t.partner.isBlocked = blockedIds.includes(t.partner._id.toString());
     });
 
+    if (query && (query.page !== undefined || query.limit !== undefined)) {
+        return { threads, page, total, totalPages: Math.max(1, Math.ceil(total / limit)) };
+    }
     return threads;
 };
 
-/** Get full conversation between two users (bounded to latest 200 messages). */
-const getConversation = async (userId1, userId2, limit = 200) => {
+/** Get conversation between two users (bounded limit + optional cursor pagination via `before`). */
+const getConversation = async (userId1, userId2, limit = 200, before = null) => {
     const safeLimit = Math.min(200, Math.max(1, parseInt(limit, 10) || 200));
-    const msgs = await Message.find({
+    const filter = {
         $or: [
             { sender: userId1, receiver: userId2 },
             { sender: userId2, receiver: userId1 },
         ],
-        deletedBy: { $ne: userId1 }
-    })
-    .populate('replyTo', 'text sender fileUrl fileType isDeleted')
-    .sort({ createdAt: -1 })
-    .limit(safeLimit);
+        deletedBy: { $ne: userId1 },
+    };
+    if (before) {
+        const beforeDate = new Date(before);
+        if (!Number.isNaN(beforeDate.getTime())) {
+            filter.createdAt = { $lt: beforeDate };
+        }
+    }
+
+    const msgs = await Message.find(filter)
+        .populate('replyTo', 'text sender fileUrl fileType isDeleted')
+        .sort({ createdAt: -1 })
+        .limit(safeLimit);
 
     return msgs.reverse();
 };
@@ -121,9 +156,7 @@ const saveMessage = async (senderId, receiverId, data) => {
     if ((!text || !String(text).trim()) && !fileUrl) {
         throw new BadRequestError('Message text or attachment is required.');
     }
-    if (!isSafeAttachmentUrl(fileUrl)) {
-        throw new BadRequestError('Unsupported or unsafe attachment URL.');
-    }
+    validateMessageAttachment(fileUrl);
 
     const receiver = await User.findById(receiverId);
     if (!receiver) throw new NotFoundError('Receiver not found');
@@ -187,10 +220,13 @@ const markRead = async (senderId, receiverId) => {
 };
 
 const editMessage = async (msgId, userId, newText) => {
+    if (!newText || !String(newText).trim()) {
+        throw new BadRequestError('Message text cannot be empty.');
+    }
     const msg = await Message.findOne({ _id: msgId, sender: userId, isDeleted: false });
-    if (!msg) throw Object.assign(new Error('Message not found or unauthorized'), { statusCode: 404 });
-    
-    msg.text = newText;
+    if (!msg) throw new NotFoundError('Message not found or unauthorized');
+
+    msg.text = String(newText).trim();
     msg.isEdited = true;
     await msg.save();
     return msg;
@@ -222,39 +258,48 @@ const deleteConversation = async (userId, partnerId) => {
 };
 
 const blockUser = async (userId, targetId) => {
-    const user = await User.findById(userId);
-    if (!user) throw new Error('User not found');
+    if (userId.toString() === targetId.toString()) {
+        throw new BadRequestError('You cannot block yourself.');
+    }
+    const [user, target] = await Promise.all([
+        User.findById(userId).select('blockedUsers'),
+        User.findById(targetId).select('_id'),
+    ]);
+    if (!user) throw new NotFoundError('User not found');
+    if (!target) throw new NotFoundError('Target user not found');
 
-    const targetIdStr = targetId.toString();
-    const isBlocked = user.blockedUsers.some(id => id.toString() === targetIdStr);
-
-    if (isBlocked) {
-        // Remove from blocked list
-        user.blockedUsers = user.blockedUsers.filter(id => id.toString() !== targetIdStr);
-    } else {
-        user.blockedUsers.push(targetId);
+    const pulled = await User.findOneAndUpdate(
+        { _id: userId, blockedUsers: targetId },
+        { $pull: { blockedUsers: targetId } },
+        { new: true }
+    );
+    if (pulled) {
+        return { blocked: false };
     }
 
-    await user.save();
-    return { blocked: !isBlocked };
+    await User.findOneAndUpdate(
+        { _id: userId },
+        { $addToSet: { blockedUsers: targetId } },
+        { new: true }
+    );
+    return { blocked: true };
 };
 
 const reportUser = async (userId, targetId, reason) => {
     if (userId.toString() === targetId.toString()) {
-        throw Object.assign(new Error('You cannot report yourself'), { statusCode: 400 });
+        throw new BadRequestError('You cannot report yourself');
     }
-    const user = await User.findById(targetId);
-    if (!user) throw Object.assign(new Error('User not found'), { statusCode: 404 });
-    
-    const alreadyReported = user.reports && user.reports.some(
-        r => r.reportedBy && r.reportedBy.toString() === userId.toString()
-    );
-    if (alreadyReported) {
-        throw Object.assign(new Error('You have already reported this user'), { statusCode: 400 });
-    }
+    const target = await User.findById(targetId).select('_id').lean();
+    if (!target) throw new NotFoundError('User not found');
 
-    user.reports.push({ reportedBy: userId, reason });
-    await user.save();
+    const updated = await User.findOneAndUpdate(
+        { _id: targetId, 'reports.reportedBy': { $ne: userId } },
+        { $push: { reports: { reportedBy: userId, reason: reason || 'Reported by user' } } },
+        { new: true }
+    );
+    if (!updated) {
+        throw new BadRequestError('You have already reported this user');
+    }
 };
 
 module.exports = { 

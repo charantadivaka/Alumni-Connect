@@ -183,8 +183,19 @@ app.get('/metrics', metricsAuthGuard, metricsHandler);
 // ── Swagger API Documentation ────────────────────────────────────────────────
 try {
     const { swaggerUi, specs } = require('./config/swagger');
+    const swaggerAuthGuard = (req, res, next) => {
+        if (!config.server.isProduction || process.env.ENABLE_SWAGGER === 'true') {
+            return next();
+        }
+        const { protect, roleCheck } = require('./middleware/authMiddleware');
+        return protect(req, res, (err) => {
+            if (err) return next(err);
+            return roleCheck(['admin'])(req, res, next);
+        });
+    };
     app.use(
         '/api-docs',
+        swaggerAuthGuard,
         (req, res, next) => {
             // Swagger UI renders inline initialization scripts/styles
             res.setHeader('Content-Security-Policy', swaggerCspHeader);

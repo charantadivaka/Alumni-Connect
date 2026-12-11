@@ -21,6 +21,7 @@ const College = require('../../models/College');
 const PasswordReset = require('../../models/PasswordReset');
 const RefreshToken = require('../../models/RefreshToken');
 const { sendOtpEmail, sendPasswordResetEmail } = require('../../utils/emailService');
+const { ID_PROOF_MIMES, validateOptionalAsset } = require('../../shared/utils/fileValidation');
 const { jwt: jwtConfig, admin: adminConfig, server: serverConfig } = require('../../shared/config');
 const { compileSafePattern } = require('../../shared/utils/safeRegex');
 const { getRedisClient } = require('../../config/redis');
@@ -204,6 +205,13 @@ const initiateSendOtp = async (data) => {
     if (existingEmail) throw Object.assign(new Error('Email already registered'), { statusCode: 400 });
 
     await checkDuplicateRollNumber(collegeId, collegeRollNumber);
+    if (idProof) {
+        validateOptionalAsset(idProof, {
+            allowedMimes: ID_PROOF_MIMES,
+            maxBytes: Math.floor(4 * 1024 * 1024),
+            label: 'ID proof',
+        });
+    }
 
     // College roll-number pattern validation
     if (collegeId && collegeRollNumber) {
@@ -320,6 +328,13 @@ const registerDirectly = async (data) => {
     if (existingEmail) throw Object.assign(new Error('Email already registered'), { statusCode: 400 });
 
     await checkDuplicateRollNumber(collegeId, collegeRollNumber);
+    if (idProof) {
+        validateOptionalAsset(idProof, {
+            allowedMimes: ID_PROOF_MIMES,
+            maxBytes: Math.floor(4 * 1024 * 1024),
+            label: 'ID proof',
+        });
+    }
 
     if (collegeId) {
         const collegeDoc = await College.findById(collegeId);

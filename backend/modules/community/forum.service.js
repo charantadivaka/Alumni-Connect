@@ -132,14 +132,17 @@ const getThreadById = async (id, user = null) => {
     return thread;
 };
 
-/** Create a new thread. */
+/** Create a new thread (validates required non-empty fields before spam check). */
 const createThread = async (data, user) => {
-    checkSpam(user._id.toString(), data.content);
+    const { title, content, category } = data || {};
+    if (!title || !String(title).trim() || !content || !String(content).trim()) {
+        throw Object.assign(new Error('Title and content are required'), { statusCode: 400 });
+    }
+    checkSpam(user._id.toString(), String(content).trim());
 
-    const { title, content, category } = data;
     const thread = await Forum.create({
-        title,
-        content,
+        title: String(title).trim(),
+        content: String(content).trim(),
         ...(category !== undefined && { category }),
         author:  user._id,
         college: user.college || null,
@@ -149,8 +152,13 @@ const createThread = async (data, user) => {
     return thread;
 };
 
-/** Add a reply to a thread. */
+/** Add a reply to a thread (validates payload & tenant access before spam check). */
 const addReply = async (threadId, content, user) => {
+    if (!content || !String(content).trim()) {
+        throw Object.assign(new Error('Reply content is required'), { statusCode: 400 });
+    }
+    const cleanContent = String(content).trim();
+
     const actor = await resolveActorContext(user);
     const thread = await Forum.findById(threadId);
     if (!thread) throw Object.assign(new Error('Thread not found'), { statusCode: 404 });
@@ -161,9 +169,9 @@ const addReply = async (threadId, content, user) => {
         if (author) assertNotBlocked(actor, author, 'Cannot reply to a thread by a blocked user');
     }
 
-    checkSpam(actor._id.toString(), content);
+    checkSpam(actor._id.toString(), cleanContent);
 
-    thread.replies.push({ author: actor._id, content });
+    thread.replies.push({ author: actor._id, content: cleanContent });
     thread.replyCount = thread.replies.length;
     await thread.save();
     
@@ -179,25 +187,32 @@ const addReply = async (threadId, content, user) => {
     return reply;
 };
 
-/** Upvote or un-upvote a thread. */
+/** Atomically upvote or un-upvote a thread. */
 const upvoteThread = async (threadId, userOrId) => {
     const actor = await resolveActorContext(userOrId);
     const userId = actor?._id || userOrId;
 
-    const thread = await Forum.findById(threadId);
+    const thread = await Forum.findById(threadId).select('college').lean();
     if (!thread) throw Object.assign(new Error('Thread not found'), { statusCode: 404 });
 
     assertCollegeAccess(actor, thread.college, 'Cannot upvote threads from another college');
 
-    const idx = thread.upvotes.findIndex(id => id.toString() === userId.toString());
-    if (idx === -1) {
-        thread.upvotes.push(userId);
-    } else {
-        thread.upvotes.splice(idx, 1);
-    }
-    thread.upvoteCount = thread.upvotes.length;
-    await thread.save();
-    return thread.upvotes.length;
+    const pulled = await Forum.findOneAndUpdate(
+        { _id: threadId, upvotes: userId },
+        { $pull: { upvotes: userId }, $inc: { upvoteCount: -1 } },
+        { new: true }
+    );
+    if (pulled) return pulled.upvotes.length;
+
+    const added = await Forum.findOneAndUpdate(
+        { _id: threadId, upvotes: { $ne: userId } },
+        { $addToSet: { upvotes: userId }, $inc: { upvoteCount: 1 } },
+        { new: true }
+    );
+    if (added) return added.upvotes.length;
+
+    const current = await Forum.findById(threadId).select('upvotes').lean();
+    return current?.upvotes?.length || 0;
 };
 
 /** Delete a thread (owner or admin). */
@@ -283,46 +298,54 @@ const toggleFollow = async (threadId, userOrId) => {
     const actor = await resolveActorContext(userOrId);
     const userId = actor?._id || userOrId;
 
-    const thread = await Forum.findById(threadId);
+    const thread = await Forum.findById(threadId).select('college').lean();
     if (!thread) throw Object.assign(new Error('Thread not found'), { statusCode: 404 });
 
     assertCollegeAccess(actor, thread.college, 'Cannot follow threads from another college');
-    
-    const idx = thread.followers.findIndex(id => id.toString() === userId.toString());
-    let isFollowing = false;
-    if (idx === -1) {
-        thread.followers.push(userId);
-        isFollowing = true;
-    } else {
-        thread.followers.splice(idx, 1);
-    }
-    await thread.save();
-    return { isFollowing, count: thread.followers.length };
+
+    const pulled = await Forum.findOneAndUpdate(
+        { _id: threadId, followers: userId },
+        { $pull: { followers: userId } },
+        { new: true }
+    );
+    if (pulled) return { isFollowing: false, count: pulled.followers.length };
+
+    const added = await Forum.findOneAndUpdate(
+        { _id: threadId },
+        { $addToSet: { followers: userId } },
+        { new: true }
+    );
+    return { isFollowing: true, count: added.followers.length };
 };
 
 const reportContent = async (threadId, replyId, userOrId, reason = 'Reported by community member') => {
     const actor = await resolveActorContext(userOrId);
     const userId = actor?._id || userOrId;
 
-    const thread = await Forum.findById(threadId);
+    const thread = await Forum.findById(threadId).select('college replies._id').lean();
     if (!thread) throw Object.assign(new Error('Thread not found'), { statusCode: 404 });
 
     assertCollegeAccess(actor, thread.college, 'Cannot report threads from another college');
-    
+
     if (replyId) {
-        const reply = thread.replies.id(replyId);
-        if (!reply) throw Object.assign(new Error('Reply not found'), { statusCode: 404 });
-        if (!reply.reports.some(r => r.toString() === userId.toString())) reply.reports.push(userId);
-    } else {
-        const alreadyReported = thread.reports.some(
-            r => (r.reportedBy ? r.reportedBy.toString() : r.toString()) === userId.toString()
+        const replyExists = (thread.replies || []).some(r => r._id.toString() === replyId.toString());
+        if (!replyExists) throw Object.assign(new Error('Reply not found'), { statusCode: 404 });
+        await Forum.findOneAndUpdate(
+            { _id: threadId, 'replies._id': replyId },
+            { $addToSet: { 'replies.$.reports': userId } },
+            { new: true }
         );
-        if (alreadyReported) {
-            throw Object.assign(new Error('You have already reported this thread'), { statusCode: 400 });
-        }
-        thread.reports.push({ reportedBy: userId, reason: reason || 'Reported by community member' });
+        return;
     }
-    await thread.save();
+
+    const updated = await Forum.findOneAndUpdate(
+        { _id: threadId, 'reports.reportedBy': { $ne: userId } },
+        { $push: { reports: { reportedBy: userId, reason: reason || 'Reported by community member' } } },
+        { new: true }
+    );
+    if (!updated) {
+        throw Object.assign(new Error('You have already reported this thread'), { statusCode: 400 });
+    }
 };
 
 module.exports = { 

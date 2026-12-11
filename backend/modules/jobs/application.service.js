@@ -11,6 +11,7 @@ const JobApplication = require('../../models/JobApplication');
 const Job = require('../../models/Job');
 const Resume = require('../../models/Resume');
 const { sendJobApplicationEmail } = require('../../utils/emailService');
+const { parsePagination } = require('../../shared/utils/pagination');
 
 const VALID_STAGES = ['Applied', 'Under Review', 'Interview', 'Offer', 'Rejected'];
 
@@ -71,16 +72,29 @@ const applyForJob = async (data, applicantUser) => {
     return { application, job };
 };
 
-/** Get all applications submitted by the current user. */
-const getMyApplications = async (userId) => {
-    return JobApplication.find({ applicant: userId })
-        .populate('job', 'title company location jobType status postedBy')
-        .populate('resume', 'name')
-        .sort({ createdAt: -1 });
+/** Get applications submitted by the current user (bounded pagination). */
+const getMyApplications = async (userId, query = {}) => {
+    const { page, limit, skip } = parsePagination(query, 50, 100);
+    const filter = { applicant: userId };
+
+    const [total, applications] = await Promise.all([
+        JobApplication.countDocuments(filter),
+        JobApplication.find(filter)
+            .populate('job', 'title company location jobType status postedBy')
+            .populate('resume', 'name')
+            .sort({ createdAt: -1 })
+            .skip(skip)
+            .limit(limit),
+    ]);
+
+    if (query && (query.page !== undefined || query.limit !== undefined)) {
+        return { applications, page, total, totalPages: Math.max(1, Math.ceil(total / limit)) };
+    }
+    return applications;
 };
 
-/** Get applications for a specific job (job owner alumni or admin). */
-const getJobApplications = async (jobId, requestingUser) => {
+/** Get applications for a specific job (job owner alumni or admin, bounded pagination). */
+const getJobApplications = async (jobId, requestingUser, query = {}) => {
     const job = await Job.findById(jobId);
     if (!job) throw Object.assign(new Error('Job not found'), { statusCode: 404 });
 
@@ -88,21 +102,46 @@ const getJobApplications = async (jobId, requestingUser) => {
         throw Object.assign(new Error('Not authorized'), { statusCode: 403 });
     }
 
-    return JobApplication.find({ job: jobId, isWithdrawn: false })
-        .populate('applicant', 'name email profilePicture department skills careerInterests')
-        .populate('resume', 'name fileData')
-        .sort({ createdAt: -1 });
+    const { page, limit, skip } = parsePagination(query, 50, 100);
+    const filter = { job: jobId, isWithdrawn: false };
+
+    const [total, applications] = await Promise.all([
+        JobApplication.countDocuments(filter),
+        JobApplication.find(filter)
+            .populate('applicant', 'name email profilePicture department skills careerInterests')
+            .populate('resume', 'name fileData')
+            .sort({ createdAt: -1 })
+            .skip(skip)
+            .limit(limit),
+    ]);
+
+    if (query && (query.page !== undefined || query.limit !== undefined)) {
+        return { applications, page, total, totalPages: Math.max(1, Math.ceil(total / limit)) };
+    }
+    return applications;
 };
 
-/** Get all applications for jobs posted by the current alumni. */
-const getAlumniApplications = async (alumniId) => {
+/** Get applications for jobs posted by the current alumni (bounded pagination). */
+const getAlumniApplications = async (alumniId, query = {}) => {
     const jobs   = await Job.find({ postedBy: alumniId }).select('_id');
     const jobIds = jobs.map(j => j._id);
+    const { page, limit, skip } = parsePagination(query, 50, 100);
+    const filter = { job: { $in: jobIds }, isWithdrawn: false };
 
-    return JobApplication.find({ job: { $in: jobIds }, isWithdrawn: false })
-        .populate('job',       'title company location jobType')
-        .populate('applicant', 'name email profilePicture department skills careerInterests')
-        .sort({ createdAt: -1 });
+    const [total, applications] = await Promise.all([
+        JobApplication.countDocuments(filter),
+        JobApplication.find(filter)
+            .populate('job',       'title company location jobType')
+            .populate('applicant', 'name email profilePicture department skills careerInterests')
+            .sort({ createdAt: -1 })
+            .skip(skip)
+            .limit(limit),
+    ]);
+
+    if (query && (query.page !== undefined || query.limit !== undefined)) {
+        return { applications, page, total, totalPages: Math.max(1, Math.ceil(total / limit)) };
+    }
+    return applications;
 };
 
 /**
