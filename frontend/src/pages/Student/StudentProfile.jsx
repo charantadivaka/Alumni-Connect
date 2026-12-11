@@ -4,10 +4,11 @@ import { useAuth } from '../../context/AuthContext';
 import { profileService } from '../../services/profileService';
 import { authService } from '../../services/authService';
 import { collegeService } from '../../services/collegeService';
+import { clearCsrfToken } from '../../services/api';
 import '../../styles/Student/StudentProfile.css';
 
 const StudentProfile = () => {
-  const { user } = useAuth();
+  const { updateUser } = useAuth();
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -16,6 +17,9 @@ const StudentProfile = () => {
   const [success, setSuccess] = useState('');
   const [error, setError] = useState('');
   const fileInputRef = useRef(null);
+  const feedbackTimerRef = useRef(null);
+
+  useEffect(() => () => clearTimeout(feedbackTimerRef.current), []);
 
   // Colleges list for dropdown
   const [colleges, setColleges] = useState([]);
@@ -105,8 +109,10 @@ const StudentProfile = () => {
         try {
           const result = await profileService.uploadPicture({ image: reader.result });
           setProfile(prev => ({ ...prev, profilePicture: result.profilePicture }));
+          updateUser({ profilePicture: result.profilePicture });
           setSuccess('Profile picture updated!');
-          setTimeout(() => setSuccess(''), 4000);
+          clearTimeout(feedbackTimerRef.current);
+          feedbackTimerRef.current = setTimeout(() => setSuccess(''), 4000);
         } catch (err) {
           setError(err.message || 'Failed to upload picture.');
         } finally {
@@ -144,12 +150,14 @@ const StudentProfile = () => {
       setSaving(true);
       const updates = {
         ...form,
+        graduationYear: form.graduationYear ? Number(form.graduationYear) : undefined,
         skills: form.skills.split(',').map(s => s.trim()).filter(Boolean),
         // Send college as ObjectId string, or null to clear it
         college: form.college || null,
       };
       const updated = await profileService.update(updates);
       setProfile(updated);
+      updateUser(updated);
       // Refresh selected college object from updated profile
       if (updated.college) {
         const found = colleges.find(c => c._id === (updated.college?._id || updated.college));
@@ -158,7 +166,8 @@ const StudentProfile = () => {
         setSelectedCollege(null);
       }
       setSuccess('Profile updated successfully! Your college alumni will now appear in Find Alumni.');
-      setTimeout(() => setSuccess(''), 5000);
+      clearTimeout(feedbackTimerRef.current);
+      feedbackTimerRef.current = setTimeout(() => setSuccess(''), 5000);
     } catch (err) {
       setError(err.message || 'Failed to update profile');
     } finally {
@@ -285,7 +294,7 @@ const StudentProfile = () => {
                   {colleges.length === 0 ? (
                     <input className="form-input" value="No colleges added by admin yet" disabled style={{ opacity: 0.6 }} />
                   ) : (
-                    <select className="form-input" value={form.college} disabled style={{ opacity: 0.6 }}>
+                    <select className="form-input" value={form.college} onChange={handleCollegeChange} disabled={!!profile?.college} style={{ opacity: profile?.college ? 0.6 : 1 }}>
                       <option value="">— Select your college —</option>
                       {colleges.map(c => (
                         <option key={c._id} value={c._id}>{c.name}</option>
@@ -364,6 +373,8 @@ const StudentProfile = () => {
                       try {
                         setSaving(true);
                         await profileService.deleteAccount();
+                        clearCsrfToken();
+                        localStorage.removeItem('alumni_user');
                         alert("Your account has been deleted.");
                         window.location.href = '/login';
                       } catch (err) {

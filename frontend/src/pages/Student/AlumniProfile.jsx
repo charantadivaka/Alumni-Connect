@@ -94,7 +94,14 @@ const AlumniProfile = () => {
               </div>
               <div style={{ background: 'var(--clr-bg-elevated)', padding: 16, borderRadius: 'var(--r-md)' }}>
                 <p className="text-sm text-muted" style={{ margin: '0 0 4px' }}>Location</p>
-                <p style={{ margin: 0, fontWeight: 500 }}>📍 {profile.location || 'N/A'}</p>
+                <p style={{ margin: 0, fontWeight: 500 }}>
+                  📍 {(() => {
+                    if (!profile.location) return 'N/A';
+                    if (typeof profile.location === 'string') return profile.location || 'N/A';
+                    const parts = [profile.location.city, profile.location.country].filter(Boolean);
+                    return parts.length > 0 ? parts.join(', ') : 'N/A';
+                  })()}
+                </p>
               </div>
               <div style={{ background: 'var(--clr-bg-elevated)', padding: 16, borderRadius: 'var(--r-md)' }}>
                 <p className="text-sm text-muted" style={{ margin: '0 0 4px' }}>User ID</p>

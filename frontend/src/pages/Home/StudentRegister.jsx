@@ -70,7 +70,7 @@ const StudentRegister = () => {
       await authService.sendOtp({
         ...form, role: 'student',
         careerInterests: form.careerInterests.split(',').map(s => s.trim()).filter(Boolean),
-        currentYear: Number(form.currentYear),
+        currentYear: form.currentYear ? Number(form.currentYear) : undefined,
         gpa: form.gpa ? Number(form.gpa) : undefined,
         college: form.college || undefined,
       });

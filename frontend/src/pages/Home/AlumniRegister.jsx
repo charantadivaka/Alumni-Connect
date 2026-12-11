@@ -62,10 +62,14 @@ const AlumniRegister = () => {
     setRollValidation(null);
   };
 
-  // Convert uploaded ID proof to base64
+  // Convert uploaded ID proof to base64 (keep raw binary <= 3.5 MB so JSON stays under 5 MB server cap)
   const handleIdProof = (e) => {
     const file = e.target.files[0];
     if (!file) return;
+    if (file.size > 3.5 * 1024 * 1024) {
+      setError('ID proof file must be 3.5 MB or smaller.');
+      return;
+    }
     const reader = new FileReader();
     reader.onload = ev => set('idProof', ev.target.result);
     reader.readAsDataURL(file);
@@ -82,7 +86,7 @@ const AlumniRegister = () => {
       await authService.sendOtp({
         ...form,
         role: 'alumni',
-        graduationYear: Number(form.graduationYear),
+        graduationYear: form.graduationYear ? Number(form.graduationYear) : undefined,
         college: form.college || undefined,
       });
       setOtpSent(true);

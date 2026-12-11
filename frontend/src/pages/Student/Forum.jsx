@@ -104,7 +104,12 @@ const Forum = () => {
         if (openThread?._id === editingThreadId) setOpenThread(prev => ({ ...prev, ...updated }));
       } else {
         const newThread = await forumService.create(form);
-        setThreads(prev => [{ ...newThread, author: { name: user.name, role: user.role }, upvotes: [], replies: [] }, ...prev]);
+        setThreads(prev => [{
+          ...newThread,
+          author: { _id: user._id, name: user.name, role: user.role },
+          upvotes: newThread.upvotes || [],
+          replies: newThread.replies || [],
+        }, ...prev]);
         setTotal(t => t + 1);
       }
       setForm({ title: '', content: '', category: 'General' });
@@ -162,6 +167,10 @@ const Forum = () => {
           ...prev,
           replies: prev.replies.map(r => r._id === editingReplyId ? { ...r, content: reply.content } : r)
         }));
+        setThreads(prev => prev.map(t => t._id === openThread._id ? {
+          ...t,
+          replies: (t.replies || []).map(r => r._id === editingReplyId ? { ...r, content: reply.content } : r)
+        } : t));
         setEditingReplyId(null);
       } else {
         const reply = await forumService.reply(openThread._id, { content: replyText.trim() });
@@ -189,6 +198,10 @@ const Forum = () => {
         ...prev,
         replies: prev.replies.map(r => ({ ...r, isAccepted: r._id === replyId ? res.isAccepted : false }))
       }));
+      setThreads(prev => prev.map(t => t._id === threadId ? {
+        ...t,
+        replies: (t.replies || []).map(r => ({ ...r, isAccepted: r._id === replyId ? res.isAccepted : false }))
+      } : t));
     } catch (err) { alert('Failed to mark accepted answer'); }
   };
 
@@ -239,7 +252,7 @@ const Forum = () => {
               <div className="grid-2" style={{ gap: 15 }}>
                 <div className="form-group">
                   <label className="form-label">Title *</label>
-                  <input type="text" className="form-input" required value={form.title} onChange={e => setForm(p => ({ ...p, title: e.target.value }))} placeholder="What's on your mind?" />
+                  <input type="text" className="form-input" required minLength={3} value={form.title} onChange={e => setForm(p => ({ ...p, title: e.target.value }))} placeholder="What's on your mind?" />
                 </div>
                 <div className="form-group">
                   <label className="form-label">Category</label>
@@ -250,7 +263,7 @@ const Forum = () => {
               </div>
               <div className="form-group">
                 <label className="form-label">Content *</label>
-                <textarea className="form-input" rows={4} required value={form.content} onChange={e => setForm(p => ({ ...p, content: e.target.value }))} placeholder="Share your thoughts, questions, or ideas..." />
+                <textarea className="form-input" rows={4} required minLength={10} value={form.content} onChange={e => setForm(p => ({ ...p, content: e.target.value }))} placeholder="Share your thoughts, questions, or ideas..." />
               </div>
               <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end' }}>
                 <button type="button" className="btn btn-ghost" onClick={() => setShowForm(false)}>Cancel</button>
@@ -329,7 +342,7 @@ const Forum = () => {
                 <button onClick={(e) => handleToggleBookmark(e, openThread._id)} className="btn btn-sm btn-ghost" title="Bookmark">
                   {bookmarks.has(openThread._id) ? '🔖' : '🤍'}
                 </button>
-                <button onClick={() => { setOpenThread(null); fetchThreads(1, false); }} style={{ background: 'none', border: 'none', fontSize: '1.5rem', cursor: 'pointer', color: 'var(--clr-text-muted)', marginLeft: 10 }}>✕</button>
+                <button onClick={() => setOpenThread(null)} style={{ background: 'none', border: 'none', fontSize: '1.5rem', cursor: 'pointer', color: 'var(--clr-text-muted)', marginLeft: 10 }}>✕</button>
               </div>
               
               <span className="badge badge-ghost" style={{ marginBottom: 10 }}>{openThread.category}</span>

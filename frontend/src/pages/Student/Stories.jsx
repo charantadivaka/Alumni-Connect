@@ -115,7 +115,21 @@ const Stories = () => {
     try {
       setCreating(true);
       const newStory = await storyService.create(form);
-      setStories(prev => [{ ...newStory, author: { name: user.name, role: user.role, profilePicture: user.profilePicture, designation: user.designation, company: user.company, department: user.department, graduationYear: user.graduationYear }, likes: [], likeCount: 0 }, ...prev]);
+      setStories(prev => [{
+        ...newStory,
+        author: {
+          _id: user._id,
+          name: user.name,
+          role: user.role,
+          profilePicture: user.profilePicture,
+          designation: user.designation,
+          company: user.company,
+          department: user.department,
+          graduationYear: user.graduationYear,
+        },
+        likes: [],
+        likeCount: 0,
+      }, ...prev]);
       setTotal(t => t + 1);
       setForm({ title: '', content: '', category: 'Interview Experience' });
       setShowForm(false);
@@ -128,6 +142,15 @@ const Stories = () => {
       const res = await storyService.like(id);
       setStories(prev => prev.map(s => s._id === id ? { ...s, likes: Array(res.likes).fill(''), likeCount: res.likes, _liked: res.liked } : s));
     } catch (err) { alert(err.message || 'Failed to like story.'); }
+  };
+
+  const handleDelete = async (id) => {
+    if (!window.confirm('Are you sure you want to delete this story?')) return;
+    try {
+      await storyService.remove(id);
+      setStories(prev => prev.filter(s => s._id !== id));
+      setTotal(t => Math.max(0, t - 1));
+    } catch (err) { alert(err.message || 'Failed to delete story.'); }
   };
 
   return (
@@ -172,7 +195,7 @@ const Stories = () => {
               <div className="grid-2" style={{ gap: 15 }}>
                 <div className="form-group">
                   <label className="form-label">Story Title *</label>
-                  <input type="text" className="form-input" required value={form.title} onChange={e => setForm(p => ({ ...p, title: e.target.value }))} placeholder="e.g. From Campus to Google..." />
+                  <input type="text" className="form-input" required minLength={3} value={form.title} onChange={e => setForm(p => ({ ...p, title: e.target.value }))} placeholder="e.g. From Campus to Google..." />
                 </div>
                 <div className="form-group">
                   <label className="form-label">Category</label>
@@ -183,7 +206,7 @@ const Stories = () => {
               </div>
               <div className="form-group">
                 <label className="form-label">Your Experience *</label>
-                <textarea className="form-input" rows={6} required value={form.content} onChange={e => setForm(p => ({ ...p, content: e.target.value }))} placeholder="Share your interview prep, challenges, and tips..." />
+                <textarea className="form-input" rows={6} required minLength={30} value={form.content} onChange={e => setForm(p => ({ ...p, content: e.target.value }))} placeholder="Share your interview prep, challenges, and tips..." />
               </div>
               <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end' }}>
                 <button type="button" className="btn btn-ghost" onClick={() => setShowForm(false)}>Cancel</button>
@@ -265,13 +288,24 @@ const Stories = () => {
 
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid var(--clr-border)', paddingTop: 16, marginTop: 'auto' }}>
                     <span className="text-sm text-muted">{new Date(story.createdAt).toLocaleDateString()}</span>
-                    <button 
-                      className={`btn btn-sm ${isLiked ? 'btn-ghost' : 'btn-ghost'}`} 
-                      onClick={() => handleLike(story._id)}
-                      style={isLiked ? { color: 'var(--clr-danger)' } : {}}
-                    >
-                      {isLiked ? '❤️' : '🤍'} {story.likeCount || 0}
-                    </button>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      {((story.author?._id || story.author) === user._id || user.role === 'admin') && (
+                        <button
+                          className="btn btn-sm btn-ghost"
+                          style={{ color: 'var(--clr-danger)' }}
+                          onClick={() => handleDelete(story._id)}
+                        >
+                          🗑️ Delete
+                        </button>
+                      )}
+                      <button 
+                        className="btn btn-sm btn-ghost" 
+                        onClick={() => handleLike(story._id)}
+                        style={isLiked ? { color: 'var(--clr-danger)' } : {}}
+                      >
+                        {isLiked ? '❤️' : '🤍'} {story.likeCount || 0}
+                      </button>
+                    </div>
                   </div>
                 </div>
               );

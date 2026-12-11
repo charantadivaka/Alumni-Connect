@@ -4,12 +4,13 @@ import { useAuth } from '../../context/AuthContext';
 import { profileService } from '../../services/profileService';
 import { authService } from '../../services/authService';
 import { collegeService } from '../../services/collegeService';
+import { clearCsrfToken } from '../../services/api';
 import '../../styles/Alumni/AlumniProfile.css';
 
 const INDUSTRIES = ['Technology','Finance','Healthcare','Education','Consulting','E-commerce','Media','Manufacturing','Other'];
 
 const AlumniProfile = () => {
-  const { user } = useAuth();
+  const { updateUser } = useAuth();
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -18,6 +19,9 @@ const AlumniProfile = () => {
   const [success, setSuccess] = useState('');
   const [error, setError] = useState('');
   const fileInputRef = useRef(null);
+  const feedbackTimerRef = useRef(null);
+
+  useEffect(() => () => clearTimeout(feedbackTimerRef.current), []);
 
   // Colleges for dropdown
   const [colleges, setColleges] = useState([]);
@@ -31,7 +35,8 @@ const AlumniProfile = () => {
     company: '',
     designation: '',
     industry: '',
-    location: '',
+    locationCity: '',
+    locationCountry: '',
     bio: '',
     skills: '',
     mentorshipAvailability: 'Available',
@@ -59,7 +64,8 @@ const AlumniProfile = () => {
           company: data.company || '',
           designation: data.designation || '',
           industry: data.industry || '',
-          location: data.location || '',
+          locationCity: data.location?.city || (typeof data.location === 'string' ? data.location : ''),
+          locationCountry: data.location?.country || '',
           bio: data.bio || '',
           skills: (data.skills || []).join(', '),
           mentorshipAvailability: data.mentorshipAvailability || 'Available',
@@ -115,8 +121,10 @@ const AlumniProfile = () => {
         try {
           const result = await profileService.uploadPicture({ image: reader.result });
           setProfile(prev => ({ ...prev, profilePicture: result.profilePicture }));
+          updateUser({ profilePicture: result.profilePicture });
           setSuccess('Profile picture updated!');
-          setTimeout(() => setSuccess(''), 4000);
+          clearTimeout(feedbackTimerRef.current);
+          feedbackTimerRef.current = setTimeout(() => setSuccess(''), 4000);
         } catch (err) {
           setError(err.message || 'Failed to upload picture.');
         } finally {
@@ -152,13 +160,21 @@ const AlumniProfile = () => {
 
     try {
       setSaving(true);
+      const { locationCity, locationCountry, ...restForm } = form;
       const updates = {
-        ...form,
+        ...restForm,
+        graduationYear: form.graduationYear ? Number(form.graduationYear) : undefined,
+        location: {
+          ...(profile?.location || {}),
+          city: locationCity.trim(),
+          country: locationCountry.trim(),
+        },
         skills: form.skills.split(',').map(s => s.trim()).filter(Boolean),
         college: form.college || null,
       };
       const updated = await profileService.update(updates);
       setProfile(updated);
+      updateUser(updated);
 
       if (updated.college) {
         const found = colleges.find(c => c._id === (updated.college?._id || updated.college));
@@ -168,7 +184,8 @@ const AlumniProfile = () => {
       }
 
       setSuccess('Profile updated! Students from your college will now be able to find you.');
-      setTimeout(() => setSuccess(''), 5000);
+      clearTimeout(feedbackTimerRef.current);
+      feedbackTimerRef.current = setTimeout(() => setSuccess(''), 5000);
     } catch (err) {
       setError(err.message || 'Failed to update profile');
     } finally {
@@ -381,7 +398,10 @@ const AlumniProfile = () => {
                 </div>
                 <div className="form-group">
                   <label className="form-label">Location</label>
-                  <input type="text" name="location" className="form-input" value={form.location} onChange={handleChange} placeholder="e.g. Bengaluru, India" />
+                  <div className="grid-2" style={{ gap: 8 }}>
+                    <input type="text" name="locationCity" className="form-input" value={form.locationCity} onChange={handleChange} placeholder="City (e.g. Bengaluru)" />
+                    <input type="text" name="locationCountry" className="form-input" value={form.locationCountry} onChange={handleChange} placeholder="Country (e.g. India)" />
+                  </div>
                 </div>
               </div>
 
@@ -419,6 +439,8 @@ const AlumniProfile = () => {
                       try {
                         setSaving(true);
                         await profileService.deleteAccount();
+                        clearCsrfToken();
+                        localStorage.removeItem('alumni_user');
                         alert("Your account has been deleted.");
                         window.location.href = '/login';
                       } catch (err) {
