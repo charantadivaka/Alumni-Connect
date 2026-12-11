@@ -157,4 +157,43 @@ describe('Task 1.3 Security Hardening Unit Suite (CRIT-04, HIGH-04, HIGH-08)', (
             expect(Message.create).toHaveBeenCalledWith(expect.objectContaining({ replyTo: sameConvMsgId }));
         });
     });
+
+    describe('Deployment hardening config (MED-10)', () => {
+        const fs = require('fs');
+        const path = require('path');
+        const originalHops = process.env.TRUST_PROXY_HOPS;
+
+        afterEach(() => {
+            if (originalHops === undefined) delete process.env.TRUST_PROXY_HOPS;
+            else process.env.TRUST_PROXY_HOPS = originalHops;
+            jest.resetModules();
+        });
+
+        it('parses TRUST_PROXY_HOPS safely for single, multi-hop, and disabled proxy setups', () => {
+            jest.isolateModules(() => {
+                delete process.env.TRUST_PROXY_HOPS;
+                expect(require('../../shared/config/app').server.trustProxyHops).toBe(1);
+            });
+            jest.isolateModules(() => {
+                process.env.TRUST_PROXY_HOPS = '2';
+                expect(require('../../shared/config/app').server.trustProxyHops).toBe(2);
+            });
+            jest.isolateModules(() => {
+                process.env.TRUST_PROXY_HOPS = '0';
+                expect(require('../../shared/config/app').server.trustProxyHops).toBe(0);
+            });
+        });
+
+        it('enforces non-root USER and upload limit in frontend Dockerfile & nginx.conf', () => {
+            const rootDir = path.resolve(__dirname, '../../..');
+            const dockerfile = fs.readFileSync(path.join(rootDir, 'frontend', 'Dockerfile'), 'utf8');
+            const nginxConf = fs.readFileSync(path.join(rootDir, 'frontend', 'nginx.conf'), 'utf8');
+
+            expect(dockerfile).toMatch(/^USER nginx$/m);
+            expect(dockerfile).toContain('EXPOSE 8080');
+            expect(nginxConf).toContain('listen 8080;');
+            expect(nginxConf).toContain('server_tokens off;');
+            expect(nginxConf).toContain('client_max_body_size 6m;');
+        });
+    });
 });
