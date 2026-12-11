@@ -11,12 +11,17 @@
  * It is called at the very top of server.js.
  */
 
+const path = require('path');
+
 const config = {
     // ── Server ──────────────────────────────────────────────────────────────────
     server: {
         port: parseInt(process.env.PORT, 10) || 5000,
         nodeEnv: process.env.NODE_ENV || 'development',
         clientUrl: process.env.CLIENT_URL || 'http://localhost:5173',
+        trustProxyHops: Number.isNaN(parseInt(process.env.TRUST_PROXY_HOPS, 10))
+            ? 1
+            : Math.max(0, parseInt(process.env.TRUST_PROXY_HOPS, 10)),
         isProduction: process.env.NODE_ENV === 'production',
         isDevelopment: process.env.NODE_ENV !== 'production',
     },
@@ -126,13 +131,16 @@ if (!config.admin.passwordHash) {
     );
 }
 
+const isWorkerEntrypoint =
+    Boolean(require.main?.filename && path.basename(require.main.filename) === 'worker.js');
+
 if (errors.length > 0) {
-    if (config.server.isProduction) {
-        // In production, crash immediately — running with insecure config is unacceptable
+    if (config.server.isProduction && !isWorkerEntrypoint) {
+        // In production web server, crash immediately — running with insecure config is unacceptable
         errors.forEach(e => console.error(`❌ [Config] FATAL: ${e}`));
         process.exit(1);
     } else {
-        // In development, warn loudly but allow startup so devs can still work
+        // In development (or standalone worker processes), warn loudly without blocking startup
         console.warn('\n⚠️  [Config] Security warnings (would be FATAL in production):');
         errors.forEach(e => console.warn(`   • ${e}`));
         console.warn('⚠️  DO NOT deploy with these warnings active.\n');

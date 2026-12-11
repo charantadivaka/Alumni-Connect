@@ -1,10 +1,11 @@
 node_modules
-npm-debug.log
 .env
 .env.*
+logs
+coverage
 tests
-*.test.js
-.git
-.gitignore
-Dockerfile
-.dockerignore
+diag.js
+scratchpad.js
+test-vite-error.js
+migrate-college-fees.js
+migrate_jobs.js

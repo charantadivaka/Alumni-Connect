@@ -35,7 +35,7 @@ services:
       - xpack.security.enabled=false
       - "ES_JAVA_OPTS=-Xms512m -Xmx512m"
     ports:
-      - "9200:9200"
+      - "127.0.0.1:9200:9200"
     networks:
       - alumni_network
     healthcheck:
@@ -53,6 +53,8 @@ services:
     ports:
       - "5000:5000"
     env_file:
+      - path: ./.env
+        required: false
       - path: ./backend/.env
         required: false
     environment:
@@ -61,10 +63,9 @@ services:
       MONGO_URI: mongodb://mongodb:27017/alumni-network
       REDIS_URL: redis://redis:6379
       ELASTICSEARCH_NODE: http://elasticsearch:9200
-      JWT_SECRET: ${JWT_SECRET:-change_this_to_a_long_random_string_min_32_chars}
-      ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:-}
       RATE_LIMIT_MAX: ${RATE_LIMIT_MAX:-300}
-      CLIENT_URL: http://localhost
+      CLIENT_URL: ${CLIENT_URL:-http://localhost}
+      TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
     depends_on:
       mongodb:
         condition: service_healthy
@@ -88,6 +89,8 @@ services:
       dockerfile: Dockerfile
     command: node worker.js
     env_file:
+      - path: ./.env
+        required: false
       - path: ./backend/.env
         required: false
     environment:
@@ -95,10 +98,8 @@ services:
       MONGO_URI: mongodb://mongodb:27017/alumni-network
       REDIS_URL: redis://redis:6379
       ELASTICSEARCH_NODE: http://elasticsearch:9200
-      JWT_SECRET: ${JWT_SECRET:-change_this_to_a_long_random_string_min_32_chars}
-      ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:-}
       RATE_LIMIT_MAX: ${RATE_LIMIT_MAX:-300}
-      CLIENT_URL: http://localhost
+      CLIENT_URL: ${CLIENT_URL:-http://localhost}
     depends_on:
       mongodb:
         condition: service_healthy

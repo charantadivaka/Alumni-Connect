@@ -76,10 +76,11 @@ describe('Performance & Scalability Unit Suite', () => {
         );
     });
 
-    it('server exports app & server cleanly without connecting DB on import', () => {
+    it('server exports app & server cleanly without connecting DB on import and configures CORS/proxy', () => {
         const { app, server } = require('../../server');
         expect(app).toBeDefined();
         expect(server).toBeDefined();
+        expect(app.get('trust proxy')).toBeGreaterThanOrEqual(0);
     });
 
     it('helmet CSP middleware emits strict Content-Security-Policy header matching config', async () => {

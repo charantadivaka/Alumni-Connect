@@ -126,6 +126,14 @@ jobs:
           cache: 'npm'
           cache-dependency-path: tests/package-lock.json
 
+      - name: Prepare CI environment file for Docker Compose
+        run: |
+          cat > .env << 'EOF'
+          JWT_SECRET=${{ secrets.JWT_SECRET || 'ci-e2e-jwt-secret-minimum-32-characters-long' }}
+          ADMIN_PASSWORD_HASH=${{ secrets.ADMIN_PASSWORD_HASH || '$2b$12$abcdefghijklmnopqrstuuABCDEFGHIJKLMNOPQRSTUVWXYZ01234' }}
+          RATE_LIMIT_MAX=20000
+          EOF
+
       - name: Build and boot Docker Compose stack
         run: docker compose up -d --build --wait
 

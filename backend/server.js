@@ -41,8 +41,8 @@ if (require.main === module) {
 }
 
 const app = express();
-// Required for express-rate-limit when hosted on a platform like Render (which uses reverse proxies)
-app.set('trust proxy', 1);
+// Required for express-rate-limit behind reverse proxies (set TRUST_PROXY_HOPS=2 for Vercel -> Render)
+app.set('trust proxy', config.server.trustProxyHops);
 const server = http.createServer(app);
 
 // ── Socket.io ────────────────────────────────────────────────────────────────
@@ -107,7 +107,7 @@ const allowedOrigins = [
 app.use(cors({
     origin: (origin, cb) => {
         if (!origin || allowedOrigins.includes(origin)) cb(null, true);
-        else cb(new Error('CORS not allowed'));
+        else cb(Object.assign(new Error('CORS not allowed'), { statusCode: 403 }));
     },
     credentials: true,
     exposedHeaders: ['X-CSRF-Token'],
