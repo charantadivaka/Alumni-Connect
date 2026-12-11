@@ -36,7 +36,9 @@ beforeAll(async () => {
   if (mongoose.connection.readyState !== 0) {
     await mongoose.disconnect();
   }
-  await mongoose.connect(uri);
+  await mongoose.connect(uri, {
+    runtimeAdapters: { os: require('os') },
+  });
 });
 
 afterAll(async () => {
