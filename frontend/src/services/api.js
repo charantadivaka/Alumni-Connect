@@ -26,7 +26,69 @@ const NO_REFRESH_PATHS = [
   '/auth/send-otp',
 ];
 
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+const PUBLIC_NO_CSRF_PATHS = [
+  '/auth/login',
+  '/auth/admin/login',
+  '/auth/send-otp',
+  '/auth/verify-otp',
+  '/auth/resend-otp',
+  '/auth/verify-2fa-login',
+  '/auth/forgot-password',
+  '/auth/reset-password',
+];
+
+let cachedCsrfToken = null;
+let csrfFetchPromise = null;
 let refreshPromise = null;
+
+export const setCsrfToken = (token) => {
+  if (token) cachedCsrfToken = token;
+};
+
+export const clearCsrfToken = () => {
+  cachedCsrfToken = null;
+};
+
+const readCsrfCookie = () => {
+  if (typeof document === 'undefined' || !document.cookie) return null;
+  const match = document.cookie
+    .split('; ')
+    .find((row) => row.startsWith('csrfToken='));
+  return match ? decodeURIComponent(match.split('=').slice(1).join('=')) : null;
+};
+
+export const getCsrfToken = () => readCsrfCookie() || cachedCsrfToken;
+
+const syncCsrfFromResponse = (res) => {
+  const hdr = res?.headers?.get?.('X-CSRF-Token');
+  if (hdr) cachedCsrfToken = hdr;
+};
+
+export const ensureCsrfToken = async () => {
+  const existing = getCsrfToken();
+  if (existing) return existing;
+  if (csrfFetchPromise) return csrfFetchPromise;
+
+  csrfFetchPromise = fetch(`${BASE}/auth/csrf-token`, { credentials: 'include' })
+    .then(async (res) => {
+      syncCsrfFromResponse(res);
+      if (cachedCsrfToken) return cachedCsrfToken;
+      if (res.ok) {
+        const json = await res.json().catch(() => null);
+        const tok = json?.data?.csrfToken || null;
+        if (tok) cachedCsrfToken = tok;
+        return tok;
+      }
+      return null;
+    })
+    .catch(() => null)
+    .finally(() => {
+      csrfFetchPromise = null;
+    });
+
+  return csrfFetchPromise;
+};
 
 /**
  * Deduplicated session refresh — ensures concurrent 401 responses share a
@@ -34,11 +96,17 @@ let refreshPromise = null;
  */
 export const refreshSession = async () => {
   if (refreshPromise) return refreshPromise;
-  refreshPromise = fetch(`${BASE}/auth/refresh`, {
-    method: 'POST',
-    credentials: 'include',
-  })
-    .then((res) => res.ok)
+  refreshPromise = (async () => {
+    const csrfToken = await ensureCsrfToken();
+    const headers = csrfToken ? { 'X-CSRF-Token': csrfToken } : {};
+    const res = await fetch(`${BASE}/auth/refresh`, {
+      method: 'POST',
+      credentials: 'include',
+      headers,
+    });
+    syncCsrfFromResponse(res);
+    return res.ok;
+  })()
     .catch(() => false)
     .finally(() => {
       refreshPromise = null;
@@ -54,12 +122,20 @@ const request = async (method, path, body = null, signal = null, isRetry = false
     signal,
   };
 
+  if (!SAFE_METHODS.has(method) && !PUBLIC_NO_CSRF_PATHS.some((p) => path.startsWith(p))) {
+    const csrfToken = await ensureCsrfToken();
+    if (csrfToken) {
+      opts.headers['X-CSRF-Token'] = csrfToken;
+    }
+  }
+
   if (body) {
     opts.headers['Content-Type'] = 'application/json';
     opts.body = JSON.stringify(body);
   }
 
   let res = await fetch(`${BASE}${path}`, opts);
+  syncCsrfFromResponse(res);
 
   if (
     res.status === 401 &&

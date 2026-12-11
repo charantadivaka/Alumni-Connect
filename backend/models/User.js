@@ -83,6 +83,14 @@ userSchema.methods.comparePassword = async function (candidate) {
     return bcrypt.compare(candidate, this.password);
 };
 
+// Strip password hash on JSON/Object serialization (covers User.create() & toObject() responses)
+const stripSensitiveFields = (_doc, ret) => {
+    delete ret.password;
+    return ret;
+};
+userSchema.set('toJSON', { transform: stripSensitiveFields });
+userSchema.set('toObject', { transform: stripSensitiveFields });
+
 // Indexes for performance
 userSchema.index({ role: 1, college: 1 });
 userSchema.index({ role: 1, verificationStatus: 1, isSuspended: 1, college: 1 });

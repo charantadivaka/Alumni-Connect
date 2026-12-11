@@ -4,7 +4,10 @@ const express = require('express');
 const router = express.Router();
 const authController = require('./auth.controller');
 const { protect } = require('../../middleware/authMiddleware');
+const { createAuthLimiter } = require('../../shared/middleware/rateLimiter');
 const validate = require('../../middleware/validate');
+
+const authLimiter = createAuthLimiter();
 
 /**
  * @swagger
@@ -56,16 +59,19 @@ const validate = require('../../middleware/validate');
  *       200: { description: Authenticated user }
  *       401: { description: Not authenticated }
  */
-// Public routes
-router.post('/register', validate.validateSendOtp, authController.register); // Legacy
-router.post('/send-otp', validate.validateSendOtp, authController.sendOtp);
-router.post('/verify-otp', validate.validateVerifyOtp, authController.verifyOtp);
-router.post('/resend-otp', validate.validateResendOtp, authController.resendOtp);
-router.post('/login', validate.validateLogin, authController.login);
-router.post('/verify-2fa-login', validate.validateVerifyOtp, authController.verify2FALogin);
-router.post('/forgot-password', validate.validateForgotPassword, authController.forgotPassword);
-router.post('/reset-password', validate.validateResetPassword, authController.resetPassword);
-router.post('/admin/login', validate.validateAdminLogin, authController.adminLogin);
+// Public credential / OTP / reset routes protected by brute-force rate limiter (10 req/min)
+router.post('/register', authLimiter, validate.validateSendOtp, authController.register); // Legacy
+router.post('/send-otp', authLimiter, validate.validateSendOtp, authController.sendOtp);
+router.post('/verify-otp', authLimiter, validate.validateVerifyOtp, authController.verifyOtp);
+router.post('/resend-otp', authLimiter, validate.validateResendOtp, authController.resendOtp);
+router.post('/login', authLimiter, validate.validateLogin, authController.login);
+router.post('/verify-2fa-login', authLimiter, validate.validateVerifyOtp, authController.verify2FALogin);
+router.post('/forgot-password', authLimiter, validate.validateForgotPassword, authController.forgotPassword);
+router.post('/reset-password', authLimiter, validate.validateResetPassword, authController.resetPassword);
+router.post('/admin/login', authLimiter, validate.validateAdminLogin, authController.adminLogin);
+
+// Session lifecycle routes (governed by globalLimiter, not the 10/min login brute-force cap)
+router.get('/csrf-token', authController.getCsrfToken);
 router.post('/refresh', authController.refresh);
 router.post('/logout', authController.logout);
 router.get('/me', protect, authController.getMe);          // session check

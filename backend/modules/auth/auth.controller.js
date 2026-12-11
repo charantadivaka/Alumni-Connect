@@ -4,6 +4,7 @@ const authService = require('./auth.service');
 const { sendSuccess, sendError } = require('../../shared/utils/response');
 const generateToken = require('../../utils/generateToken');
 const { jwt: jwtConfig, server: serverConfig } = require('../../shared/config');
+const { setCsrfCookie, clearCsrfCookie, CSRF_COOKIE_NAME } = require('../../shared/middleware/csrfProtection');
 
 /** Helper to set short-lived access JWT and rotating refresh token cookies */
 const setAuthCookies = (res, accessToken, refreshToken = null) => {
@@ -25,6 +26,8 @@ const setAuthCookies = (res, accessToken, refreshToken = null) => {
             maxAge: jwtConfig.refreshCookieMaxAge,
         });
     }
+
+    setCsrfCookie(res);
 };
 
 const clearAuthCookies = (res) => {
@@ -36,6 +39,7 @@ const clearAuthCookies = (res) => {
     };
     res.cookie('jwt', '', cookieOpts);
     res.cookie('refreshToken', '', { ...cookieOpts, path: '/api/auth' });
+    clearCsrfCookie(res);
 };
 
 /** Initiate OTP registration */
@@ -220,8 +224,17 @@ const logout = async (req, res, next) => {
     }
 };
 
+/** Issue or echo the double-submit CSRF token for browser sessions */
+const getCsrfToken = (req, res) => {
+    const existing = req.cookies?.[CSRF_COOKIE_NAME];
+    const csrfToken = setCsrfCookie(res, existing || null);
+    sendSuccess(res, { csrfToken }, 'CSRF token issued');
+};
+
 /** Get current authenticated user (session check) */
 const getMe = (req, res) => {
+    const existing = req.cookies?.[CSRF_COOKIE_NAME];
+    setCsrfCookie(res, existing || null);
     // req.user is populated by the protect middleware; req.college has subscriptionStatus for students
     const payload = typeof req.user?.toObject === 'function'
         ? { ...req.user.toObject(), collegeStatus: req.college?.subscriptionStatus || null }
@@ -238,5 +251,5 @@ module.exports = {
     refresh,
     toggle2FA,
     changePassword, forgotPassword, resetPassword,
-    adminLogin, logout, getMe
+    adminLogin, logout, getMe, getCsrfToken
 };

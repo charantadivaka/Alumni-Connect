@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { refreshSession } from '../services/api';
+import { refreshSession, ensureCsrfToken, setCsrfToken, clearCsrfToken } from '../services/api';
 
 const AuthContext = createContext(null);
 
@@ -24,6 +24,7 @@ export const AuthProvider = ({ children }) => {
           }
         }
         if (res.ok) {
+          setCsrfToken(res.headers?.get?.('X-CSRF-Token'));
           const json = await res.json();
           // Backend returns { success, data: <user> } — unwrap manually since we're using raw fetch here
           const userData = json?.data ?? json;
@@ -48,10 +49,21 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   const logout = useCallback(async () => {
-    await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
-    setUser(null);
-    localStorage.removeItem('alumni_user');
-    window.location.href = '/login';
+    try {
+      const csrfToken = await ensureCsrfToken();
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        credentials: 'include',
+        headers: csrfToken ? { 'X-CSRF-Token': csrfToken } : {},
+      });
+    } catch {
+      // Proceed with local session clearing even if logout request fails
+    } finally {
+      clearCsrfToken();
+      setUser(null);
+      localStorage.removeItem('alumni_user');
+      window.location.href = '/login';
+    }
   }, []);
 
   const updateUser = useCallback((updates) => {

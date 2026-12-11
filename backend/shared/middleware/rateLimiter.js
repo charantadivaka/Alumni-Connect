@@ -1,5 +1,6 @@
 'use strict';
 
+const rateLimit = require('express-rate-limit');
 const { getRedisClient } = require('../../config/redis');
 
 /**
@@ -82,4 +83,14 @@ class RedisRateLimitStore {
     }
 }
 
-module.exports = { RedisRateLimitStore };
+/** Create the per-IP auth brute-force limiter (10 req/min) for sensitive public auth routes. */
+const createAuthLimiter = () => rateLimit({
+    windowMs: 1 * 60 * 1000,
+    max: 10,
+    message: { message: 'Too many login attempts. Please wait a minute and try again.' },
+    standardHeaders: true,
+    legacyHeaders: false,
+    store: new RedisRateLimitStore('rl:auth:'),
+});
+
+module.exports = { RedisRateLimitStore, createAuthLimiter };

@@ -36,6 +36,14 @@ const otpStore = new Map();       // email -> { otp, attempts, userData, expires
 const OTP_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const MAX_OTP_ATTEMPTS = 5;
 
+/** Strip password field when returning a user record from auth operations */
+const sanitizeUser = (user) => {
+    if (!user) return user;
+    const obj = typeof user.toObject === 'function' ? user.toObject() : { ...user };
+    delete obj.password;
+    return obj;
+};
+
 /** Normalize email addresses consistently across OTP keys and DB queries */
 const normalizeEmail = (email) => String(email || '').trim().toLowerCase();
 
@@ -204,7 +212,7 @@ const verifyAndCreateUser = async (rawEmail, otp) => {
     }
 
     const user = await User.create(userData);
-    return user;
+    return sanitizeUser(user);
 };
 
 /**
@@ -269,7 +277,7 @@ const registerDirectly = async (data) => {
         ...(role === 'student' && { currentYear, gpa }),
     });
 
-    return user;
+    return sanitizeUser(user);
 };
 
 /**
@@ -297,7 +305,7 @@ const loginUser = async (rawEmail, password) => {
         return { requires2FA: true, email: user.email };
     }
 
-    return { user };
+    return { user: sanitizeUser(user) };
 };
 
 /**
@@ -434,7 +442,7 @@ const loginAdmin = async (username, password) => {
         });
     }
 
-    return admin;
+    return sanitizeUser(admin);
 };
 
 /**

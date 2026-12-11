@@ -17,6 +17,7 @@ const { errorHandler } = require('./middleware/errorMiddleware');
 const requestId = require('./shared/middleware/requestId');
 const { metricsMiddleware, metricsAuthGuard, metricsHandler } = require('./config/metrics');
 const { RedisRateLimitStore } = require('./shared/middleware/rateLimiter');
+const { csrfProtection } = require('./shared/middleware/csrfProtection');
 const initSocketManager = require('./shared/events/socketManager');
 
 // Try to load optional performance/monitoring dependencies
@@ -55,7 +56,6 @@ app.use(helmet({
         directives: cspDirectives,
     },
 }));
-app.use(mongoSanitize({ replaceWith: '_' }));
 
 if (compression) {
     app.use(compression());
@@ -97,15 +97,6 @@ const globalLimiter = rateLimit({
     skip: (req) => req.path === '/health' || req.path === '/health/ready',
     store: new RedisRateLimitStore('rl:global:'),
 });
-// Auth limiter: 10 requests per minute (prevents brute-force attacks)
-const authLimiter = rateLimit({
-    windowMs: 1 * 60 * 1000,
-    max: 10,
-    message: { message: 'Too many login attempts. Please wait a minute and try again.' },
-    standardHeaders: true,
-    legacyHeaders: false,
-    store: new RedisRateLimitStore('rl:auth:'),
-});
 app.use('/api/', globalLimiter);
 
 // ── CORS ─────────────────────────────────────────────────────────────────────
@@ -119,19 +110,22 @@ app.use(cors({
         else cb(new Error('CORS not allowed'));
     },
     credentials: true,
+    exposedHeaders: ['X-CSRF-Token'],
 }));
 
 // ── Webhooks requiring unparsed raw body for HMAC verification ────────────────
 const paymentController = require('./modules/payments/payment.controller');
 app.post('/api/payments/webhook', express.raw({ type: 'application/json' }), paymentController.handleWebhook);
 
-// ── Body & Cookie parsers ─────────────────────────────────────────────────────
+// ── Body, Cookie, NoSQL Sanitization & CSRF Protection ───────────────────────
 app.use(express.json({ limit: '5mb' }));    // 5mb for base64 resumes / images
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
+app.use(mongoSanitize({ replaceWith: '_' }));
+app.use(csrfProtection(allowedOrigins));
 
 // ── API Routes ────────────────────────────────────────────────────────────────
-app.use('/api/auth', authLimiter, require('./modules/auth/auth.routes'));
+app.use('/api/auth', require('./modules/auth/auth.routes'));
 app.use('/api/profile', require('./modules/profile/profile.routes'));
 app.use('/api/match', require('./modules/match/match.routes'));
 app.use('/api/jobs', require('./modules/jobs/job.routes'));
