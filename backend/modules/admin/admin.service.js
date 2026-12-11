@@ -15,15 +15,21 @@ const Story         = require('../../models/Story');
 const Event         = require('../../models/Event');
 const Forum         = require('../../models/Forum');
 const JobApplication = require('../../models/JobApplication');
+const Bookmark      = require('../../models/Bookmark');
+const RefreshToken  = require('../../models/RefreshToken');
 const AuditLog      = require('../../models/AuditLog');
 const { invalidatePattern } = require('../../config/redis');
 const { escapeRegex }       = require('../../shared/utils/escapeRegex');
+const { parsePagination }   = require('../../shared/utils/pagination');
 
 const ANALYTICS_CACHE_PATTERN = '__express__:*:/api/admin/analytics*';
 const MATCH_CACHE_PATTERN     = '__express__:*:/api/match*';
+const JOB_CACHE_PATTERN       = '__express__:*:/api/jobs*';
+const ACTIVE_REPORT_FILTER    = { reports: { $elemMatch: { status: { $in: ['Pending', 'Under Review'] } } } };
 
-/** Get all users with advanced filters and sorting. */
-const getAllUsers = async ({ role, search, accountStatus, verificationStatus, college, department, sort }) => {
+/** Get all users with advanced filters, sorting, and pagination. */
+const getAllUsers = async (query = {}) => {
+    const { role, search, accountStatus, verificationStatus, college, department, sort } = query;
     const filter = {};
     if (role) filter.role = role;
     
@@ -58,18 +64,44 @@ const getAllUsers = async ({ role, search, accountStatus, verificationStatus, co
         sortConfig.createdAt = -1;
     }
 
-    return User.find(filter)
-        .select('-password')
-        .populate('college', 'name')
-        .sort(sortConfig);
+    const { page, limit, skip } = parsePagination(query, 25, 100);
+
+    const [total, users] = await Promise.all([
+        User.countDocuments(filter),
+        User.find(filter)
+            .select('-password -idProof')
+            .populate('college', 'name')
+            .sort(sortConfig)
+            .skip(skip)
+            .limit(limit),
+    ]);
+
+    return { users, page, total, totalPages: Math.max(1, Math.ceil(total / limit)) };
 };
 
-/** Get alumni pending verification. */
-const getVerificationQueue = async () => {
-    return User.find({ role: 'alumni', verificationStatus: 'Pending' })
-        .select('name email department company designation graduationYear idProof college collegeRollNumber createdAt')
-        .populate('college', 'name')
-        .sort({ createdAt: 1 });
+/** Get paginated alumni pending verification (excludes heavy idProof blobs). */
+const getVerificationQueue = async (query = {}) => {
+    const filter = { role: 'alumni', verificationStatus: 'Pending' };
+    const { page, limit, skip } = parsePagination(query, 25, 100);
+
+    const [total, queue] = await Promise.all([
+        User.countDocuments(filter),
+        User.find(filter)
+            .select('name email department company designation graduationYear college collegeRollNumber createdAt')
+            .populate('college', 'name')
+            .sort({ createdAt: 1 })
+            .skip(skip)
+            .limit(limit),
+    ]);
+
+    return { queue, page, total, totalPages: Math.max(1, Math.ceil(total / limit)) };
+};
+
+/** Fetch idProof document on demand for a specific user under review. */
+const getUserIdProof = async (userId) => {
+    const user = await User.findById(userId).select('idProof name email verificationStatus').lean();
+    if (!user) throw Object.assign(new Error('User not found'), { statusCode: 404 });
+    return { _id: user._id, idProof: user.idProof || '' };
 };
 
 /**
@@ -122,7 +154,7 @@ const toggleSuspend = async (userId, adminUser, ip) => {
     user.isSuspended = !user.isSuspended;
     await user.save();
 
-    await Promise.all([
+    const sideEffects = [
         invalidatePattern(ANALYTICS_CACHE_PATTERN),
         invalidatePattern(MATCH_CACHE_PATTERN),
         AuditLog.create({
@@ -133,7 +165,18 @@ const toggleSuspend = async (userId, adminUser, ip) => {
             details:     user.isSuspended ? 'Suspended user account' : 'Reactivated user account',
             ip,
         }),
-    ]);
+    ];
+
+    if (user.isSuspended) {
+        sideEffects.push(RefreshToken.updateMany({ userId: user._id, isRevoked: false }, { isRevoked: true }));
+    }
+
+    await Promise.all(sideEffects);
+
+    if (user.role !== 'admin') {
+        const { syncToElasticsearch, buildUserSearchDoc } = require('../../shared/services/searchSync');
+        syncToElasticsearch('users', user._id, buildUserSearchDoc(user)).catch(() => {});
+    }
 
     return user;
 };
@@ -174,8 +217,8 @@ const getAnalytics = async () => {
         User.countDocuments({ role: 'alumni', verificationStatus: 'Pending' }),
         User.countDocuments({ createdAt: { $gte: weekAgo } }),
         College.countDocuments(),
-        Forum.countDocuments({ 'reports.0': { $exists: true } }),
-        User.countDocuments({ 'reports.0': { $exists: true } }),
+        Forum.countDocuments(ACTIVE_REPORT_FILTER),
+        User.countDocuments(ACTIVE_REPORT_FILTER),
         Job.countDocuments({ status: 'Active', deadline: { $gte: new Date(), $lte: in7Days } }),
         College.countDocuments({
             $or: [
@@ -206,36 +249,56 @@ const getAnalytics = async () => {
     };
 };
 
-/** Get jobs with at least one report. */
-const getReportedJobs = async () => {
-    return Job.find({ 'reports.0': { $exists: true } })
-        .populate('postedBy', 'name email profilePicture')
-        .populate('reports.reportedBy', 'name email')
-        .sort({ createdAt: -1 });
+/** Paginated helper for active moderation report queues. */
+const fetchReportedQueue = async (Model, { select = null, populateAuthor, sort, query = {} }) => {
+    const { page, limit, skip } = parsePagination(query, 20, 100);
+    let listQuery = Model.find(ACTIVE_REPORT_FILTER);
+    if (select) listQuery = listQuery.select(select);
+    if (populateAuthor) listQuery = listQuery.populate(populateAuthor.path, populateAuthor.fields);
+    listQuery = listQuery.populate('reports.reportedBy', 'name email').sort(sort).skip(skip).limit(limit);
+
+    const [total, items] = await Promise.all([
+        Model.countDocuments(ACTIVE_REPORT_FILTER),
+        listQuery,
+    ]);
+
+    return { items, page, total, totalPages: Math.max(1, Math.ceil(total / limit)) };
 };
 
-/** Get events with at least one report. */
-const getReportedEvents = async () => {
-    return Event.find({ 'reports.0': { $exists: true } })
-        .populate('createdBy', 'name email profilePicture')
-        .populate('reports.reportedBy', 'name email')
-        .sort({ date: -1 });
+/** Get jobs with at least one pending/under-review report. */
+const getReportedJobs = async (query = {}) => {
+    return fetchReportedQueue(Job, {
+        populateAuthor: { path: 'postedBy', fields: 'name email profilePicture' },
+        sort: { createdAt: -1 },
+        query,
+    });
 };
 
-/** Get forum threads with at least one report. */
-const getReportedForums = async () => {
-    return Forum.find({ 'reports.0': { $exists: true } })
-        .populate('author', 'name email profilePicture')
-        .populate('reports.reportedBy', 'name email')
-        .sort({ createdAt: -1 });
+/** Get events with at least one pending/under-review report. */
+const getReportedEvents = async (query = {}) => {
+    return fetchReportedQueue(Event, {
+        populateAuthor: { path: 'createdBy', fields: 'name email profilePicture' },
+        sort: { date: -1 },
+        query,
+    });
 };
 
-/** Get users with at least one report. */
-const getReportedUsers = async () => {
-    return User.find({ 'reports.0': { $exists: true } })
-        .select('name email role company department profilePicture isSuspended reports createdAt')
-        .populate('reports.reportedBy', 'name email')
-        .sort({ createdAt: -1 });
+/** Get forum threads with at least one pending/under-review report. */
+const getReportedForums = async (query = {}) => {
+    return fetchReportedQueue(Forum, {
+        populateAuthor: { path: 'author', fields: 'name email profilePicture' },
+        sort: { createdAt: -1 },
+        query,
+    });
+};
+
+/** Get users with at least one pending/under-review report. */
+const getReportedUsers = async (query = {}) => {
+    return fetchReportedQueue(User, {
+        select: 'name email role company department profilePicture isSuspended reports createdAt',
+        sort: { createdAt: -1 },
+        query,
+    });
 };
 
 /** Get user growth analytics grouped by UTC date, zero-filling missing calendar days. */
@@ -343,13 +406,13 @@ const REPORT_MODEL_MAP = {
     job:   { model: Job,   getAuthor: target => target.postedBy,  name: 'Job' },
     event: { model: Event, getAuthor: target => target.createdBy, name: 'Event' },
     forum: { model: Forum, getAuthor: target => target.author,    name: 'Forum' },
-    story: { model: Story, getAuthor: target => target.author,    name: 'Story' },
     user:  { model: User,  getAuthor: target => target._id,       name: 'User' },
 };
 
 /** Resolve a report by taking an action */
 const resolveReport = async (type, targetId, reportId, action, adminUser, ip) => {
-    const entry = REPORT_MODEL_MAP[type?.toLowerCase()];
+    const normalizedType = type?.toLowerCase();
+    const entry = REPORT_MODEL_MAP[normalizedType];
     if (!entry) throw Object.assign(new Error(`Invalid report type: ${type}`), { statusCode: 400 });
 
     const { model: Model, getAuthor, name: modelName } = entry;
@@ -367,7 +430,25 @@ const resolveReport = async (type, targetId, reportId, action, adminUser, ip) =>
         report.status = 'Dismissed';
         await target.save();
     } else if (action === 'remove') {
+        if (normalizedType === 'user' && target.role === 'admin') {
+            throw Object.assign(new Error('Cannot remove admin user'), { statusCode: 400 });
+        }
         await target.deleteOne();
+        if (normalizedType === 'job') {
+            await Promise.all([
+                JobApplication.deleteMany({ job: target._id }),
+                Bookmark.deleteMany({ targetId: target._id, targetModel: 'Job' }),
+            ]);
+            const { removeFromElasticsearch } = require('../../shared/services/searchSync');
+            removeFromElasticsearch('jobs', target._id).catch(() => {});
+        } else if (normalizedType === 'event' || normalizedType === 'forum') {
+            const bmModel = normalizedType === 'event' ? 'Event' : 'Forum';
+            await Bookmark.deleteMany({ targetId: target._id, targetModel: bmModel });
+        } else if (normalizedType === 'user') {
+            await RefreshToken.updateMany({ userId: target._id, isRevoked: false }, { isRevoked: true });
+            const { removeFromElasticsearch } = require('../../shared/services/searchSync');
+            removeFromElasticsearch('users', target._id).catch(() => {});
+        }
     } else if (action === 'warn') {
         report.status = 'Resolved';
         await target.save();
@@ -383,11 +464,17 @@ const resolveReport = async (type, targetId, reportId, action, adminUser, ip) =>
             });
         }
     } else if (action === 'suspend') {
+        if (author && author.role === 'admin') {
+            throw Object.assign(new Error('Cannot suspend admin'), { statusCode: 400 });
+        }
         report.status = 'Resolved';
         await target.save();
-        if (author && author.role !== 'admin') {
+        if (author) {
             author.isSuspended = true;
             await author.save();
+            await RefreshToken.updateMany({ userId: author._id, isRevoked: false }, { isRevoked: true });
+            const { syncToElasticsearch, buildUserSearchDoc } = require('../../shared/services/searchSync');
+            syncToElasticsearch('users', author._id, buildUserSearchDoc(author)).catch(() => {});
         }
     } else if (action === 'reviewing') {
         report.status = 'Under Review';
@@ -396,20 +483,25 @@ const resolveReport = async (type, targetId, reportId, action, adminUser, ip) =>
         throw Object.assign(new Error('Invalid action'), { statusCode: 400 });
     }
 
-    await AuditLog.create({
-        adminId: adminUser._id,
-        action: `RESOLVE_REPORT_${action.toUpperCase()}`,
-        targetId,
-        targetModel: modelName,
-        details: `Report ${reportId} resolved with action: ${action}`,
-        ip,
-    });
+    await Promise.all([
+        invalidatePattern(ANALYTICS_CACHE_PATTERN),
+        invalidatePattern(MATCH_CACHE_PATTERN),
+        invalidatePattern(JOB_CACHE_PATTERN),
+        AuditLog.create({
+            adminId: adminUser._id,
+            action: `RESOLVE_REPORT_${action.toUpperCase()}`,
+            targetId,
+            targetModel: modelName,
+            details: `Report ${reportId} resolved with action: ${action}`,
+            ip,
+        }),
+    ]);
 
     return target;
 };
 
 module.exports = {
-    getAllUsers, getVerificationQueue, verifyAlumni,
+    getAllUsers, getVerificationQueue, getUserIdProof, verifyAlumni,
     toggleSuspend, getAnalytics, getAnalyticsCharts, getReportedJobs, getReportedEvents,
     getReportedForums, getReportedUsers, getUserGrowth,
     resolveReport

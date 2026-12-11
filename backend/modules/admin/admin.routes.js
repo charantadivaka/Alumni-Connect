@@ -11,6 +11,7 @@ router.use(roleCheck(['admin']));
 
 router.get('/users', adminController.getAllUsers);
 router.get('/verifications', adminController.getVerificationQueue);
+router.get('/users/:id/id-proof', adminController.getUserIdProof);
 router.put('/users/:id/verify', adminController.verifyAlumni);
 router.put('/users/:id/suspend', adminController.toggleSuspend);
 router.get('/analytics', cacheMiddleware(600), adminController.getAnalytics);

@@ -14,8 +14,17 @@ const getAllUsers = async (req, res, next) => {
 
 const getVerificationQueue = async (req, res, next) => {
     try {
-        const queue = await adminService.getVerificationQueue();
+        const queue = await adminService.getVerificationQueue(req.query);
         sendSuccess(res, queue);
+    } catch (err) {
+        next(err);
+    }
+};
+
+const getUserIdProof = async (req, res, next) => {
+    try {
+        const data = await adminService.getUserIdProof(req.params.id);
+        sendSuccess(res, data);
     } catch (err) {
         next(err);
     }
@@ -60,7 +69,7 @@ const getAnalyticsCharts = async (req, res, next) => {
 
 const getReportedJobs = async (req, res, next) => {
     try {
-        const jobs = await adminService.getReportedJobs();
+        const jobs = await adminService.getReportedJobs(req.query);
         sendSuccess(res, jobs);
     } catch (err) {
         next(err);
@@ -69,7 +78,7 @@ const getReportedJobs = async (req, res, next) => {
 
 const getReportedEvents = async (req, res, next) => {
     try {
-        const events = await adminService.getReportedEvents();
+        const events = await adminService.getReportedEvents(req.query);
         sendSuccess(res, events);
     } catch (err) {
         next(err);
@@ -78,7 +87,7 @@ const getReportedEvents = async (req, res, next) => {
 
 const getReportedForums = async (req, res, next) => {
     try {
-        const forums = await adminService.getReportedForums();
+        const forums = await adminService.getReportedForums(req.query);
         sendSuccess(res, forums);
     } catch (err) {
         next(err);
@@ -87,7 +96,7 @@ const getReportedForums = async (req, res, next) => {
 
 const getReportedUsers = async (req, res, next) => {
     try {
-        const users = await adminService.getReportedUsers();
+        const users = await adminService.getReportedUsers(req.query);
         sendSuccess(res, users);
     } catch (err) {
         next(err);
@@ -118,6 +127,7 @@ const resolveReport = async (req, res, next) => {
 module.exports = {
     getAllUsers,
     getVerificationQueue,
+    getUserIdProof,
     verifyAlumni,
     toggleSuspend,
     getAnalytics,

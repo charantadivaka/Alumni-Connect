@@ -1,17 +1,18 @@
 import { api } from './api';
 
 export const adminService = {
-  getVerificationQueue: () => api.get('/admin/verifications'),
+  getVerificationQueue: (params = '') => api.get(`/admin/verifications${params}`),
+  getUserIdProof: (id) => api.get(`/admin/users/${id}/id-proof`),
   verifyAlumni: (id, status) => api.put(`/admin/users/${id}/verify`, { status }),
   getUsers: (params = '') => api.get(`/admin/users${params}`),
   toggleSuspend: (id) => api.put(`/admin/users/${id}/suspend`),
   getAnalytics:      ()             => api.get('/admin/analytics'),
   getAnalyticsCharts:()             => api.get('/admin/analytics/charts'),
   getGrowth:         (days = 30)    => api.get(`/admin/growth?days=${days}`),
-  getReportedJobs:   ()             => api.get('/admin/reports/jobs'),
-  getReportedEvents: ()             => api.get('/admin/reports/events'),
-  getReportedForums: ()             => api.get('/admin/reports/forums'),
-  getReportedUsers:  ()             => api.get('/admin/reports/users'),
+  getReportedJobs:   (params = '')  => api.get(`/admin/reports/jobs${params}`),
+  getReportedEvents: (params = '')  => api.get(`/admin/reports/events${params}`),
+  getReportedForums: (params = '')  => api.get(`/admin/reports/forums${params}`),
+  getReportedUsers:  (params = '')  => api.get(`/admin/reports/users${params}`),
   resolveReport:     (type, id, reportId, action) => api.post(`/admin/reports/${type}/${id}/${reportId}/resolve`, { action }),
   // College management
   getColleges: () => api.get('/colleges/admin'),

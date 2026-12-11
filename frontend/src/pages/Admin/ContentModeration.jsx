@@ -10,25 +10,31 @@ const ContentModeration = () => {
   const [forums, setForums] = useState([]);
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [total, setTotal] = useState(0);
   
   // selected item for review
   const [selectedItem, setSelectedItem] = useState(null);
 
-  const fetchData = async () => {
+  const fetchData = async (targetPage = page) => {
     setLoading(true);
+    const qs = `?page=${targetPage}&limit=20`;
     try {
+      const unpack = (res) => {
+        const items = Array.isArray(res) ? res : (res?.items || []);
+        setTotal(res?.total ?? items.length);
+        setTotalPages(Math.max(1, res?.totalPages || 1));
+        return items;
+      };
       if (activeTab === 'jobs') {
-        const data = await adminService.getReportedJobs();
-        setJobs(data || []);
+        setJobs(unpack(await adminService.getReportedJobs(qs)));
       } else if (activeTab === 'events') {
-        const data = await adminService.getReportedEvents();
-        setEvents(data || []);
+        setEvents(unpack(await adminService.getReportedEvents(qs)));
       } else if (activeTab === 'forums') {
-        const data = await adminService.getReportedForums();
-        setForums(data || []);
+        setForums(unpack(await adminService.getReportedForums(qs)));
       } else {
-        const data = await adminService.getReportedUsers();
-        setUsers(data || []);
+        setUsers(unpack(await adminService.getReportedUsers(qs)));
       }
     } catch (err) {
       console.error(err);
@@ -37,10 +43,15 @@ const ContentModeration = () => {
     }
   };
 
-  useEffect(() => { 
+  const handleTabChange = (tab) => {
     setSelectedItem(null);
-    fetchData(); 
-  }, [activeTab]);
+    setPage(1);
+    setActiveTab(tab);
+  };
+
+  useEffect(() => {
+    fetchData(page);
+  }, [activeTab, page]);
 
   const TAB_TYPE_MAP = { jobs: 'job', events: 'event', forums: 'forum', users: 'user' };
 
@@ -201,25 +212,25 @@ const ContentModeration = () => {
         <div className="moderation-tabs">
           <button
             className={`btn ${activeTab === 'jobs' ? 'btn-primary' : 'btn-ghost'}`}
-            onClick={() => setActiveTab('jobs')}
+            onClick={() => handleTabChange('jobs')}
           >
             Reported Jobs ({jobs.length})
           </button>
           <button
             className={`btn ${activeTab === 'events' ? 'btn-primary' : 'btn-ghost'}`}
-            onClick={() => setActiveTab('events')}
+            onClick={() => handleTabChange('events')}
           >
             Reported Events ({events.length})
           </button>
           <button
             className={`btn ${activeTab === 'forums' ? 'btn-primary' : 'btn-ghost'}`}
-            onClick={() => setActiveTab('forums')}
+            onClick={() => handleTabChange('forums')}
           >
             Reported Forums ({forums.length})
           </button>
           <button
             className={`btn ${activeTab === 'users' ? 'btn-primary' : 'btn-ghost'}`}
-            onClick={() => setActiveTab('users')}
+            onClick={() => handleTabChange('users')}
           >
             Reported Users ({users.length})
           </button>
@@ -275,6 +286,17 @@ const ContentModeration = () => {
                 </div>
               );
             })}
+          </div>
+        )}
+        {!loading && !selectedItem && total > 0 && (
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 16, flexWrap: 'wrap', gap: 12 }}>
+            <span className="text-muted" style={{ fontSize: '0.85rem' }}>Page {page} of {totalPages} ({total} active reported items)</span>
+            {totalPages > 1 && (
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button className="btn btn-outline btn-sm" disabled={page <= 1} onClick={() => setPage(p => Math.max(1, p - 1))}>← Previous</button>
+                <button className="btn btn-outline btn-sm" disabled={page >= totalPages} onClick={() => setPage(p => Math.min(totalPages, p + 1))}>Next →</button>
+              </div>
+            )}
           </div>
         )}
       </main>

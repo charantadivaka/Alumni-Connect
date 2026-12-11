@@ -18,6 +18,9 @@ const UserManagement = () => {
   const [accountStatusFilter, setAccountStatusFilter] = useState('');
   const [verificationStatusFilter, setVerificationStatusFilter] = useState('');
   const [sortFilter, setSortFilter] = useState('newest');
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [total, setTotal] = useState(0);
 
   const navigate = useNavigate();
 
@@ -50,10 +53,15 @@ const UserManagement = () => {
       if (accountStatusFilter) queryParams.append('accountStatus', accountStatusFilter);
       if (verificationStatusFilter) queryParams.append('verificationStatus', verificationStatusFilter);
       if (sortFilter) queryParams.append('sort', sortFilter);
+      queryParams.append('page', String(page));
+      queryParams.append('limit', '25');
 
-      const qs = queryParams.toString() ? `?${queryParams.toString()}` : '';
+      const qs = `?${queryParams.toString()}`;
       const data = await adminService.getUsers(qs);
-      setUsers(data);
+      const list = Array.isArray(data) ? data : (data?.users || []);
+      setUsers(list);
+      setTotal(data?.total ?? list.length);
+      setTotalPages(Math.max(1, data?.totalPages || 1));
     } catch (err) {
       console.error(err);
     } finally {
@@ -62,8 +70,12 @@ const UserManagement = () => {
   };
 
   useEffect(() => {
-    fetchUsers();
+    setPage(1);
   }, [roleFilter, debouncedSearch, collegeFilter, departmentFilter, accountStatusFilter, verificationStatusFilter, sortFilter]);
+
+  useEffect(() => {
+    fetchUsers();
+  }, [roleFilter, debouncedSearch, collegeFilter, departmentFilter, accountStatusFilter, verificationStatusFilter, sortFilter, page]);
 
   const handleSuspend = async (id) => {
     try {
@@ -202,6 +214,19 @@ const UserManagement = () => {
             </table>
             {users.length === 0 && (
               <div className="table-empty" style={{ padding: '2rem', textAlign: 'center', color: 'var(--clr-text-muted)' }}>No users found matching these filters.</div>
+            )}
+            {total > 0 && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '1rem', borderTop: '1px solid var(--clr-border)', flexWrap: 'wrap', gap: 12 }}>
+                <span className="text-muted" style={{ fontSize: '0.85rem' }}>
+                  Page {page} of {totalPages} ({total} total users)
+                </span>
+                {totalPages > 1 && (
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button className="btn btn-outline btn-sm" disabled={page <= 1} onClick={() => setPage(p => Math.max(1, p - 1))}>← Previous</button>
+                    <button className="btn btn-outline btn-sm" disabled={page >= totalPages} onClick={() => setPage(p => Math.min(totalPages, p + 1))}>Next →</button>
+                  </div>
+                )}
+              </div>
             )}
           </div>
         )}

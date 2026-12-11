@@ -9,11 +9,20 @@ const VerificationQueue = () => {
   const [error, setError] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedUser, setSelectedUser] = useState(null);
+  const [selectedIdProof, setSelectedIdProof] = useState('');
+  const [loadingIdProof, setLoadingIdProof] = useState(false);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [total, setTotal] = useState(0);
 
-  const fetchQueue = async () => {
+  const fetchQueue = async (targetPage = page) => {
     try {
-      const data = await adminService.getVerificationQueue();
-      setQueue(data);
+      setLoading(true);
+      const data = await adminService.getVerificationQueue(`?page=${targetPage}&limit=25`);
+      const list = Array.isArray(data) ? data : (data?.queue || []);
+      setQueue(list);
+      setTotal(data?.total ?? list.length);
+      setTotalPages(Math.max(1, data?.totalPages || 1));
     } catch (err) {
       setError(err.message);
     } finally {
@@ -21,7 +30,22 @@ const VerificationQueue = () => {
     }
   };
 
-  useEffect(() => { fetchQueue(); }, []);
+  useEffect(() => { fetchQueue(page); }, [page]);
+
+  const openReviewModal = async (user) => {
+    setSelectedUser(user);
+    setSelectedIdProof(user.idProof || '');
+    if (user.idProof) return;
+    try {
+      setLoadingIdProof(true);
+      const res = await adminService.getUserIdProof(user._id);
+      setSelectedIdProof(res?.idProof || '');
+    } catch {
+      setSelectedIdProof('');
+    } finally {
+      setLoadingIdProof(false);
+    }
+  };
 
   const handleVerify = async (id, status) => {
     try {
@@ -86,12 +110,24 @@ const VerificationQueue = () => {
                   <p className="text-sm"><strong>Company:</strong> {user.company}</p>
                 </div>
                 <div className="table-actions">
-                  <button className="btn btn-secondary" onClick={() => setSelectedUser(user)}>Review</button>
+                  <button className="btn btn-secondary" onClick={() => openReviewModal(user)}>Review</button>
                   <button className="btn btn-primary" onClick={() => handleVerify(user._id, 'Verified')}>Approve</button>
                   <button className="btn btn-ghost" style={{ color: 'var(--clr-danger)' }} onClick={() => handleVerify(user._id, 'Rejected')}>Reject</button>
                 </div>
               </div>
             ))}
+          </div>
+        )}
+
+        {!loading && total > 0 && (
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 16, flexWrap: 'wrap', gap: 12 }}>
+            <span className="text-muted" style={{ fontSize: '0.85rem' }}>Page {page} of {totalPages} ({total} pending)</span>
+            {totalPages > 1 && (
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button className="btn btn-outline btn-sm" disabled={page <= 1} onClick={() => setPage(p => Math.max(1, p - 1))}>← Previous</button>
+                <button className="btn btn-outline btn-sm" disabled={page >= totalPages} onClick={() => setPage(p => Math.min(totalPages, p + 1))}>Next →</button>
+              </div>
+            )}
           </div>
         )}
 
@@ -113,13 +149,32 @@ const VerificationQueue = () => {
                 <p><strong>Current Company:</strong> {selectedUser.company || 'N/A'}</p>
                 <p><strong>Current Designation/Role:</strong> {selectedUser.designation || 'N/A'}</p>
                 <p><strong>Registered At:</strong> {new Date(selectedUser.createdAt).toLocaleDateString()}</p>
-                {selectedUser.idProof && (
-                  <p>
-                    <strong>ID Proof: </strong>
-                    <a href={selectedUser.idProof} target="_blank" rel="noreferrer" className="verification-id-link">
-                      📄 View Document
-                    </a>
-                  </p>
+                {loadingIdProof ? (
+                  <p className="text-muted">Loading ID document...</p>
+                ) : selectedIdProof ? (
+                  <div>
+                    <p>
+                      <strong>ID Proof: </strong>
+                      {selectedIdProof.startsWith('data:image/') ? (
+                        <a href={selectedIdProof} download={`${selectedUser.name || 'alumni'}-id-proof`} className="verification-id-link">
+                          📄 Download Image
+                        </a>
+                      ) : (
+                        <a href={selectedIdProof} target="_blank" rel="noreferrer" className="verification-id-link">
+                          📄 View Document
+                        </a>
+                      )}
+                    </p>
+                    {selectedIdProof.startsWith('data:image/') && (
+                      <img
+                        src={selectedIdProof}
+                        alt={`${selectedUser.name} ID Proof`}
+                        style={{ maxWidth: '100%', maxHeight: 260, borderRadius: 'var(--r-sm)', marginTop: 8, border: '1px solid var(--clr-border)' }}
+                      />
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-muted"><strong>ID Proof:</strong> Not uploaded</p>
                 )}
               </div>
               <div className="form-actions" style={{ justifyContent: 'flex-end', marginTop: '20px' }}>
