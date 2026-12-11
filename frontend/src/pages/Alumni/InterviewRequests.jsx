@@ -26,6 +26,7 @@ const InterviewRequests = () => {
 
   // Accept modal state
   const [acceptTarget, setAcceptTarget] = useState(null);
+  const [replaceSlot, setReplaceSlot] = useState(false);
   const [slotForm, setSlotForm] = useState({ date: '', startTime: '', duration: '45', type: 'MockInterview' });
   const [isAccepting, setIsAccepting] = useState(false);
 
@@ -47,6 +48,7 @@ const InterviewRequests = () => {
     if (status === 'Accepted') {
       const interview = interviews.find(i => i._id === id);
       setAcceptTarget(interview);
+      setReplaceSlot(!interview?.slot?.date);
       setSlotForm({ date: '', startTime: '', duration: '45', type: 'MockInterview' });
       return;
     }
@@ -58,14 +60,28 @@ const InterviewRequests = () => {
     }
   };
 
+  const acceptExistingSlot = async () => {
+    if (!acceptTarget) return;
+    try {
+      setIsAccepting(true);
+      const updated = await interviewService.respond(acceptTarget._id, { status: 'Accepted' });
+      setInterviews(prev => prev.map(i => i._id === acceptTarget._id ? (updated || { ...i, status: 'Accepted' }) : i));
+      setAcceptTarget(null);
+    } catch (err) {
+      alert(err.message || 'Failed to accept interview.');
+    } finally {
+      setIsAccepting(false);
+    }
+  };
+
   const submitAccept = async (e) => {
     e.preventDefault();
     if (!slotForm.date || !slotForm.startTime) { alert('Date and Start Time are required.'); return; }
     try {
       setIsAccepting(true);
       const newSlot = await slotService.create(slotForm);
-      await interviewService.respond(acceptTarget._id, { status: 'Accepted', slotId: newSlot._id });
-      setInterviews(prev => prev.map(i => i._id === acceptTarget._id ? { ...i, status: 'Accepted', slot: newSlot } : i));
+      const updated = await interviewService.respond(acceptTarget._id, { status: 'Accepted', slotId: newSlot._id });
+      setInterviews(prev => prev.map(i => i._id === acceptTarget._id ? (updated || { ...i, status: 'Accepted', slot: newSlot }) : i));
       setAcceptTarget(null);
     } catch (err) {
       alert(err.message || 'Failed to schedule and accept.');
@@ -76,11 +92,16 @@ const InterviewRequests = () => {
 
   const handleFeedbackSubmit = async (e) => {
     e.preventDefault();
+    const ratingNum = Number(feedback.rating);
+    if (!Number.isInteger(ratingNum) || ratingNum < 1 || ratingNum > 5) {
+      alert('Rating must be between 1 and 5.');
+      return;
+    }
     if (!feedback.strengths && !feedback.improvements) { alert('Please fill at least one feedback field.'); return; }
     try {
       setSubmitting(true);
-      await interviewService.feedback(feedbackTarget._id, feedback);
-      setInterviews(prev => prev.map(i => i._id === feedbackTarget._id ? { ...i, status: 'Completed', feedback } : i));
+      await interviewService.feedback(feedbackTarget._id, { ...feedback, rating: ratingNum });
+      setInterviews(prev => prev.map(i => i._id === feedbackTarget._id ? { ...i, status: 'Completed', feedback: { ...feedback, rating: ratingNum } } : i));
       setFeedbackTarget(null);
       setFeedback({ strengths: '', improvements: '', rating: 5 });
     } catch (err) {
@@ -163,7 +184,7 @@ const InterviewRequests = () => {
                   <p className="text-sm" style={{ margin: 0 }}><strong>Student:</strong> {iv.student?.name} {iv.student?.department ? `— ${iv.student.department}` : ''}</p>
                 </div>
 
-                {iv.slot && (
+                {iv.slot?.date && (
                   <p className="text-sm text-muted">📅 {new Date(iv.slot.date).toLocaleDateString()} at {iv.slot.startTime}</p>
                 )}
 
@@ -250,35 +271,62 @@ const InterviewRequests = () => {
           <div className="modal-overlay fade-in">
             <div className="modal-content card" style={{ maxWidth: 500 }}>
               <h3 style={{ marginTop: 0 }}>Schedule &amp; Accept Interview</h3>
-              <p className="text-muted" style={{ marginBottom: 20 }}>
-                Provide a time slot for your mock interview with <strong>{acceptTarget.student?.name}</strong>.
-              </p>
-              <form onSubmit={submitAccept}>
-                <div className="grid-2" style={{ gap: 15, marginBottom: 15 }}>
-                  <div className="form-group">
-                    <label className="form-label">Date *</label>
-                    <input type="date" className="form-input" required value={slotForm.date} onChange={e => setSlotForm(p => ({...p, date: e.target.value}))} min={new Date().toISOString().split('T')[0]} />
+              {acceptTarget.slot?.date && !replaceSlot ? (
+                <div>
+                  <p className="text-muted" style={{ marginBottom: 14 }}>
+                    <strong>{acceptTarget.student?.name}</strong> already selected one of your available time slots:
+                  </p>
+                  <div style={{ background: 'var(--clr-bg-elevated)', padding: 14, borderRadius: 'var(--r-sm)', marginBottom: 20 }}>
+                    📅 {new Date(acceptTarget.slot.date).toLocaleDateString()} at {acceptTarget.slot.startTime} ({acceptTarget.slot.duration} min)
                   </div>
-                  <div className="form-group">
-                    <label className="form-label">Start Time *</label>
-                    <input type="time" className="form-input" required value={slotForm.startTime} onChange={e => setSlotForm(p => ({...p, startTime: e.target.value}))} />
+                  <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                    <button type="button" className="btn btn-ghost" onClick={() => setAcceptTarget(null)}>Cancel</button>
+                    <button type="button" className="btn btn-outline" onClick={() => setReplaceSlot(true)} disabled={isAccepting}>
+                      Propose Different Time
+                    </button>
+                    <button type="button" className="btn btn-primary" onClick={acceptExistingSlot} disabled={isAccepting}>
+                      {isAccepting ? 'Accepting...' : 'Keep Slot & Accept'}
+                    </button>
                   </div>
                 </div>
-                <div className="form-group">
-                  <label className="form-label">Duration (minutes)</label>
-                  <select className="form-input" value={slotForm.duration} onChange={e => setSlotForm(p => ({...p, duration: e.target.value}))}>
-                    <option value="30">30 min</option>
-                    <option value="45">45 min</option>
-                    <option value="60">60 min</option>
-                  </select>
-                </div>
-                <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 24 }}>
-                  <button type="button" className="btn btn-ghost" onClick={() => setAcceptTarget(null)}>Cancel</button>
-                  <button type="submit" className="btn btn-primary" disabled={isAccepting}>
-                    {isAccepting ? 'Scheduling...' : 'Accept Request'}
-                  </button>
-                </div>
-              </form>
+              ) : (
+                <>
+                  <p className="text-muted" style={{ marginBottom: 20 }}>
+                    Provide a time slot for your mock interview with <strong>{acceptTarget.student?.name}</strong>.
+                  </p>
+                  <form onSubmit={submitAccept}>
+                    <div className="grid-2" style={{ gap: 15, marginBottom: 15 }}>
+                      <div className="form-group">
+                        <label className="form-label">Date *</label>
+                        <input type="date" className="form-input" required value={slotForm.date} onChange={e => setSlotForm(p => ({...p, date: e.target.value}))} min={new Date().toISOString().split('T')[0]} />
+                      </div>
+                      <div className="form-group">
+                        <label className="form-label">Start Time *</label>
+                        <input type="time" className="form-input" required value={slotForm.startTime} onChange={e => setSlotForm(p => ({...p, startTime: e.target.value}))} />
+                      </div>
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Duration (minutes)</label>
+                      <select className="form-input" value={slotForm.duration} onChange={e => setSlotForm(p => ({...p, duration: e.target.value}))}>
+                        <option value="30">30 min</option>
+                        <option value="45">45 min</option>
+                        <option value="60">60 min</option>
+                      </select>
+                    </div>
+                    <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 24 }}>
+                      <button type="button" className="btn btn-ghost" onClick={() => setAcceptTarget(null)}>Cancel</button>
+                      {acceptTarget.slot?.date && (
+                        <button type="button" className="btn btn-outline" onClick={() => setReplaceSlot(false)} disabled={isAccepting}>
+                          Use Pre-Booked Slot
+                        </button>
+                      )}
+                      <button type="submit" className="btn btn-primary" disabled={isAccepting}>
+                        {isAccepting ? 'Scheduling...' : 'Accept Request'}
+                      </button>
+                    </div>
+                  </form>
+                </>
+              )}
             </div>
           </div>
         )}

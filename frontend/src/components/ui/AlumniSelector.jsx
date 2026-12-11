@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
+import { useDebounce } from '../../hooks/useDebounce';
 import { matchService } from '../../services/matchService';
 import { slotService } from '../../services/mentorshipService';
 
@@ -14,24 +15,28 @@ const AlumniSelector = ({
   slotFilterType = null, // 'Mentorship' | 'MockInterview' | null
 }) => {
   const [alumniList, setAlumniList] = useState([]);
+  const [totalAlumni, setTotalAlumni] = useState(0);
   const [loadingAlumni, setLoadingAlumni] = useState(true);
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebounce(search, 350);
 
   const [slots, setSlots] = useState([]);
   const [loadingSlots, setLoadingSlots] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
-    matchService.getDirectory({ limit: 100 })
+    setLoadingAlumni(true);
+    matchService.getDirectory({ search: debouncedSearch, limit: 100 })
       .then((res) => {
         if (cancelled) return;
         const list = Array.isArray(res) ? res : (res?.alumni || []);
         setAlumniList(list);
+        setTotalAlumni(res?.total ?? list.length);
       })
       .catch(() => {})
       .finally(() => { if (!cancelled) setLoadingAlumni(false); });
     return () => { cancelled = true; };
-  }, []);
+  }, [debouncedSearch]);
 
   useEffect(() => {
     if (!slotFilterType || !alumniId) {
@@ -69,7 +74,7 @@ const AlumniSelector = ({
         <input
           type="text"
           className="form-input"
-          placeholder="Filter by name, company, role, or skill..."
+          placeholder={totalAlumni > 100 ? `Search all ${totalAlumni} alumni by name, company, role, or skill...` : 'Filter by name, company, role, or skill...'}
           value={search}
           onChange={e => setSearch(e.target.value)}
           style={{ marginBottom: 8 }}
@@ -121,7 +126,7 @@ const AlumniSelector = ({
             </option>
             {slots.map(s => (
               <option key={s._id} value={s._id}>
-                📅 {new Date(s.date).toLocaleDateString()} at {s.startTime} ({s.duration} min)
+                📅 {s.date ? new Date(s.date).toLocaleDateString() : 'TBD'} at {s.startTime} ({s.duration} min)
               </option>
             ))}
           </select>

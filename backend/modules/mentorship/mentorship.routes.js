@@ -34,6 +34,6 @@ router.post('/', roleCheck(['student']), validate.validateRequestSession, mentor
 router.get('/my', mentorshipController.getMySessions);
 router.put('/:id/respond', roleCheck(['alumni']), mentorshipController.respondToSession);
 router.put('/:id/complete', roleCheck(['alumni']), mentorshipController.completeSession);
-router.put('/:id/feedback', roleCheck(['student']), mentorshipController.submitFeedback);
+router.put('/:id/feedback', roleCheck(['student']), validate.validateMentorshipFeedback, mentorshipController.submitFeedback);
 
 module.exports = router;

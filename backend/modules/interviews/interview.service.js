@@ -55,6 +55,9 @@ const bookInterview = async (data, studentUser) => {
             interviewType,
             targetRole,
         });
+        if (interview && typeof interview.populate === 'function') {
+            await interview.populate('slot', 'date startTime duration');
+        }
     } catch (err) {
         if (slotId) {
             await MentorSlot.findByIdAndUpdate(slotId, { isBooked: false }).catch(() => {});
@@ -87,35 +90,60 @@ const respondInterview = async (interviewId, status, slotId, alumniUser) => {
         throw Object.assign(new Error('Invalid status'), { statusCode: 400 });
     }
 
-    const interview = await MockInterview.findById(interviewId);
-    if (!interview) throw Object.assign(new Error('Interview not found'), { statusCode: 404 });
+    const existing = await MockInterview.findById(interviewId);
+    if (!existing) throw Object.assign(new Error('Interview not found'), { statusCode: 404 });
 
-    if (interview.alumni.toString() !== alumniUser._id.toString()) {
+    if (existing.alumni.toString() !== alumniUser._id.toString()) {
         throw Object.assign(new Error('Not authorized'), { statusCode: 403 });
     }
 
-    if (interview.status !== 'Pending') {
+    if (existing.status !== 'Pending') {
         throw Object.assign(new Error('Only pending interview requests can be responded to'), { statusCode: 400 });
     }
 
+    const oldSlotId = existing.slot ? existing.slot.toString() : null;
+    let claimedNewSlot = false;
+
     if (status === 'Accepted' && slotId) {
-        const claimed = await MentorSlot.findOneAndUpdate(
-            { _id: slotId, alumni: alumniUser._id, isBooked: false, type: { $in: ['MockInterview', 'Both'] } },
-            { isBooked: true },
-            { new: true }
-        );
-        if (!claimed) {
-            throw Object.assign(new Error('Selected interview slot is no longer available.'), { statusCode: 409 });
+        if (!oldSlotId || slotId.toString() !== oldSlotId) {
+            const claimed = await MentorSlot.findOneAndUpdate(
+                { _id: slotId, alumni: alumniUser._id, isBooked: false, type: { $in: ['MockInterview', 'Both'] } },
+                { isBooked: true },
+                { new: true }
+            );
+            if (!claimed) {
+                throw Object.assign(new Error('Selected interview slot is no longer available.'), { statusCode: 409 });
+            }
+            claimedNewSlot = true;
         }
-        interview.slot = slotId;
-    } else if (status === 'Rejected' && interview.slot) {
-        await MentorSlot.findByIdAndUpdate(interview.slot, { isBooked: false });
     }
 
-    interview.status = status;
-    await interview.save();
+    const updateFields = { status };
+    if (status === 'Accepted' && slotId) {
+        updateFields.slot = slotId;
+    }
 
-    return { interview, studentId: interview.student };
+    const interview = await MockInterview.findOneAndUpdate(
+        { _id: interviewId, alumni: alumniUser._id, status: 'Pending' },
+        { $set: updateFields },
+        { new: true }
+    )
+        .populate('student', 'name profilePicture department')
+        .populate('alumni', 'name profilePicture company designation')
+        .populate('slot', 'date startTime duration');
+
+    if (!interview) {
+        if (claimedNewSlot && slotId) {
+            await MentorSlot.findByIdAndUpdate(slotId, { isBooked: false }).catch(() => {});
+        }
+        throw Object.assign(new Error('Only pending interview requests can be responded to'), { statusCode: 400 });
+    }
+
+    if (oldSlotId && (status === 'Rejected' || (status === 'Accepted' && claimedNewSlot))) {
+        await MentorSlot.findByIdAndUpdate(oldSlotId, { isBooked: false }).catch(() => {});
+    }
+
+    return { interview, studentId: interview.student?._id || interview.student };
 };
 
 /**
@@ -124,23 +152,32 @@ const respondInterview = async (interviewId, status, slotId, alumniUser) => {
  */
 const submitFeedback = async (interviewId, data, alumniUser) => {
     const { strengths, improvements, rating } = data;
-    
-    const interview = await MockInterview.findById(interviewId);
-    if (!interview) throw Object.assign(new Error('Interview not found'), { statusCode: 404 });
-
-    if (interview.status !== 'Accepted') {
-        throw Object.assign(new Error('Can only submit feedback for accepted interviews'), { statusCode: 400 });
+    const numRating = Number(rating);
+    if (!Number.isInteger(numRating) || numRating < 1 || numRating > 5) {
+        throw Object.assign(new Error('Rating must be an integer between 1 and 5'), { statusCode: 400 });
     }
 
-    if (interview.alumni.toString() !== alumniUser._id.toString()) {
+    const existing = await MockInterview.findById(interviewId);
+    if (!existing) throw Object.assign(new Error('Interview not found'), { statusCode: 404 });
+
+    if (existing.alumni.toString() !== alumniUser._id.toString()) {
         throw Object.assign(new Error('Not authorized'), { statusCode: 403 });
     }
 
-    interview.feedback = { strengths, improvements, rating };
-    interview.status   = 'Completed';
-    await interview.save();
+    const interview = await MockInterview.findOneAndUpdate(
+        { _id: interviewId, alumni: alumniUser._id, status: 'Accepted' },
+        { $set: { feedback: { strengths, improvements, rating: numRating }, status: 'Completed' } },
+        { new: true }
+    )
+        .populate('student', 'name profilePicture department')
+        .populate('alumni', 'name profilePicture company designation')
+        .populate('slot', 'date startTime duration');
 
-    return { interview, studentId: interview.student };
+    if (!interview) {
+        throw Object.assign(new Error('Can only submit feedback for accepted interviews'), { statusCode: 400 });
+    }
+
+    return { interview, studentId: interview.student?._id || interview.student };
 };
 
 module.exports = { bookInterview, getMyInterviews, respondInterview, submitFeedback };

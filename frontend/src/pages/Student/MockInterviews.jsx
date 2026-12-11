@@ -147,7 +147,7 @@ const MockInterviews = () => {
                   <p className="text-sm" style={{ margin: '0 0 4px' }}><strong>Type:</strong> {iv.interviewType}</p>
                   <p className="text-sm" style={{ margin: 0 }}><strong>With:</strong> {iv.alumni?.name} {iv.alumni?.company ? `— ${iv.alumni.company}` : ''}</p>
                 </div>
-                {iv.slot && (
+                {iv.slot?.date && (
                   <p className="text-sm text-muted">📅 {new Date(iv.slot.date).toLocaleDateString()} at {iv.slot.startTime}</p>
                 )}
                 {iv.status === 'Completed' && iv.feedback?.rating && (

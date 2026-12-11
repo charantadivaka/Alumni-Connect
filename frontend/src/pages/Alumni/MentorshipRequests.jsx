@@ -27,6 +27,7 @@ const MentorshipRequests = () => {
 
   // Accept modal state
   const [acceptTarget, setAcceptTarget] = useState(null);
+  const [replaceSlot, setReplaceSlot] = useState(false);
   const [slotForm, setSlotForm] = useState({ date: '', startTime: '', duration: '45', type: 'Mentorship' });
   const [isAccepting, setIsAccepting] = useState(false);
 
@@ -48,6 +49,7 @@ const MentorshipRequests = () => {
     if (status === 'Accepted') {
       const session = sessions.find(s => s._id === id);
       setAcceptTarget(session);
+      setReplaceSlot(!session?.slot?.date);
       setSlotForm({ date: '', startTime: '', duration: '45', type: 'Mentorship' });
       return;
     }
@@ -59,14 +61,28 @@ const MentorshipRequests = () => {
     }
   };
 
+  const acceptExistingSlot = async () => {
+    if (!acceptTarget) return;
+    try {
+      setIsAccepting(true);
+      const updated = await mentorshipService.respond(acceptTarget._id, { status: 'Accepted' });
+      setSessions(prev => prev.map(s => s._id === acceptTarget._id ? (updated || { ...s, status: 'Accepted' }) : s));
+      setAcceptTarget(null);
+    } catch (err) {
+      alert(err.message || 'Failed to accept session.');
+    } finally {
+      setIsAccepting(false);
+    }
+  };
+
   const submitAccept = async (e) => {
     e.preventDefault();
     if (!slotForm.date || !slotForm.startTime) { alert('Date and Start Time are required.'); return; }
     try {
       setIsAccepting(true);
       const newSlot = await slotService.create(slotForm);
-      await mentorshipService.respond(acceptTarget._id, { status: 'Accepted', slotId: newSlot._id });
-      setSessions(prev => prev.map(s => s._id === acceptTarget._id ? { ...s, status: 'Accepted', slot: newSlot } : s));
+      const updated = await mentorshipService.respond(acceptTarget._id, { status: 'Accepted', slotId: newSlot._id });
+      setSessions(prev => prev.map(s => s._id === acceptTarget._id ? (updated || { ...s, status: 'Accepted', slot: newSlot }) : s));
       setAcceptTarget(null);
     } catch (err) {
       alert(err.message || 'Failed to schedule and accept.');
@@ -167,6 +183,12 @@ const MentorshipRequests = () => {
                   )}
                 </div>
 
+                {session.slot?.date && (
+                  <p className="text-sm text-muted" style={{ margin: 0 }}>
+                    📅 {new Date(session.slot.date).toLocaleDateString()} at {session.slot.startTime} ({session.slot.duration} min)
+                  </p>
+                )}
+
                 {session.studentFeedback?.rating && (
                   <div style={{ background: 'var(--clr-bg-elevated)', borderRadius: 'var(--r-sm)', padding: 12 }}>
                     <p className="text-sm" style={{ margin: 0 }}>
@@ -248,35 +270,62 @@ const MentorshipRequests = () => {
           <div className="modal-overlay fade-in">
             <div className="modal-content card" style={{ maxWidth: 500 }}>
               <h3 style={{ marginTop: 0 }}>Schedule &amp; Accept Session</h3>
-              <p className="text-muted" style={{ marginBottom: 20 }}>
-                Provide a time slot for your session with <strong>{acceptTarget.student?.name}</strong>.
-              </p>
-              <form onSubmit={submitAccept}>
-                <div className="grid-2" style={{ gap: 15, marginBottom: 15 }}>
-                  <div className="form-group">
-                    <label className="form-label">Date *</label>
-                    <input type="date" className="form-input" required value={slotForm.date} onChange={e => setSlotForm(p => ({...p, date: e.target.value}))} min={new Date().toISOString().split('T')[0]} />
+              {acceptTarget.slot?.date && !replaceSlot ? (
+                <div>
+                  <p className="text-muted" style={{ marginBottom: 14 }}>
+                    <strong>{acceptTarget.student?.name}</strong> already selected one of your available time slots:
+                  </p>
+                  <div style={{ background: 'var(--clr-bg-elevated)', padding: 14, borderRadius: 'var(--r-sm)', marginBottom: 20 }}>
+                    📅 {new Date(acceptTarget.slot.date).toLocaleDateString()} at {acceptTarget.slot.startTime} ({acceptTarget.slot.duration} min)
                   </div>
-                  <div className="form-group">
-                    <label className="form-label">Start Time *</label>
-                    <input type="time" className="form-input" required value={slotForm.startTime} onChange={e => setSlotForm(p => ({...p, startTime: e.target.value}))} />
+                  <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                    <button type="button" className="btn btn-ghost" onClick={() => setAcceptTarget(null)}>Cancel</button>
+                    <button type="button" className="btn btn-outline" onClick={() => setReplaceSlot(true)} disabled={isAccepting}>
+                      Propose Different Time
+                    </button>
+                    <button type="button" className="btn btn-primary" onClick={acceptExistingSlot} disabled={isAccepting}>
+                      {isAccepting ? 'Accepting...' : 'Keep Slot & Accept'}
+                    </button>
                   </div>
                 </div>
-                <div className="form-group">
-                  <label className="form-label">Duration (minutes)</label>
-                  <select className="form-input" value={slotForm.duration} onChange={e => setSlotForm(p => ({...p, duration: e.target.value}))}>
-                    <option value="30">30 min</option>
-                    <option value="45">45 min</option>
-                    <option value="60">60 min</option>
-                  </select>
-                </div>
-                <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 24 }}>
-                  <button type="button" className="btn btn-ghost" onClick={() => setAcceptTarget(null)}>Cancel</button>
-                  <button type="submit" className="btn btn-primary" disabled={isAccepting}>
-                    {isAccepting ? 'Scheduling...' : 'Accept Request'}
-                  </button>
-                </div>
-              </form>
+              ) : (
+                <>
+                  <p className="text-muted" style={{ marginBottom: 20 }}>
+                    Provide a time slot for your session with <strong>{acceptTarget.student?.name}</strong>.
+                  </p>
+                  <form onSubmit={submitAccept}>
+                    <div className="grid-2" style={{ gap: 15, marginBottom: 15 }}>
+                      <div className="form-group">
+                        <label className="form-label">Date *</label>
+                        <input type="date" className="form-input" required value={slotForm.date} onChange={e => setSlotForm(p => ({...p, date: e.target.value}))} min={new Date().toISOString().split('T')[0]} />
+                      </div>
+                      <div className="form-group">
+                        <label className="form-label">Start Time *</label>
+                        <input type="time" className="form-input" required value={slotForm.startTime} onChange={e => setSlotForm(p => ({...p, startTime: e.target.value}))} />
+                      </div>
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Duration (minutes)</label>
+                      <select className="form-input" value={slotForm.duration} onChange={e => setSlotForm(p => ({...p, duration: e.target.value}))}>
+                        <option value="30">30 min</option>
+                        <option value="45">45 min</option>
+                        <option value="60">60 min</option>
+                      </select>
+                    </div>
+                    <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 24 }}>
+                      <button type="button" className="btn btn-ghost" onClick={() => setAcceptTarget(null)}>Cancel</button>
+                      {acceptTarget.slot?.date && (
+                        <button type="button" className="btn btn-outline" onClick={() => setReplaceSlot(false)} disabled={isAccepting}>
+                          Use Pre-Booked Slot
+                        </button>
+                      )}
+                      <button type="submit" className="btn btn-primary" disabled={isAccepting}>
+                        {isAccepting ? 'Scheduling...' : 'Accept Request'}
+                      </button>
+                    </div>
+                  </form>
+                </>
+              )}
             </div>
           </div>
         )}

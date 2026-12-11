@@ -204,6 +204,21 @@ const validateCreateSlot = validateZod(z.object({
     }),
 }));
 
+const validateMentorshipFeedback = validateZod(z.object({
+    body: z.object({
+        rating: z.coerce.number().int().min(1, 'Rating must be between 1 and 5').max(5, 'Rating must be between 1 and 5'),
+        comment: z.string().max(2000).optional(),
+    }),
+}));
+
+const validateInterviewFeedback = validateZod(z.object({
+    body: z.object({
+        rating: z.coerce.number().int().min(1, 'Rating must be between 1 and 5').max(5, 'Rating must be between 1 and 5'),
+        strengths: z.string().max(2000).optional(),
+        improvements: z.string().max(2000).optional(),
+    }),
+}));
+
 module.exports = {
     validateZod,
     validateLogin,
@@ -222,4 +237,6 @@ module.exports = {
     validateResendOtp,
     validateToggle2FA,
     validateCreateSlot,
+    validateMentorshipFeedback,
+    validateInterviewFeedback,
 };

@@ -72,6 +72,9 @@ const requestSession = async (data, studentUser) => {
             topic,
             goals,
         });
+        if (session && typeof session.populate === 'function') {
+            await session.populate('slot', 'date startTime duration');
+        }
     } catch (err) {
         // Compensating rollback so the slot is never leaked on validation/DB failure
         if (slotId) {
@@ -107,36 +110,59 @@ const respondToSession = async (sessionId, status, slotId, alumniUser) => {
         throw Object.assign(new Error('Status must be Accepted or Rejected'), { statusCode: 400 });
     }
 
-    const session = await Mentorship.findById(sessionId)
-        .populate('student', 'name email')
-        .populate('alumni',  'name');
+    const existing = await Mentorship.findById(sessionId);
+    if (!existing) throw Object.assign(new Error('Session not found'), { statusCode: 404 });
 
-    if (!session) throw Object.assign(new Error('Session not found'), { statusCode: 404 });
-
-    if (session.alumni._id.toString() !== alumniUser._id.toString()) {
+    if (existing.alumni.toString() !== alumniUser._id.toString()) {
         throw Object.assign(new Error('Not authorized'), { statusCode: 403 });
     }
 
-    if (session.status !== 'Pending') {
+    if (existing.status !== 'Pending') {
         throw Object.assign(new Error('Only pending mentorship requests can be responded to'), { statusCode: 400 });
     }
 
+    const oldSlotId = existing.slot ? existing.slot.toString() : null;
+    let claimedNewSlot = false;
+
     if (status === 'Accepted' && slotId) {
-        const claimed = await MentorSlot.findOneAndUpdate(
-            { _id: slotId, alumni: alumniUser._id, isBooked: false, type: { $in: ['Mentorship', 'Both'] } },
-            { isBooked: true },
-            { new: true }
-        );
-        if (!claimed) {
-            throw Object.assign(new Error('Selected mentorship slot is no longer available.'), { statusCode: 409 });
+        if (!oldSlotId || slotId.toString() !== oldSlotId) {
+            const claimed = await MentorSlot.findOneAndUpdate(
+                { _id: slotId, alumni: alumniUser._id, isBooked: false, type: { $in: ['Mentorship', 'Both'] } },
+                { isBooked: true },
+                { new: true }
+            );
+            if (!claimed) {
+                throw Object.assign(new Error('Selected mentorship slot is no longer available.'), { statusCode: 409 });
+            }
+            claimedNewSlot = true;
         }
-        session.slot = slotId;
-    } else if (status === 'Rejected' && session.slot) {
-        await MentorSlot.findByIdAndUpdate(session.slot, { isBooked: false });
     }
 
-    session.status = status;
-    await session.save();
+    const updateFields = { status };
+    if (status === 'Accepted' && slotId) {
+        updateFields.slot = slotId;
+    }
+
+    const session = await Mentorship.findOneAndUpdate(
+        { _id: sessionId, alumni: alumniUser._id, status: 'Pending' },
+        { $set: updateFields },
+        { new: true }
+    )
+        .populate('student', 'name email profilePicture department skills')
+        .populate('alumni', 'name profilePicture company designation')
+        .populate('slot', 'date startTime duration');
+
+    if (!session) {
+        if (claimedNewSlot && slotId) {
+            await MentorSlot.findByIdAndUpdate(slotId, { isBooked: false }).catch(() => {});
+        }
+        throw Object.assign(new Error('Only pending mentorship requests can be responded to'), { statusCode: 400 });
+    }
+
+    // Release previously held slot on rejection or when replaced by a different slot on accept
+    if (oldSlotId && (status === 'Rejected' || (status === 'Accepted' && claimedNewSlot))) {
+        await MentorSlot.findByIdAndUpdate(oldSlotId, { isBooked: false }).catch(() => {});
+    }
 
     // Send email if accepted (non-blocking — wrapped in try/catch inside the util)
     if (status === 'Accepted' && session.student?.email) {
@@ -156,20 +182,21 @@ const respondToSession = async (sessionId, status, slotId, alumniUser) => {
  * Updates alumni's mentorship counts and awards badge if threshold met.
  */
 const completeSession = async (sessionId, sessionNotes, alumniUser) => {
-    const session = await Mentorship.findById(sessionId);
-    if (!session) throw Object.assign(new Error('Session not found'), { statusCode: 404 });
+    const existing = await Mentorship.findById(sessionId);
+    if (!existing) throw Object.assign(new Error('Session not found'), { statusCode: 404 });
 
-    if (session.alumni.toString() !== alumniUser._id.toString()) {
+    if (existing.alumni.toString() !== alumniUser._id.toString()) {
         throw Object.assign(new Error('Not authorized'), { statusCode: 403 });
     }
 
-    if (session.status !== 'Accepted') {
+    const session = await Mentorship.findOneAndUpdate(
+        { _id: sessionId, alumni: alumniUser._id, status: 'Accepted' },
+        { $set: { status: 'Completed', sessionNotes: sessionNotes || '' } },
+        { new: true }
+    );
+    if (!session) {
         throw Object.assign(new Error('Only accepted mentorship sessions can be marked completed'), { statusCode: 400 });
     }
-
-    session.status       = 'Completed';
-    session.sessionNotes = sessionNotes || '';
-    await session.save();
 
     // Update alumni mentorship stats
     await User.findByIdAndUpdate(session.alumni, {
@@ -186,6 +213,11 @@ const completeSession = async (sessionId, sessionNotes, alumniUser) => {
  * Submit student feedback and update alumni's average rating.
  */
 const submitFeedback = async (sessionId, rating, comment, studentUser) => {
+    const numRating = Number(rating);
+    if (!Number.isInteger(numRating) || numRating < 1 || numRating > 5) {
+        throw Object.assign(new Error('Rating must be an integer between 1 and 5'), { statusCode: 400 });
+    }
+
     const session = await Mentorship.findById(sessionId);
     if (!session) throw Object.assign(new Error('Session not found'), { statusCode: 404 });
 
@@ -197,7 +229,7 @@ const submitFeedback = async (sessionId, rating, comment, studentUser) => {
         throw Object.assign(new Error('Not authorized'), { statusCode: 403 });
     }
 
-    session.studentFeedback = { rating, comment };
+    session.studentFeedback = { rating: numRating, comment: comment || '' };
     await session.save();
 
     // Recalculate and persist the alumni's average rating

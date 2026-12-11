@@ -23,7 +23,8 @@ const createSlot = async (data, alumniId) => {
         throw new BadRequestError('Valid start time (HH:MM) is required.');
     }
 
-    const todayStr = new Date().toISOString().split('T')[0];
+    const now = new Date();
+    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     if (date < todayStr) {
         throw new BadRequestError('Cannot create an availability slot in the past.');
     }
@@ -42,6 +43,13 @@ const createSlot = async (data, alumniId) => {
     const newStart = newH * 60 + newM;
     const newEnd = newStart + dur;
 
+    if (date === todayStr) {
+        const nowMinutes = now.getHours() * 60 + now.getMinutes();
+        if (newStart <= nowMinutes) {
+            throw new BadRequestError('Cannot create an availability slot in the past.');
+        }
+    }
+
     const existingSlots = await MentorSlot.find({ alumni: alumniId, date }).lean();
     for (const slot of existingSlots) {
         const [exH, exM] = slot.startTime.split(':').map(Number);
@@ -55,13 +63,20 @@ const createSlot = async (data, alumniId) => {
         }
     }
 
-    return MentorSlot.create({
-        alumni: alumniId,
-        date,
-        startTime,
-        duration: dur,
-        type: slotType,
-    });
+    try {
+        return await MentorSlot.create({
+            alumni: alumniId,
+            date,
+            startTime,
+            duration: dur,
+            type: slotType,
+        });
+    } catch (err) {
+        if (err?.code === 11000) {
+            throw new BadRequestError(`Time slot already exists for ${date} at ${startTime}.`);
+        }
+        throw err;
+    }
 };
 
 const getMySlots = async (alumniId) => {

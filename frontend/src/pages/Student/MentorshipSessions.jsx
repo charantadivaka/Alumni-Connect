@@ -24,6 +24,11 @@ const MentorshipSessions = () => {
   const [selectedAlumni, setSelectedAlumni] = useState(null);
   const [requesting, setRequesting] = useState(false);
 
+  // Student feedback modal
+  const [feedbackTarget, setFeedbackTarget] = useState(null);
+  const [feedbackForm, setFeedbackForm] = useState({ rating: 5, comment: '' });
+  const [submittingFeedback, setSubmittingFeedback] = useState(false);
+
 
 
   useEffect(() => {
@@ -67,6 +72,33 @@ const MentorshipSessions = () => {
   };
 
 
+
+  const handleSubmitFeedback = async (e) => {
+    e.preventDefault();
+    const ratingNum = Number(feedbackForm.rating);
+    if (!Number.isInteger(ratingNum) || ratingNum < 1 || ratingNum > 5) {
+      alert('Please select a rating between 1 and 5.');
+      return;
+    }
+    try {
+      setSubmittingFeedback(true);
+      const updated = await mentorshipService.feedback(feedbackTarget._id, {
+        rating: ratingNum,
+        comment: feedbackForm.comment,
+      });
+      setSessions(prev => prev.map(s => (
+        s._id === feedbackTarget._id
+          ? { ...s, studentFeedback: updated?.studentFeedback || { rating: ratingNum, comment: feedbackForm.comment } }
+          : s
+      )));
+      setFeedbackTarget(null);
+      setFeedbackForm({ rating: 5, comment: '' });
+    } catch (err) {
+      alert(err.message || 'Failed to submit feedback.');
+    } finally {
+      setSubmittingFeedback(false);
+    }
+  };
 
   const activeSessions = sessions.filter(s => !['Completed', 'Cancelled', 'Rejected'].includes(s.status));
   const pastSessions   = sessions.filter(s =>  ['Completed', 'Cancelled', 'Rejected'].includes(s.status));
@@ -161,7 +193,7 @@ const MentorshipSessions = () => {
                   )}
                 </div>
 
-                {session.slot && (
+                {session.slot?.date && (
                   <p className="text-sm text-muted">
                     📅 {new Date(session.slot.date).toLocaleDateString()} at {session.slot.startTime} ({session.slot.duration} min)
                   </p>
@@ -175,11 +207,77 @@ const MentorshipSessions = () => {
                   </div>
                 )}
 
+                {session.status === 'Completed' && session.studentFeedback?.rating && (
+                  <div style={{ background: 'var(--clr-bg-elevated)', borderRadius: 'var(--r-sm)', padding: 12 }}>
+                    <p className="text-sm" style={{ margin: '0 0 4px' }}>
+                      <strong>Your Feedback:</strong> {'⭐'.repeat(session.studentFeedback.rating)} ({session.studentFeedback.rating}/5)
+                    </p>
+                    {session.studentFeedback.comment && (
+                      <p className="text-sm text-muted" style={{ margin: 0 }}>{session.studentFeedback.comment}</p>
+                    )}
+                  </div>
+                )}
+
                 <p className="text-sm text-faint" style={{ marginTop: 'auto' }}>
                   Requested: {new Date(session.createdAt).toLocaleDateString()}
                 </p>
+
+                {session.status === 'Completed' && !session.studentFeedback?.rating && (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => { setFeedbackTarget(session); setFeedbackForm({ rating: 5, comment: '' }); }}
+                  >
+                    ⭐ Leave Feedback
+                  </button>
+                )}
               </div>
             ))}
+          </div>
+        )}
+
+        {/* Student Feedback Modal */}
+        {feedbackTarget && (
+          <div className="modal-overlay fade-in">
+            <div className="modal-content card" style={{ maxWidth: 480 }}>
+              <h3 style={{ marginTop: 0 }}>Rate Mentorship Session</h3>
+              <p className="text-muted" style={{ marginBottom: 16 }}>
+                Share your feedback for <strong>{feedbackTarget.alumni?.name || 'your mentor'}</strong> ({feedbackTarget.topic}).
+              </p>
+              <form onSubmit={handleSubmitFeedback}>
+                <div className="form-group">
+                  <label className="form-label">Rating (1–5) *</label>
+                  <select
+                    className="form-input"
+                    value={feedbackForm.rating}
+                    onChange={e => setFeedbackForm(p => ({ ...p, rating: Number(e.target.value) }))}
+                    required
+                  >
+                    <option value={5}>⭐⭐⭐⭐⭐ (5 - Excellent)</option>
+                    <option value={4}>⭐⭐⭐⭐ (4 - Very Good)</option>
+                    <option value={3}>⭐⭐⭐ (3 - Good)</option>
+                    <option value={2}>⭐⭐ (2 - Fair)</option>
+                    <option value={1}>⭐ (1 - Poor)</option>
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Comment (Optional)</label>
+                  <textarea
+                    className="form-input"
+                    rows={3}
+                    placeholder="What helped you most during the session?"
+                    value={feedbackForm.comment}
+                    onChange={e => setFeedbackForm(p => ({ ...p, comment: e.target.value }))}
+                  />
+                </div>
+                <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 20 }}>
+                  <button type="button" className="btn btn-ghost" onClick={() => setFeedbackTarget(null)}>Cancel</button>
+                  <button type="submit" className="btn btn-primary" disabled={submittingFeedback}>
+                    {submittingFeedback ? 'Submitting...' : 'Submit Feedback'}
+                  </button>
+                </div>
+              </form>
+            </div>
           </div>
         )}
       </main>
