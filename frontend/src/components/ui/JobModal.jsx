@@ -48,10 +48,7 @@ export const JobModal = ({ selectedJob, closeModal }) => {
 
     try {
       setApplying(true);
-      await applicationService.apply({
-        jobId: selectedJob._id,
-        ...form
-      });
+      await applicationService.apply(selectedJob._id, form);
       alert('Application submitted successfully!');
       closeModal();
     } catch (err) {

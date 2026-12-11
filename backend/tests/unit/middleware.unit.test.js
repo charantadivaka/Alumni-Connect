@@ -176,6 +176,15 @@ describe('Middleware Unit Suite', () => {
         expect(res.status).not.toHaveBeenCalledWith(401);
     });
 
+    it('rejects socket-scoped tokens on HTTP REST endpoints (CRIT-05)', async () => {
+        jwt.verify.mockReturnValue({ id: 'u1', purpose: 'socket', iat: 5000 });
+        const req = { headers: { authorization: 'Bearer socktok' }, cookies: {} };
+        const res = mockRes();
+        await protect(req, res, next);
+        expect(res.status).toHaveBeenCalledWith(401);
+        expect(next).not.toHaveBeenCalled();
+    });
+
     it('roleCheck & restrict enforce role membership', () => {
         const res1 = mockRes();
         roleCheck(['admin'])({ user: { role: 'student' } }, res1, next);

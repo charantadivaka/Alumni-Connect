@@ -231,6 +231,12 @@ const getCsrfToken = (req, res) => {
     sendSuccess(res, { csrfToken }, 'CSRF token issued');
 };
 
+/** Issue a short-lived JWT scoped exclusively to Socket.IO authentication */
+const getSocketToken = (req, res) => {
+    const token = generateToken.generateSocketToken(req.user._id);
+    sendSuccess(res, { token }, 'Socket token issued');
+};
+
 /** Get current authenticated user (session check) */
 const getMe = (req, res) => {
     const existing = req.cookies?.[CSRF_COOKIE_NAME];
@@ -251,5 +257,5 @@ module.exports = {
     refresh,
     toggle2FA,
     changePassword, forgotPassword, resetPassword,
-    adminLogin, logout, getMe, getCsrfToken
+    adminLogin, logout, getMe, getCsrfToken, getSocketToken
 };

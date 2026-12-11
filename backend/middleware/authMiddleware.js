@@ -41,6 +41,9 @@ const protect = async (req, res, next) => {
         }
 
         const decoded = jwt.verify(token, jwtConfig.secret || process.env.JWT_SECRET);
+        if (decoded.purpose === 'socket') {
+            return res.status(401).json({ message: 'Socket token cannot be used for HTTP API requests' });
+        }
         const user = await User.findById(decoded.id).select('-password');
 
         if (!user) {

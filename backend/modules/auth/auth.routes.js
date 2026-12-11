@@ -72,6 +72,7 @@ router.post('/admin/login', authLimiter, validate.validateAdminLogin, authContro
 
 // Session lifecycle routes (governed by globalLimiter, not the 10/min login brute-force cap)
 router.get('/csrf-token', authController.getCsrfToken);
+router.get('/socket-token', protect, authController.getSocketToken);
 router.post('/refresh', authController.refresh);
 router.post('/logout', authController.logout);
 router.get('/me', protect, authController.getMe);          // session check

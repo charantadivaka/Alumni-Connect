@@ -1,6 +1,7 @@
-import { createContext, useContext, useEffect, useState, useRef } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 import { io } from 'socket.io-client';
 import { useAuth } from './AuthContext';
+import { api } from '../services/api';
 
 const SocketContext = createContext(null);
 
@@ -13,25 +14,28 @@ export const SocketProvider = ({ children }) => {
 
   useEffect(() => {
     if (!userId) {
-      setSocket(prev => {
-        if (prev) prev.disconnect();
-        return null;
-      });
+      setSocket(null);
       setOnlineUsers([]);
       return;
     }
 
     // Connect to server (Vite/Nginx proxy handles '/' in dev & Docker; set VITE_SOCKET_URL on split hosting like Vercel+Render)
     const socketUrl = import.meta.env.VITE_SOCKET_URL || '/';
-    const newSocket = io(socketUrl, { withCredentials: true });
+    const newSocket = io(socketUrl, {
+      withCredentials: true,
+      auth: async (cb) => {
+        try {
+          const data = await api.get('/auth/socket-token');
+          cb(data?.token ? { token: data.token } : {});
+        } catch {
+          // Fallback to cookie-based handshake when same-origin
+          cb({});
+        }
+      },
+    });
     setSocket(newSocket);
 
     newSocket.on('connect', () => {
-      newSocket.emit('user_online', userId);
-    });
-
-    // Re-register as online after a reconnect (e.g. after a network drop)
-    newSocket.on('reconnect', () => {
       newSocket.emit('user_online', userId);
     });
 
@@ -45,7 +49,7 @@ export const SocketProvider = ({ children }) => {
     };
   }, [userId]);
 
-  const isOnline = (userId) => onlineUsers.includes(userId);
+  const isOnline = (id) => onlineUsers.includes(id);
 
   return (
     <SocketContext.Provider value={{ socket, onlineUsers, isOnline }}>

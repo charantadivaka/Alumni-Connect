@@ -29,11 +29,17 @@ describe('Auth Token Rotation & Mass-Assignment Unit Suite', () => {
         jest.clearAllMocks();
     });
 
-    it('generateToken issues a short-lived signed JWT (15m default)', () => {
+    it('generateToken issues a short-lived signed JWT (15m default) and generateSocketToken scopes to 2m socket purpose (CRIT-05)', () => {
         const token = generateToken('user123');
         const decoded = jwt.verify(token, process.env.JWT_SECRET);
         expect(decoded.id).toBe('user123');
         expect(decoded.exp - decoded.iat).toBe(15 * 60);
+
+        const socketTok = generateToken.generateSocketToken('user123');
+        const decodedSocket = jwt.verify(socketTok, process.env.JWT_SECRET);
+        expect(decodedSocket.id).toBe('user123');
+        expect(decodedSocket.purpose).toBe('socket');
+        expect(decodedSocket.exp - decodedSocket.iat).toBe(2 * 60);
     });
 
     it('rotateRefreshToken atomically claims valid token and preserves familyId (HIGH-01)', async () => {

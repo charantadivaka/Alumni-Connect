@@ -111,6 +111,9 @@ const initSocketManager = (server) => {
 
             const secret = jwtConfig.secret || process.env.JWT_SECRET;
             const decoded = jwt.verify(token, secret);
+            if (decoded.purpose && decoded.purpose !== 'socket') {
+                return next(new Error('Unauthorized: invalid token purpose'));
+            }
             const user = await User.findById(decoded.id).select('_id role name isSuspended passwordChangedAt');
             if (!user || user.isSuspended) {
                 return next(new Error('Unauthorized: user invalid or suspended'));
