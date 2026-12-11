@@ -36,7 +36,7 @@ const ForgotPassword = () => {
 
           {error && <div className="auth-error-banner">{error}</div>}
           {message && (
-            <div className="auth-error-banner" style={{ background: 'var(--success, #16a34a)', color: '#fff' }}>
+            <div className="auth-error-banner" style={{ background: 'var(--clr-success)', color: '#fff', borderColor: 'var(--clr-success)' }}>
               {message}
             </div>
           )}

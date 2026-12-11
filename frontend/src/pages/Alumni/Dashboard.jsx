@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Sidebar } from '../../components/layout/Sidebar';
 import { useAuth } from '../../context/AuthContext';
 import { jobService, applicationService } from '../../services/jobService';
@@ -14,10 +14,13 @@ const Dashboard = () => {
   const [activeInterviews, setActiveInterviews] = useState([]);
   const [applications, setApplications] = useState([]);
   const [connectionReqs, setConnectionReqs] = useState([]);
+  const [stats, setStats] = useState({ connections: 0, applications: 0, pendingSessions: 0 });
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
-  const fetchDashboardData = async () => {
+  const fetchDashboardData = useCallback(async () => {
     try {
+      setError('');
       const [jobsData, sessionsData, interviewsData, appsData, connsData] = await Promise.allSettled([
         jobService.getMy(),
         mentorshipService.getMy(),
@@ -26,31 +29,54 @@ const Dashboard = () => {
         connectionService.getMy()
       ]);
 
-      if (jobsData.status === 'fulfilled') setJobs(jobsData.value.slice(0, 4));
+      const rejected = [jobsData, sessionsData, interviewsData, appsData, connsData].filter(r => r.status === 'rejected');
+      if (rejected.length === 5) {
+        setError(rejected[0].reason?.message || 'Failed to load dashboard data.');
+      }
 
+      if (jobsData.status === 'fulfilled') setJobs((jobsData.value || []).slice(0, 4));
+
+      let pendingCount = 0;
       if (sessionsData.status === 'fulfilled') {
-        const allSessions = sessionsData.value;
-        setSessions(allSessions.filter(s => s.status === 'Pending').slice(0, 3));
+        const allSessions = sessionsData.value || [];
+        const pendingSessions = allSessions.filter(s => s.status === 'Pending');
+        pendingCount = pendingSessions.length;
+        setSessions(pendingSessions.slice(0, 3));
         setActiveMentorships(allSessions.filter(s => s.status === 'Accepted').slice(0, 3));
       }
 
       if (interviewsData.status === 'fulfilled') {
-        setActiveInterviews(interviewsData.value.filter(i => i.status === 'Accepted').slice(0, 3));
+        setActiveInterviews((interviewsData.value || []).filter(i => i.status === 'Accepted').slice(0, 3));
       }
 
-      if (appsData.status === 'fulfilled') setApplications(appsData.value.slice(0, 4));
+      let appsCount = 0;
+      if (appsData.status === 'fulfilled') {
+        const allApps = appsData.value || [];
+        appsCount = allApps.length;
+        setApplications(allApps.slice(0, 4));
+      }
 
+      let connsCount = 0;
       if (connsData.status === 'fulfilled') {
-        setConnectionReqs(connsData.value.filter(c => c.receiver?._id === user._id && c.status === 'Pending'));
+        const pendingConns = (connsData.value || []).filter(c => c.receiver?._id === user._id && c.status === 'Pending');
+        connsCount = pendingConns.length;
+        setConnectionReqs(pendingConns);
       }
+
+      setStats({
+        connections: connsCount,
+        applications: appsCount,
+        pendingSessions: pendingCount,
+      });
     } catch (err) {
       console.error(err);
+      setError(err.message || 'Failed to load dashboard data.');
     } finally {
       setLoading(false);
     }
-  };
+  }, [user._id]);
 
-  useEffect(() => { fetchDashboardData(); }, []);
+  useEffect(() => { fetchDashboardData(); }, [fetchDashboardData]);
 
   const handleConnectionRespond = async (id, status) => {
     try {
@@ -72,6 +98,8 @@ const Dashboard = () => {
           <p>Here's an overview of your activity on the platform.</p>
         </div>
 
+        {error && <div className="card" style={{ color: 'var(--clr-danger)', marginBottom: 20 }}>{error}</div>}
+
         {loading ? (
           <div className="loading-state"><span className="spinner" /> Loading...</div>
         ) : (
@@ -80,15 +108,15 @@ const Dashboard = () => {
             {/* Stats Row */}
             <div className="grid-3">
               <div className="card dash-card-center">
-                <p className="dash-stat-number dash-stat-number--primary">{connectionReqs.length}</p>
+                <p className="dash-stat-number dash-stat-number--primary">{stats.connections}</p>
                 <p className="text-muted dash-stat-label">Connection Requests</p>
               </div>
               <div className="card dash-card-center">
-                <p className="dash-stat-number dash-stat-number--success">{applications.length}</p>
+                <p className="dash-stat-number dash-stat-number--success">{stats.applications}</p>
                 <p className="text-muted dash-stat-label">Applications Received</p>
               </div>
               <div className="card dash-card-center">
-                <p className="dash-stat-number dash-stat-number--warning">{sessions.length}</p>
+                <p className="dash-stat-number dash-stat-number--warning">{stats.pendingSessions}</p>
                 <p className="text-muted dash-stat-label">Pending Mentorship Requests</p>
               </div>
             </div>

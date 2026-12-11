@@ -16,32 +16,7 @@ const ContentModeration = () => {
   
   // selected item for review
   const [selectedItem, setSelectedItem] = useState(null);
-
-  const fetchData = async (targetPage = page) => {
-    setLoading(true);
-    const qs = `?page=${targetPage}&limit=20`;
-    try {
-      const unpack = (res) => {
-        const items = Array.isArray(res) ? res : (res?.items || []);
-        setTotal(res?.total ?? items.length);
-        setTotalPages(Math.max(1, res?.totalPages || 1));
-        return items;
-      };
-      if (activeTab === 'jobs') {
-        setJobs(unpack(await adminService.getReportedJobs(qs)));
-      } else if (activeTab === 'events') {
-        setEvents(unpack(await adminService.getReportedEvents(qs)));
-      } else if (activeTab === 'forums') {
-        setForums(unpack(await adminService.getReportedForums(qs)));
-      } else {
-        setUsers(unpack(await adminService.getReportedUsers(qs)));
-      }
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const [refreshTick, setRefreshTick] = useState(0);
 
   const handleTabChange = (tab) => {
     setSelectedItem(null);
@@ -50,8 +25,39 @@ const ContentModeration = () => {
   };
 
   useEffect(() => {
-    fetchData(page);
-  }, [activeTab, page]);
+    let active = true;
+    const loadReports = async () => {
+      setLoading(true);
+      const qs = `?page=${page}&limit=20`;
+      try {
+        const unpack = (res) => {
+          const items = Array.isArray(res) ? res : (res?.items || []);
+          setTotal(res?.total ?? items.length);
+          setTotalPages(Math.max(1, res?.totalPages || 1));
+          return items;
+        };
+        if (activeTab === 'jobs') {
+          const res = await adminService.getReportedJobs(qs);
+          if (active) setJobs(unpack(res));
+        } else if (activeTab === 'events') {
+          const res = await adminService.getReportedEvents(qs);
+          if (active) setEvents(unpack(res));
+        } else if (activeTab === 'forums') {
+          const res = await adminService.getReportedForums(qs);
+          if (active) setForums(unpack(res));
+        } else {
+          const res = await adminService.getReportedUsers(qs);
+          if (active) setUsers(unpack(res));
+        }
+      } catch (err) {
+        console.error(err);
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    loadReports();
+    return () => { active = false; };
+  }, [activeTab, page, refreshTick]);
 
   const TAB_TYPE_MAP = { jobs: 'job', events: 'event', forums: 'forum', users: 'user' };
 
@@ -60,7 +66,7 @@ const ContentModeration = () => {
       await adminService.resolveReport(TAB_TYPE_MAP[activeTab], selectedItem._id, reportId, action);
       alert(`Report action '${action}' successful.`);
       setSelectedItem(null);
-      fetchData(); // Refresh list
+      setRefreshTick(t => t + 1);
     } catch (err) {
       alert(err.message || 'Failed to resolve report');
     }
@@ -156,7 +162,7 @@ const ContentModeration = () => {
             </h3>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '15px', maxHeight: '400px', overflowY: 'auto', paddingRight: '10px' }}>
-              {selectedItem.reports?.map((report, idx) => (
+              {selectedItem.reports?.map((report) => (
                 <div key={report._id} style={{ padding: 'var(--sp-md)', border: '1px solid var(--clr-border)', borderRadius: 'var(--rad-sm)', position: 'relative' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '10px' }}>
                     <span className="text-sm text-muted">REPORT #{report._id.substring(report._id.length - 6)}</span>

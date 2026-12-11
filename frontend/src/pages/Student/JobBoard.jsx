@@ -42,11 +42,13 @@ const JobBoard = () => {
         setTotalPages(jobsData.totalPages || 1);
         setBookmarks(new Set(bks.map(b => b.refId)));
       } catch (err) {
-        if (err.name === 'AbortError') return; // stale request cancelled — ignore
+        if (err.name === 'AbortError' || controller.signal.aborted) return; // stale request cancelled — ignore
         console.error('[JobBoard] Fetch failed:', err);
-        setError(err.message);
+        setError(err.message || 'Failed to load jobs.');
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
       }
     };
 
@@ -212,9 +214,15 @@ const JobBoard = () => {
 
         {/* Report Job Modal */}
         {reportingJobId && (
-          <div className="modal-overlay-custom" onClick={() => setReportingJobId(null)}>
+          <div
+            className="modal-overlay-custom"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="report-job-title"
+            onClick={() => setReportingJobId(null)}
+          >
             <div className="card" style={{ maxWidth: '400px', width: '100%', padding: 'var(--sp-lg)' }} onClick={e => e.stopPropagation()}>
-              <h3 style={{ marginTop: 0 }}>Report Job</h3>
+              <h3 id="report-job-title" style={{ marginTop: 0 }}>Report Job</h3>
               <p className="text-muted text-sm" style={{ marginBottom: 'var(--sp-md)' }}>Please select a reason for reporting this job. This helps our admin team take appropriate action.</p>
               
               <select 

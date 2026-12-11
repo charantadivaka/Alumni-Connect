@@ -56,7 +56,7 @@ const Dashboard = () => {
         ) : stats ? (
           <>
             {/* Needs Attention Section */}
-            {(stats.pendingVerifications > 0 || stats.reportedPosts > 0 || stats.reportedUsers > 0 || stats.jobsApproachingDeadline > 0) && (
+            {(stats.pendingVerifications > 0 || stats.reportedPosts > 0 || stats.reportedUsers > 0 || stats.jobsApproachingDeadline > 0 || stats.expiringColleges > 0) && (
               <section className="needs-attention-section">
                 <h2 style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1rem' }}>
                   ⚠️ Needs Attention
@@ -157,7 +157,7 @@ const Dashboard = () => {
                       <XAxis dataKey="date" tick={{ fill: 'var(--clr-text-muted)' }} />
                       <YAxis tick={{ fill: 'var(--clr-text-muted)' }} />
                       <Tooltip 
-                        contentStyle={{ backgroundColor: 'var(--clr-surface)', borderRadius: '8px', border: 'none', boxShadow: 'var(--shadow-md)' }}
+                        contentStyle={{ backgroundColor: 'var(--clr-bg-card)', borderRadius: '8px', border: '1px solid var(--clr-border)', boxShadow: 'var(--shadow-md)' }}
                         itemStyle={{ fontWeight: 600 }}
                       />
                       <Legend wrapperStyle={{ paddingTop: '20px' }} />

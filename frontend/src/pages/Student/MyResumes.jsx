@@ -123,6 +123,15 @@ const MyResumes = () => {
     }
   };
 
+  const resolveDownloadExt = (mimeOrData) => {
+    const raw = String(mimeOrData || '').toLowerCase();
+    const mimeMatch = /^data:([^;]+)/.exec(raw);
+    const mime = mimeMatch ? mimeMatch[1] : raw;
+    if (mime.includes('wordprocessingml')) return '.docx';
+    if (mime.includes('msword')) return '.doc';
+    return '.pdf';
+  };
+
   const handleDownload = async (id, name) => {
     try {
       const full = await resumeService.getById(id);
@@ -131,9 +140,11 @@ const MyResumes = () => {
         window.open(full.fileData, '_blank', 'noopener,noreferrer');
         return;
       }
+      const ext = resolveDownloadExt(full.fileType || full.fileData);
+      const safeName = String(name || 'resume').replace(/\.(pdf|docx?)$/i, '');
       const link = document.createElement('a');
       link.href = full.fileData;
-      link.download = name + '.pdf';
+      link.download = `${safeName}${ext}`;
       link.click();
     } catch (err) {
       alert(err.message || 'Failed to download.');

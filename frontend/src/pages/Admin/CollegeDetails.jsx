@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { Sidebar } from '../../components/layout/Sidebar';
 import { adminService } from '../../services/adminService';
@@ -18,7 +18,7 @@ const CollegeDetails = () => {
   const [editForm, setEditForm] = useState({});
   const [renewForm, setRenewForm] = useState({ plan: 'Standard', amount: 50000, expiryDate: '', status: 'Paid', notes: '' });
 
-  const fetchDetails = async () => {
+  const fetchDetails = useCallback(async () => {
     try {
       setLoading(true);
       const res = await adminService.getCollegeDetails(id);
@@ -34,11 +34,23 @@ const CollegeDetails = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [id]);
 
   useEffect(() => {
     fetchDetails();
-  }, [id]);
+  }, [fetchDetails]);
+
+  useEffect(() => {
+    if (!showRenew && !showEdit) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setShowRenew(false);
+        setShowEdit(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showRenew, showEdit]);
 
   const handleEditSubmit = async (e) => {
     e.preventDefault();
@@ -179,7 +191,7 @@ const CollegeDetails = () => {
                   <td colSpan="5" className="table-cell text-muted" style={{ textAlign: 'center', padding: '2rem' }}>No subscription history recorded.</td>
                 </tr>
               ) : (
-                college.subscriptionHistory.sort((a,b) => new Date(b.paymentDate) - new Date(a.paymentDate)).map((history, idx) => (
+                [...college.subscriptionHistory].sort((a, b) => new Date(b.paymentDate) - new Date(a.paymentDate)).map((history, idx) => (
                   <tr key={idx} className="table-row">
                     <td className="table-cell">{new Date(history.paymentDate).toLocaleDateString()}</td>
                     <td className="table-cell">{history.plan}</td>
@@ -196,9 +208,15 @@ const CollegeDetails = () => {
 
       {/* Renew Modal */}
       {showRenew && (
-        <div className="modal-overlay-custom" onClick={e => e.target === e.currentTarget && setShowRenew(false)}>
+        <div
+          className="modal-overlay-custom"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="renew-modal-title"
+          onClick={e => e.target === e.currentTarget && setShowRenew(false)}
+        >
           <div className="card" style={{ width: 400, maxWidth: '90%' }}>
-            <h2 style={{ marginTop: 0 }}>Renew Subscription</h2>
+            <h2 id="renew-modal-title" style={{ marginTop: 0 }}>Renew Subscription</h2>
             <form onSubmit={handleRenewSubmit}>
               <div className="form-group">
                 <label className="form-label">Plan Name</label>
@@ -234,9 +252,15 @@ const CollegeDetails = () => {
 
       {/* Edit Modal */}
       {showEdit && (
-        <div className="modal-overlay-custom" onClick={e => e.target === e.currentTarget && setShowEdit(false)}>
+        <div
+          className="modal-overlay-custom"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="edit-college-title"
+          onClick={e => e.target === e.currentTarget && setShowEdit(false)}
+        >
           <div className="card" style={{ width: 500, maxWidth: '90%' }}>
-            <h2 style={{ marginTop: 0 }}>Edit College</h2>
+            <h2 id="edit-college-title" style={{ marginTop: 0 }}>Edit College</h2>
             <form onSubmit={handleEditSubmit}>
               <div className="form-group">
                 <label className="form-label">College Name</label>

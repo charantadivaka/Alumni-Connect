@@ -608,8 +608,8 @@ const ChatWorkspace = ({ emptySubtitle = 'Select a conversation or start a new o
                           }}>
                             {!msg.isDeleted && OBJECT_ID_RE.test(String(msg._id || '')) && (
                               <div className="msg-actions" style={{ position: 'absolute', top: 4, [isMine ? 'left' : 'right']: -35, display: 'flex', flexDirection: 'column', gap: 4, opacity: 0, transition: 'opacity 0.2s' }}>
-                                <button type="button" className="btn btn-ghost btn-sm" style={{ padding: 4, background: 'var(--clr-bg-elevated)', borderRadius: '50%' }} title="Reply" onClick={() => setReplyToMsg(msg)}>↩️</button>
-                                {isMine && <button type="button" className="btn btn-ghost btn-sm" style={{ padding: 4, background: 'var(--clr-bg-elevated)', borderRadius: '50%' }} title="Delete" onClick={() => handleDeleteMsg(msg._id)}>🗑️</button>}
+                                <button type="button" className="btn btn-ghost btn-sm" style={{ padding: 4, background: 'var(--clr-bg-elevated)', borderRadius: '50%' }} title="Reply" aria-label="Reply" onClick={() => setReplyToMsg(msg)}>↩️</button>
+                                {isMine && <button type="button" className="btn btn-ghost btn-sm" style={{ padding: 4, background: 'var(--clr-bg-elevated)', borderRadius: '50%' }} title="Delete" aria-label="Delete" onClick={() => handleDeleteMsg(msg._id)}>🗑️</button>}
                               </div>
                             )}
 
@@ -682,32 +682,41 @@ const ChatWorkspace = ({ emptySubtitle = 'Select a conversation or start a new o
 
                     <form onSubmit={handleSend} style={{ display: 'flex', gap: 10, alignItems: 'center', position: 'relative' }}>
                       {showEmojiPicker && (
-                        <div className="card" style={{ position: 'absolute', bottom: '100%', left: 0, marginBottom: 8, padding: 10, display: 'flex', flexWrap: 'wrap', gap: 8, width: 220, zIndex: 10 }}>
+                        <div className="card" role="menu" aria-label="Emoji picker" style={{ position: 'absolute', bottom: '100%', left: 0, marginBottom: 8, padding: 10, display: 'flex', flexWrap: 'wrap', gap: 8, width: 220, zIndex: 10 }}>
                           {EMOJIS.map(em => (
-                            <span key={em} style={{ cursor: 'pointer', fontSize: '1.2rem' }} onClick={() => { setText(p => p + em); setShowEmojiPicker(false); }}>{em}</span>
+                            <button
+                              key={em}
+                              type="button"
+                              aria-label={`Insert emoji ${em}`}
+                              style={{ background: 'none', border: 'none', padding: 2, cursor: 'pointer', fontSize: '1.2rem' }}
+                              onClick={() => { setText(p => p + em); setShowEmojiPicker(false); }}
+                            >
+                              {em}
+                            </button>
                           ))}
                         </div>
                       )}
 
-                      <button type="button" className="btn btn-ghost" style={{ padding: '8px' }} onClick={() => setShowEmojiPicker(v => !v)} title="Emojis">
+                      <button type="button" className="btn btn-ghost" style={{ padding: '8px' }} onClick={() => setShowEmojiPicker(v => !v)} title="Emojis" aria-label="Emojis">
                         😀
                       </button>
 
-                      <button type="button" className="btn btn-ghost" style={{ padding: '8px' }} onClick={() => fileInputRef.current?.click()} title="Attach file">
+                      <button type="button" className="btn btn-ghost" style={{ padding: '8px' }} onClick={() => fileInputRef.current?.click()} title="Attach file" aria-label="Attach file">
                         📎
                       </button>
-                      <input type="file" ref={fileInputRef} style={{ display: 'none' }} accept="image/jpeg,image/png,image/webp,image/gif,application/pdf,.pdf" onChange={handleFileChange} />
+                      <input type="file" ref={fileInputRef} aria-label="Choose attachment" style={{ display: 'none' }} accept="image/jpeg,image/png,image/webp,image/gif,application/pdf,.pdf" onChange={handleFileChange} />
 
                       <input
                         type="text"
                         className="form-input"
                         style={{ flex: 1, borderRadius: 20 }}
                         placeholder="Type a message…"
+                        aria-label="Message text"
                         value={text}
                         onChange={e => handleTextChange(e.target.value)}
                         onFocus={() => setShowEmojiPicker(false)}
                       />
-                      <button type="submit" className="btn btn-primary" style={{ borderRadius: '50%', width: 44, height: 44, padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }} disabled={sending || (!text.trim() && !attachment)}>
+                      <button type="submit" aria-label="Send message" className="btn btn-primary" style={{ borderRadius: '50%', width: 44, height: 44, padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }} disabled={sending || (!text.trim() && !attachment)}>
                         {sending ? '…' : '➤'}
                       </button>
                     </form>

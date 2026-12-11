@@ -48,8 +48,9 @@ const Dashboard = () => {
   const [jobs, setJobs]               = useState([]);
   const [mentorships, setMentorships] = useState([]);
   const [interviews, setInterviews]   = useState([]);
-  const [connections, setConnections] = useState([]);
+  const [counts, setCounts]           = useState({ requests: 0, mentorships: 0, interviews: 0 });
   const [loading, setLoading]         = useState(true);
+  const [error, setError]             = useState('');
 
   useEffect(() => {
     const fetchData = async () => {
@@ -60,28 +61,28 @@ const Dashboard = () => {
           interviewService.getMy(),
           connectionService.getMy(),
         ]);
-        setJobs((jobsData.jobs || jobsData || []).slice(0, 4));
-        setMentorships(mentorshipsData.filter(m => m.status === 'Accepted').slice(0, 4));
-        setInterviews(interviewsData.filter(i => i.status === 'Accepted').slice(0, 4));
-        setConnections(connsData.filter(c => c.receiver?._id === user._id && c.status === 'Pending'));
+        const jobList = jobsData.jobs || jobsData || [];
+        const acceptedMentorships = (Array.isArray(mentorshipsData) ? mentorshipsData : []).filter(m => m.status === 'Accepted');
+        const acceptedInterviews = (Array.isArray(interviewsData) ? interviewsData : []).filter(i => i.status === 'Accepted');
+        const pendingConns = (Array.isArray(connsData) ? connsData : []).filter(c => c.receiver?._id === user._id && c.status === 'Pending');
+
+        setJobs(jobList.slice(0, 4));
+        setMentorships(acceptedMentorships.slice(0, 4));
+        setInterviews(acceptedInterviews.slice(0, 4));
+        setCounts({
+          requests: pendingConns.length,
+          mentorships: acceptedMentorships.length,
+          interviews: acceptedInterviews.length,
+        });
       } catch (err) {
         console.error('Dashboard data error:', err);
+        setError(err.message || 'Failed to load dashboard summary.');
       } finally {
         setLoading(false);
       }
     };
     fetchData();
   }, [user._id]);
-
-  const handleConnectionRespond = async (id, status) => {
-    try {
-      await connectionService.respond(id, { status });
-      const connsData = await connectionService.getMy();
-      setConnections(connsData.filter(c => c.receiver?._id === user._id && c.status === 'Pending'));
-    } catch (err) {
-      alert(err?.response?.data?.message || err.message);
-    }
-  };
 
   const upcomingActivities = [
     ...mentorships.filter(m => m.slot).map(m => ({ ...m, activityType: 'Mentorship' })),
@@ -97,6 +98,8 @@ const Dashboard = () => {
           <p>Here's a snapshot of your network activity and opportunities.</p>
         </div>
 
+        {error && <div className="card" style={{ color: 'var(--clr-danger)', marginBottom: 20 }}>{error}</div>}
+
         {loading ? (
           <div className="loading-state">
             <span className="spinner" /> Loading…
@@ -107,21 +110,21 @@ const Dashboard = () => {
               <Link to="/student/circle" style={{ textDecoration: 'none', color: 'inherit' }}>
                 <div className="card" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '30px 20px', textAlign: 'center', height: '100%', cursor: 'pointer', transition: 'transform 0.2s', borderTop: '4px solid #6c63ff' }} onMouseEnter={e => e.currentTarget.style.transform = 'translateY(-5px)'} onMouseLeave={e => e.currentTarget.style.transform = 'none'}>
                   <div style={{ fontSize: '2rem', marginBottom: '10px' }}>🤝</div>
-                  <div style={{ fontSize: '2.5rem', fontWeight: 'bold', margin: '10px 0' }}>{connections.length}</div>
+                  <div style={{ fontSize: '2.5rem', fontWeight: 'bold', margin: '10px 0' }}>{counts.requests}</div>
                   <div style={{ fontSize: '1rem', color: 'var(--clr-text-muted)' }}>Requests</div>
                 </div>
               </Link>
               <Link to="/student/jobs-hub/mentorship" style={{ textDecoration: 'none', color: 'inherit' }}>
                 <div className="card" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '30px 20px', textAlign: 'center', height: '100%', cursor: 'pointer', transition: 'transform 0.2s', borderTop: '4px solid #22d3a3' }} onMouseEnter={e => e.currentTarget.style.transform = 'translateY(-5px)'} onMouseLeave={e => e.currentTarget.style.transform = 'none'}>
                   <div style={{ fontSize: '2rem', marginBottom: '10px' }}>🎓</div>
-                  <div style={{ fontSize: '2.5rem', fontWeight: 'bold', margin: '10px 0' }}>{mentorships.length}</div>
+                  <div style={{ fontSize: '2.5rem', fontWeight: 'bold', margin: '10px 0' }}>{counts.mentorships}</div>
                   <div style={{ fontSize: '1rem', color: 'var(--clr-text-muted)' }}>Mentorships</div>
                 </div>
               </Link>
               <Link to="/student/jobs-hub/interviews" style={{ textDecoration: 'none', color: 'inherit' }}>
                 <div className="card" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '30px 20px', textAlign: 'center', height: '100%', cursor: 'pointer', transition: 'transform 0.2s', borderTop: '4px solid #00d4ff' }} onMouseEnter={e => e.currentTarget.style.transform = 'translateY(-5px)'} onMouseLeave={e => e.currentTarget.style.transform = 'none'}>
                   <div style={{ fontSize: '2rem', marginBottom: '10px' }}>🎤</div>
-                  <div style={{ fontSize: '2.5rem', fontWeight: 'bold', margin: '10px 0' }}>{interviews.length}</div>
+                  <div style={{ fontSize: '2.5rem', fontWeight: 'bold', margin: '10px 0' }}>{counts.interviews}</div>
                   <div style={{ fontSize: '1rem', color: 'var(--clr-text-muted)' }}>Interviews</div>
                 </div>
               </Link>

@@ -3,7 +3,9 @@
   /* Palette */
   --clr-bg:          #060814; /* Deeper background */
   --clr-bg-card:     #131835; /* Lighter and distinct card background */
+  --clr-surface:     #131835;
   --clr-bg-elevated: #1b2149; /* Elevated background for fields inside cards */
+  --clr-bg-alt:      #1b2149;
   --clr-border:      rgba(255,255,255,0.12); /* More visible borders */
   --clr-border-glow: rgba(108,99,255,0.4);
 
@@ -15,6 +17,9 @@
   --clr-success:      #22d3a3;
   --clr-warning:      #fbbf24;
   --clr-danger:       #f87171;
+  --clr-success-bg:   rgba(34,211,163,0.15);
+  --clr-warning-bg:   rgba(251,191,36,0.15);
+  --clr-danger-bg:    rgba(248,113,113,0.15);
 
   /* Text */
   --clr-text:        #f0f2ff;
@@ -40,6 +45,7 @@
   /* Radii */
   --r-sm: 8px;   --r-md: 12px;
   --r-lg: 16px;  --r-full: 9999px;
+  --rad-sm: 8px; --rad-md: 12px;
 
   /* Transitions */
   --tr-fast: 150ms ease;
@@ -60,7 +66,9 @@
 .light-theme {
   --clr-bg:          #f1f5f9; /* Darker off-white background to make white cards pop */
   --clr-bg-card:     #ffffff; /* Clean white cards */
+  --clr-surface:     #ffffff;
   --clr-bg-elevated: #e2e8f0; /* Darker slate for elevated elements/inputs */
+  --clr-bg-alt:      #e2e8f0;
   --clr-border:      rgba(108,99,255,0.3); /* Slightly more visible border */
   --clr-border-glow: rgba(108,99,255,0.5);
 
@@ -71,6 +79,9 @@
   --clr-success:     #059669;
   --clr-warning:     #d97706;
   --clr-danger:      #dc2626;
+  --clr-success-bg:  rgba(5,150,105,0.12);
+  --clr-warning-bg:  rgba(217,119,6,0.12);
+  --clr-danger-bg:   rgba(220,38,38,0.12);
 
   --grad-card:     linear-gradient(135deg, rgba(108,99,255,0.05), rgba(0,212,255,0.03));
   --grad-hero:     linear-gradient(135deg, #ffffff 0%, #f8fafc 100%);
@@ -442,7 +453,8 @@ select.form-input option { color: var(--clr-text); background-color: var(--clr-b
 .empty-state h3 { color: var(--clr-text); margin-bottom: var(--sp-sm); }
 
 /* ─── Modal ───────────────────────────────────────────────────────────────── */
-.modal-overlay {
+.modal-overlay,
+.modal-overlay-custom {
   position: fixed; inset: 0;
   background: rgba(0,0,0,0.7);
   backdrop-filter: blur(4px);
@@ -450,6 +462,17 @@ select.form-input option { color: var(--clr-text); background-color: var(--clr-b
   z-index: 1000; padding: var(--sp-lg);
   animation: fadeIn 150ms ease;
 }
+
+.btn-link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--clr-primary);
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.btn-link:hover { text-decoration: underline; }
 .modal {
   background: var(--clr-bg-card);
   border: 1px solid var(--clr-border);

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { authService } from '../../services/authService';
 import { PublicNavbar } from '../../components/layout/PublicNavbar';
@@ -7,7 +7,9 @@ import '../../styles/Home/Login.css';
 
 const Login = () => {
   const { login } = useAuth();
+  const location = useLocation();
   const navigate = useNavigate();
+  const statusBanner = location.state?.message || '';
   const [form, setForm]     = useState({ email: '', password: '', otp: '' });
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError]   = useState('');
@@ -50,6 +52,12 @@ const Login = () => {
             <h2 className="auth-card-title">Welcome back</h2>
             <p className="auth-card-sub">Sign in to your account</p>
           </div>
+
+          {statusBanner && !error && (
+            <div className="auth-error-banner" style={{ background: 'var(--clr-success-bg)', color: 'var(--clr-success)', borderColor: 'var(--clr-success)' }}>
+              {statusBanner}
+            </div>
+          )}
 
           {error && (
             <div className="auth-error-banner">{error}</div>
@@ -96,10 +104,24 @@ const Login = () => {
             <button className="btn btn-primary btn-full" type="submit" disabled={loading}>
               {loading ? <><span className="spinner-sm spinner" /> Processing...</> : (step === 1 ? 'Sign In' : 'Verify & Sign In')}
             </button>
+
+            {step === 2 && (
+              <button
+                type="button"
+                className="btn btn-ghost btn-full"
+                style={{ marginTop: '0.5rem' }}
+                onClick={() => {
+                  setStep(1);
+                  setError('');
+                  setForm(p => ({ ...p, otp: '' }));
+                }}
+              >
+                ← Back to Sign In
+              </button>
+            )}
           </form>
 
           <p className="auth-footer">
-            <Link to="/forgot-password" className="auth-footer-link" style={{ display: 'block', textAlign: 'right', marginBottom: '0.75rem' }}>Forgot password?</Link>
             Don't have an account?{' '}
             <Link to="/role-select" className="auth-footer-link">Get started</Link>
           </p>

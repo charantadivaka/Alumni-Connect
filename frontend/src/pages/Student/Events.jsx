@@ -435,9 +435,15 @@ const StudentEvents = () => {
 
         {/* Report Event Modal */}
         {reportingEventId && (
-          <div className="modal-overlay-custom" onClick={() => setReportingEventId(null)}>
+          <div
+            className="modal-overlay-custom"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="report-event-title"
+            onClick={() => setReportingEventId(null)}
+          >
             <div className="card" style={{ maxWidth: '400px', width: '100%', padding: 'var(--sp-lg)' }} onClick={e => e.stopPropagation()}>
-              <h3 style={{ marginTop: 0 }}>Report Event</h3>
+              <h3 id="report-event-title" style={{ marginTop: 0 }}>Report Event</h3>
               <p className="text-muted text-sm" style={{ marginBottom: 'var(--sp-md)' }}>Please select a reason for reporting this event. This helps our admin team take appropriate action.</p>
               
               <select 

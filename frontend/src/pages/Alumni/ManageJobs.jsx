@@ -8,7 +8,9 @@ const ManageJobs = () => {
   const navigate = useNavigate();
   const [jobs, setJobs] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const [pageError, setPageError] = useState('');
+  const [modalError, setModalError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   
   // Modals
@@ -31,10 +33,11 @@ const ManageJobs = () => {
   const fetchJobs = async () => {
     try {
       setLoading(true);
+      setPageError('');
       const data = await jobService.getMy();
       setJobs(data);
     } catch (err) {
-      setError(err.message || 'Failed to fetch jobs.');
+      setPageError(err.message || 'Failed to fetch jobs.');
     } finally {
       setLoading(false);
     }
@@ -51,7 +54,12 @@ const ManageJobs = () => {
 
   const handleFileUpload = (e) => {
     const file = e.target.files[0];
+    e.target.value = null;
     if (!file) return;
+    if (file.size > 3.5 * 1024 * 1024) {
+      alert('Job description file must be under 3.5MB.');
+      return;
+    }
 
     const reader = new FileReader();
     reader.onload = (event) => {
@@ -71,6 +79,16 @@ const ManageJobs = () => {
       setJobs(prev => prev.map(j => j._id === id ? { ...j, status: res.status } : j));
     } catch (err) {
       alert(err.message || 'Failed to update job status.');
+    }
+  };
+
+  const handleDeleteJob = async (id) => {
+    if (!window.confirm('Delete this job posting permanently?')) return;
+    try {
+      await jobService.remove(id);
+      setJobs(prev => prev.filter(j => j._id !== id));
+    } catch (err) {
+      alert(err.message || 'Failed to delete job.');
     }
   };
 
@@ -103,18 +121,20 @@ const ManageJobs = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setError('');
+    if (submitting) return;
+    setModalError('');
     
     if (!form.company || !form.title) {
-      setError('Company Name and Job Designation are required.');
+      setModalError('Company Name and Job Designation are required.');
       return;
     }
     if (!form.description && !form.descriptionFile) {
-      setError('Please provide a job description text or upload a job description file.');
+      setModalError('Please provide a job description text or upload a job description file.');
       return;
     }
 
     try {
+      setSubmitting(true);
       const payload = { ...form };
       if (editingJobId) {
         const updated = await jobService.update(editingJobId, payload);
@@ -125,7 +145,9 @@ const ManageJobs = () => {
       }
       closeModal();
     } catch (err) {
-      setError(err.message || 'Failed to save job.');
+      setModalError(err.message || 'Failed to save job.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -133,7 +155,7 @@ const ManageJobs = () => {
     setIsModalOpen(false);
     setEditingJobId(null);
     setForm(initialForm);
-    setError('');
+    setModalError('');
   };
 
   const toggleExpand = (id) => {
@@ -167,6 +189,12 @@ const ManageJobs = () => {
             + Create New Job
           </button>
         </div>
+
+        {pageError && (
+          <div className="card" style={{ color: 'var(--clr-danger)', marginBottom: '20px' }}>
+            {pageError}
+          </div>
+        )}
 
         <div style={{ marginBottom: '20px' }}>
           <input 
@@ -227,8 +255,8 @@ const ManageJobs = () => {
                   <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
                     <button 
                       className="btn btn-primary btn-sm"
-                      onClick={() => navigate('/alumni/applications')}
-                      title="Manage applications for all jobs"
+                      onClick={() => navigate(`/alumni/jobs-hub/applications?jobId=${job._id}`)}
+                      title="Manage applications for this job"
                     >
                       View Applications
                     </button>
@@ -239,12 +267,19 @@ const ManageJobs = () => {
                     {job.status !== 'Closed' && (
                       <button 
                         className="btn btn-ghost btn-sm" 
-                        style={{ color: 'var(--clr-danger)' }}
+                        style={{ color: 'var(--clr-warning)' }}
                         onClick={() => handleUpdateStatus(job._id, 'Closed')}
                       >
                         Close Job
                       </button>
                     )}
+                    <button
+                      className="btn btn-ghost btn-sm"
+                      style={{ color: 'var(--clr-danger)' }}
+                      onClick={() => handleDeleteJob(job._id)}
+                    >
+                      Delete
+                    </button>
                   </div>
                 </div>
 
@@ -299,17 +334,20 @@ const ManageJobs = () => {
 
         {/* Create / Edit Job Modal */}
         {isModalOpen && (
-          <div style={{
-            position: 'fixed', top: 0, left: 0, width: '100%', height: '100%',
-            backgroundColor: 'rgba(0,0,0,0.5)', zIndex: 1000,
-            display: 'flex', justifyContent: 'center', alignItems: 'center',
-            padding: '20px'
-          }}>
+          <div
+            className="modal-overlay-custom"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="manage-job-modal-title"
+            onClick={closeModal}
+          >
             <div className="card" style={{
               width: '100%', maxWidth: '700px', maxHeight: '90vh',
               overflowY: 'auto', padding: '30px', position: 'relative'
-            }}>
-              <button 
+            }} onClick={e => e.stopPropagation()}>
+              <button
+                type="button"
+                aria-label="Close job form"
                 onClick={closeModal}
                 style={{
                   position: 'absolute', top: '15px', right: '15px',
@@ -320,16 +358,16 @@ const ManageJobs = () => {
                 ✕
               </button>
 
-              <h2 style={{ marginBottom: '20px', borderBottom: '1px solid var(--clr-border)', paddingBottom: '10px' }}>
+              <h2 id="manage-job-modal-title" style={{ marginBottom: '20px', borderBottom: '1px solid var(--clr-border)', paddingBottom: '10px' }}>
                 {editingJobId ? 'Edit Job' : 'Post a New Job'}
               </h2>
 
-              {error && (
+              {modalError && (
                 <div style={{
                   background: 'rgba(248,113,113,0.1)', border: '1px solid rgba(248,113,113,0.3)',
                   borderRadius: 'var(--r-md)', padding: '10px', color: 'var(--clr-danger)',
                   marginBottom: '15px', fontSize: '0.875rem'
-                }}>{error}</div>
+                }}>{modalError}</div>
               )}
 
               <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
@@ -441,7 +479,9 @@ const ManageJobs = () => {
 
                 <div style={{ display: 'flex', gap: '15px', justifyContent: 'flex-end', marginTop: '10px' }}>
                   <button type="button" className="btn btn-ghost" onClick={closeModal}>Cancel</button>
-                  <button type="submit" className="btn btn-primary">{editingJobId ? 'Save Changes' : 'Submit Job Post'}</button>
+                  <button type="submit" className="btn btn-primary" disabled={submitting}>
+                    {submitting ? 'Saving...' : editingJobId ? 'Save Changes' : 'Submit Job Post'}
+                  </button>
                 </div>
               </form>
             </div>

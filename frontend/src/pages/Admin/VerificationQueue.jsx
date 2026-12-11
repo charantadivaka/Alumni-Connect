@@ -1,7 +1,22 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { Sidebar } from '../../components/layout/Sidebar';
 import { adminService } from '../../services/adminService';
 import '../../styles/Admin/VerificationQueue.css';
+
+const dataUriToBlobUrl = (uri) => {
+  if (!uri || !uri.startsWith('data:')) return null;
+  try {
+    const [header, b64] = uri.split(',');
+    const mimeMatch = /data:([^;]+)/.exec(header);
+    const mime = mimeMatch ? mimeMatch[1] : 'application/octet-stream';
+    const binary = atob(b64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return URL.createObjectURL(new Blob([bytes], { type: mime }));
+  } catch {
+    return null;
+  }
+};
 
 const VerificationQueue = () => {
   const [queue, setQueue] = useState([]);
@@ -14,8 +29,9 @@ const VerificationQueue = () => {
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [total, setTotal] = useState(0);
+  const activeReviewUserRef = useRef(null);
 
-  const fetchQueue = async (targetPage = page) => {
+  const fetchQueue = useCallback(async (targetPage = page) => {
     try {
       setLoading(true);
       const data = await adminService.getVerificationQueue(`?page=${targetPage}&limit=25`);
@@ -28,22 +44,50 @@ const VerificationQueue = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [page]);
 
-  useEffect(() => { fetchQueue(page); }, [page]);
+  useEffect(() => { fetchQueue(page); }, [fetchQueue, page]);
+
+  useEffect(() => {
+    if (!selectedUser) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setSelectedUser(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedUser]);
+
+  const idProofBlobUrl = useMemo(() => {
+    if (!selectedIdProof || !selectedIdProof.startsWith('data:')) return null;
+    if (selectedIdProof.startsWith('data:image/')) return null;
+    return dataUriToBlobUrl(selectedIdProof);
+  }, [selectedIdProof]);
+
+  useEffect(() => {
+    return () => {
+      if (idProofBlobUrl) URL.revokeObjectURL(idProofBlobUrl);
+    };
+  }, [idProofBlobUrl]);
 
   const openReviewModal = async (user) => {
+    activeReviewUserRef.current = user._id;
     setSelectedUser(user);
     setSelectedIdProof(user.idProof || '');
     if (user.idProof) return;
     try {
       setLoadingIdProof(true);
       const res = await adminService.getUserIdProof(user._id);
-      setSelectedIdProof(res?.idProof || '');
+      if (activeReviewUserRef.current === user._id) {
+        setSelectedIdProof(res?.idProof || '');
+      }
     } catch {
-      setSelectedIdProof('');
+      if (activeReviewUserRef.current === user._id) {
+        setSelectedIdProof('');
+      }
     } finally {
-      setLoadingIdProof(false);
+      if (activeReviewUserRef.current === user._id) {
+        setLoadingIdProof(false);
+      }
     }
   };
 
@@ -133,11 +177,17 @@ const VerificationQueue = () => {
 
         {/* Review Modal */}
         {selectedUser && (
-          <div className="modal-overlay-custom" onClick={() => setSelectedUser(null)}>
+          <div
+            className="modal-overlay-custom"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="review-alumni-title"
+            onClick={() => setSelectedUser(null)}
+          >
             <div className="card college-form-card" onClick={e => e.stopPropagation()}>
               <div className="college-form-header">
-                <h2 className="college-form-title">Review Alumni Profile</h2>
-                <button className="college-form-close" onClick={() => setSelectedUser(null)}>×</button>
+                <h2 id="review-alumni-title" className="college-form-title">Review Alumni Profile</h2>
+                <button type="button" className="college-form-close" aria-label="Close review modal" onClick={() => setSelectedUser(null)}>×</button>
               </div>
               <div className="form-group">
                 <p><strong>Name:</strong> {selectedUser.name}</p>
@@ -159,19 +209,29 @@ const VerificationQueue = () => {
                         <a href={selectedIdProof} download={`${selectedUser.name || 'alumni'}-id-proof`} className="verification-id-link">
                           📄 Download Image
                         </a>
+                      ) : idProofBlobUrl ? (
+                        <a href={idProofBlobUrl} target="_blank" rel="noreferrer" className="verification-id-link">
+                          📄 Open Document in New Tab
+                        </a>
                       ) : (
                         <a href={selectedIdProof} target="_blank" rel="noreferrer" className="verification-id-link">
                           📄 View Document
                         </a>
                       )}
                     </p>
-                    {selectedIdProof.startsWith('data:image/') && (
+                    {selectedIdProof.startsWith('data:image/') ? (
                       <img
                         src={selectedIdProof}
                         alt={`${selectedUser.name} ID Proof`}
                         style={{ maxWidth: '100%', maxHeight: 260, borderRadius: 'var(--r-sm)', marginTop: 8, border: '1px solid var(--clr-border)' }}
                       />
-                    )}
+                    ) : idProofBlobUrl ? (
+                      <iframe
+                        title={`${selectedUser.name} ID Document`}
+                        src={idProofBlobUrl}
+                        style={{ width: '100%', height: 280, borderRadius: 'var(--r-sm)', marginTop: 8, border: '1px solid var(--clr-border)' }}
+                      />
+                    ) : null}
                   </div>
                 ) : (
                   <p className="text-muted"><strong>ID Proof:</strong> Not uploaded</p>

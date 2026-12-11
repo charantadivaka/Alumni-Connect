@@ -90,6 +90,15 @@ const Forum = () => {
     }
   }, [loading, threads, location.search, navigate]);
 
+  useEffect(() => {
+    if (!openThread) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setOpenThread(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [openThread]);
+
   const handleLoadMore = () => {
     const nextPage = page + 1;
     setPage(nextPage);
@@ -345,14 +354,16 @@ const Forum = () => {
 
         {/* Thread Detail Modal */}
         {openThread && (
-          <div style={{
-            position: 'fixed', top: 0, left: 0, width: '100%', height: '100%',
-            backgroundColor: 'rgba(0,0,0,0.5)', zIndex: 1000,
-            display: 'flex', justifyContent: 'center', alignItems: 'center', padding: 20
-          }}>
-            <div className="card" style={{ width: '100%', maxWidth: 800, maxHeight: '90vh', overflowY: 'auto', padding: 30, position: 'relative' }}>
+          <div
+            className="modal-overlay-custom"
+            role="dialog"
+            aria-modal="true"
+            aria-label={openThread.title}
+            onClick={() => setOpenThread(null)}
+          >
+            <div className="card" style={{ width: '100%', maxWidth: 800, maxHeight: '90vh', overflowY: 'auto', padding: 30, position: 'relative' }} onClick={e => e.stopPropagation()}>
               <div style={{ display: 'flex', gap: 10, position: 'absolute', top: 15, right: 15 }}>
-                <button onClick={() => handleToggleFollow(openThread._id)} className="btn btn-sm btn-ghost">
+                <button type="button" onClick={() => handleToggleFollow(openThread._id)} className="btn btn-sm btn-ghost">
                   {(openThread.followers || []).includes(user._id) ? '🔕 Unfollow' : '🔔 Follow'}
                 </button>
                 <button onClick={(e) => handleToggleBookmark(e, openThread._id)} className="btn btn-sm btn-ghost" title="Bookmark">

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { applicationService } from '../../services/jobService';
 
@@ -6,6 +6,14 @@ export const JobModal = ({ selectedJob, closeModal, readOnly = false }) => {
   const { user } = useAuth();
   const [isApplyMode, setIsApplyMode] = useState(false);
   const [applying, setApplying] = useState(false);
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') closeModal();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [closeModal]);
 
   const [form, setForm] = useState({
     rollNo: '',
@@ -59,18 +67,21 @@ export const JobModal = ({ selectedJob, closeModal, readOnly = false }) => {
   };
 
   return (
-    <div style={{
-      position: 'fixed', top: 0, left: 0, width: '100%', height: '100%',
-      backgroundColor: 'rgba(0,0,0,0.5)', zIndex: 1000,
-      display: 'flex', justifyContent: 'center', alignItems: 'center',
-      padding: '20px'
-    }}>
+    <div
+      className="modal-overlay-custom"
+      role="dialog"
+      aria-modal="true"
+      aria-label={selectedJob?.title || 'Job Details'}
+      onClick={closeModal}
+    >
       <div className="card" style={{
         width: '100%', maxWidth: '700px', maxHeight: '90vh',
         overflowY: 'auto', padding: '30px', position: 'relative'
-      }}>
-        <button 
+      }} onClick={e => e.stopPropagation()}>
+        <button
+          type="button"
           onClick={closeModal}
+          aria-label="Close job modal"
           style={{
             position: 'absolute', top: '15px', right: '15px',
             background: 'none', border: 'none', fontSize: '1.5rem',

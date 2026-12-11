@@ -26,6 +26,7 @@ const OtpVerification = ({ email, role, onBack }) => {
   const [resending, setResending] = useState(false);
 
   const inputRefs = useRef([]);
+  const verifyingRef = useRef(false);
 
   // ── Countdown timer ──────────────────────────────────────────────────────
   useEffect(() => {
@@ -81,11 +82,13 @@ const OtpVerification = ({ email, role, onBack }) => {
 
   // ── Submit ───────────────────────────────────────────────────────────────
   const handleVerify = useCallback(async () => {
+    if (verifyingRef.current) return;
     const otp = digits.join('');
     if (otp.length < 6) {
       setError('Please enter all 6 digits.');
       return;
     }
+    verifyingRef.current = true;
     setError('');
     setLoading(true);
     try {
@@ -97,13 +100,14 @@ const OtpVerification = ({ email, role, onBack }) => {
       setDigits(Array(6).fill(''));
       inputRefs.current[0]?.focus();
     } finally {
+      verifyingRef.current = false;
       setLoading(false);
     }
   }, [digits, email, role, login, navigate]);
 
   // Auto-submit when all 6 digits are filled
   useEffect(() => {
-    if (digits.every(d => d !== '') && !loading) {
+    if (!verifyingRef.current && !loading && digits.every(d => d !== '')) {
       handleVerify();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -157,6 +161,7 @@ const OtpVerification = ({ email, role, onBack }) => {
             <input
               key={idx}
               ref={el => { inputRefs.current[idx] = el; }}
+              aria-label={`OTP digit ${idx + 1}`}
               type="text"
               inputMode="numeric"
               maxLength={1}

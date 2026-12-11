@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import {
   ResponsiveContainer,
   AreaChart,
@@ -42,12 +42,15 @@ const Analytics = () => {
   const [growth, setGrowth] = useState([]);
   const [days, setDays] = useState(30);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [growthLoading, setGrowthLoading] = useState(false);
+  const rangeReqIdRef = useRef(0);
 
   useEffect(() => {
     let active = true;
     const fetchInitial = async () => {
       try {
+        setError('');
         const [analyticsData, chartsData, growthData] = await Promise.all([
           adminService.getAnalytics(),
           adminService.getAnalyticsCharts().catch(() => null),
@@ -59,6 +62,7 @@ const Analytics = () => {
         setGrowth(Array.isArray(growthData) ? growthData : []);
       } catch (err) {
         console.error(err);
+        if (active) setError(err.message || 'Failed to load analytics.');
       } finally {
         if (active) setLoading(false);
       }
@@ -71,19 +75,24 @@ const Analytics = () => {
     if (nextDays === days) return;
     setDays(nextDays);
     setGrowthLoading(true);
+    const reqId = ++rangeReqIdRef.current;
     try {
       const data = await adminService.getGrowth(nextDays);
-      setGrowth(Array.isArray(data) ? data : []);
+      if (rangeReqIdRef.current === reqId) {
+        setGrowth(Array.isArray(data) ? data : []);
+      }
     } catch (err) {
       console.error(err);
     } finally {
-      setGrowthLoading(false);
+      if (rangeReqIdRef.current === reqId) {
+        setGrowthLoading(false);
+      }
     }
   };
 
   const pipelineData = useMemo(() => {
     if (!charts) return [];
-    const stages = ['Pending', 'Accepted', 'Completed', 'Rejected'];
+    const stages = ['Pending', 'Accepted', 'Completed', 'Rejected', 'Cancelled'];
     const mMap = new Map((charts.mentorshipFunnel || []).map((x) => [x.stage, x.count]));
     const iMap = new Map((charts.interviewFunnel || []).map((x) => [x.stage, x.count]));
     return stages.map((stage) => ({
@@ -108,6 +117,8 @@ const Analytics = () => {
           <h1>Platform Analytics</h1>
           <p>Detailed insights into user engagement and platform activity</p>
         </div>
+
+        {error && <div className="card" style={{ color: 'var(--clr-danger)', marginBottom: 16 }}>{error}</div>}
 
         {loading ? (
           <div className="loading-state"><span className="spinner" /> Loading...</div>

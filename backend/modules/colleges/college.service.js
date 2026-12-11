@@ -48,12 +48,25 @@ const createCollege = async (data) => {
     return college;
 };
 
+const ALLOWED_SUBSCRIPTION_STATUSES = new Set(['Active', 'Payment Pending', 'Expired', 'Suspended']);
+
 /**
  * Admin update college.
- * Validates regex if provided.
+ * Validates regex if provided and supports updating subscriptionStatus.
  */
 const updateCollege = async (collegeId, data) => {
-    const { name, rollNumberPattern, exampleFormat, patternDescription, isActive } = data;
+    const {
+        name,
+        rollNumberPattern,
+        exampleFormat,
+        patternDescription,
+        isActive,
+        subscriptionStatus,
+    } = data;
+
+    if (subscriptionStatus !== undefined && !ALLOWED_SUBSCRIPTION_STATUSES.has(subscriptionStatus)) {
+        throw Object.assign(new Error('Invalid subscription status.'), { statusCode: 400 });
+    }
 
     if (rollNumberPattern) {
         const compiled = compileSafePattern(rollNumberPattern);
@@ -61,18 +74,26 @@ const updateCollege = async (collegeId, data) => {
             throw Object.assign(new Error('Invalid or unsafe regex pattern. Please check the syntax.'), { statusCode: 400 });
         }
 
-        const college = await College.findById(collegeId);
-        if (!college) throw Object.assign(new Error('College not found'), { statusCode: 404 });
+        const existingCollege = await College.findById(collegeId);
+        if (!existingCollege) throw Object.assign(new Error('College not found'), { statusCode: 404 });
 
-        const exampleToTest = exampleFormat || college.exampleFormat;
+        const exampleToTest = exampleFormat || existingCollege.exampleFormat;
         if (exampleToTest && !compiled.test(exampleToTest)) {
             throw Object.assign(new Error('The example format does not match the pattern.'), { statusCode: 400 });
         }
     }
 
+    const updateFields = {};
+    if (name !== undefined) updateFields.name = name;
+    if (rollNumberPattern !== undefined) updateFields.rollNumberPattern = rollNumberPattern;
+    if (exampleFormat !== undefined) updateFields.exampleFormat = exampleFormat;
+    if (patternDescription !== undefined) updateFields.patternDescription = patternDescription;
+    if (isActive !== undefined) updateFields.isActive = isActive;
+    if (subscriptionStatus !== undefined) updateFields.subscriptionStatus = subscriptionStatus;
+
     const college = await College.findByIdAndUpdate(
         collegeId,
-        { name, rollNumberPattern, exampleFormat, patternDescription, isActive },
+        updateFields,
         { new: true, runValidators: true }
     );
 
