@@ -33,7 +33,7 @@ const updateEvent = async (req, res, next) => {
 
 const rsvpEvent = async (req, res, next) => {
     try {
-        const { rsvped, count } = await eventService.rsvpEvent(req.params.id, req.user._id);
+        const { rsvped, count } = await eventService.rsvpEvent(req.params.id, req.user);
         sendSuccess(res, { rsvped, count }, `RSVP ${rsvped ? 'added' : 'removed'}`);
     } catch (err) {
         next(err);
@@ -52,7 +52,7 @@ const deleteEvent = async (req, res, next) => {
 const reportEvent = async (req, res, next) => {
     try {
         const { reason } = req.body;
-        await eventService.reportEvent(req.params.id, req.user._id, reason);
+        await eventService.reportEvent(req.params.id, req.user, reason);
         sendSuccess(res, null, 'Event reported successfully');
     } catch (err) {
         next(err);

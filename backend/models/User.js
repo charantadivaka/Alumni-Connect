@@ -23,7 +23,7 @@ const userSchema = new mongoose.Schema({
     role: { type: String, enum: ['student', 'alumni', 'admin'], required: true },
     isTwoFactorEnabled: { type: Boolean, default: false },
     college: { type: require('mongoose').Schema.Types.ObjectId, ref: 'College', default: null },
-    collegeRollNumber: { type: String, required: function () { return this.role !== 'admin'; }, unique: true, sparse: true, trim: true },
+    collegeRollNumber: { type: String, required: function () { return this.role !== 'admin'; }, trim: true },
     profilePicture: { type: String, default: '' },
     bio: { type: String, default: '', maxlength: 600 },
     department: { type: String, default: '' },
@@ -94,6 +94,15 @@ userSchema.set('toJSON', { transform: stripSensitiveFields });
 userSchema.set('toObject', { transform: stripSensitiveFields });
 
 // Indexes for performance
+userSchema.index(
+    { college: 1, collegeRollNumber: 1 },
+    {
+        unique: true,
+        partialFilterExpression: {
+            collegeRollNumber: { $type: 'string', $gt: '' },
+        },
+    }
+);
 userSchema.index({ role: 1, college: 1 });
 userSchema.index({ role: 1, verificationStatus: 1, isSuspended: 1, college: 1 });
 userSchema.index({ industry: 1 });

@@ -7,9 +7,11 @@
  */
 
 const Event = require('../../models/Event');
+const User = require('../../models/User');
 const { checkAndAwardBadges } = require('../../utils/badgeService');
 const { escapeRegex } = require('../../shared/utils/escapeRegex');
 const { parsePagination } = require('../../shared/utils/pagination');
+const { resolveActorContext, assertCollegeAccess, assertNotBlocked } = require('../../shared/utils/tenantGuard');
 
 /** Build filter scoped to user's college (admins see all). */
 const buildEventFilter = (user, query) => {
@@ -56,6 +58,7 @@ const getAllEvents = async (user, query) => {
     const [total, events] = await Promise.all([
         Event.countDocuments(filter),
         Event.find(filter)
+            .select('-reports')
             .populate('createdBy', 'name profilePicture company')
             .sort({ date: 1 })
             .skip(skip)
@@ -129,11 +132,20 @@ const updateEvent = async (eventId, data, user) => {
 };
 
 /** Toggle RSVP — returns { rsvped, count }. */
-const rsvpEvent = async (eventId, userId) => {
-    const event = await Event.findById(eventId);
-    if (!event) throw Object.assign(new Error('Event not found'), { statusCode: 404 });
+const rsvpEvent = async (eventId, userOrId) => {
+    const actor = await resolveActorContext(userOrId);
+    const userId = actor?._id || userOrId;
 
-    const alreadyRsvp = event.rsvps.includes(userId);
+    const event = await Event.findById(eventId);
+    if (!event || event.isActive === false) throw Object.assign(new Error('Event not found'), { statusCode: 404 });
+
+    assertCollegeAccess(actor, event.college, 'Cannot RSVP to events from another college');
+    if (event.createdBy && actor?.role !== 'admin') {
+        const host = await User.findById(event.createdBy).select('blockedUsers').lean();
+        if (host) assertNotBlocked(actor, host, 'Cannot RSVP to events hosted by a blocked user');
+    }
+
+    const alreadyRsvp = event.rsvps.some(id => id.toString() === userId.toString());
     if (alreadyRsvp) {
         event.rsvps = event.rsvps.filter(id => id.toString() !== userId.toString());
     } else {
@@ -156,11 +168,16 @@ const deleteEvent = async (eventId, user) => {
     await event.deleteOne();
 };
 
-const reportEvent = async (eventId, userId, reason) => {
+const reportEvent = async (eventId, userOrId, reason) => {
     if (!reason) throw Object.assign(new Error('Report reason is required'), { statusCode: 400 });
 
+    const actor = await resolveActorContext(userOrId);
+    const userId = actor?._id || userOrId;
+
     const event = await Event.findById(eventId);
-    if (!event) throw Object.assign(new Error('Event not found'), { statusCode: 404 });
+    if (!event || event.isActive === false) throw Object.assign(new Error('Event not found'), { statusCode: 404 });
+
+    assertCollegeAccess(actor, event.college, 'Cannot report events from another college');
 
     const alreadyReported = event.reports.some(r => r.reportedBy.toString() === userId.toString());
     if (alreadyReported) {

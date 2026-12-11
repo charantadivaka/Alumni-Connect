@@ -14,7 +14,7 @@ const getThreads = async (req, res, next) => {
 
 const getThreadById = async (req, res, next) => {
     try {
-        const thread = await forumService.getThreadById(req.params.id);
+        const thread = await forumService.getThreadById(req.params.id, req.user);
         sendSuccess(res, thread);
     } catch (err) {
         next(err);
@@ -41,7 +41,7 @@ const addReply = async (req, res, next) => {
 
 const upvoteThread = async (req, res, next) => {
     try {
-        const upvotes = await forumService.upvoteThread(req.params.id, req.user._id);
+        const upvotes = await forumService.upvoteThread(req.params.id, req.user);
         sendSuccess(res, { upvotes }, 'Vote registered');
     } catch (err) {
         next(err);
@@ -87,14 +87,14 @@ const acceptReply = async (req, res, next) => {
 
 const toggleFollow = async (req, res, next) => {
     try {
-        const result = await forumService.toggleFollow(req.params.id, req.user._id);
+        const result = await forumService.toggleFollow(req.params.id, req.user);
         sendSuccess(res, result, result.isFollowing ? 'Followed thread' : 'Unfollowed thread');
     } catch (err) { next(err); }
 };
 
 const reportContent = async (req, res, next) => {
     try {
-        await forumService.reportContent(req.params.id, req.body.replyId, req.user._id, req.body.reason);
+        await forumService.reportContent(req.params.id, req.body.replyId, req.user, req.body.reason);
         sendSuccess(res, null, 'Content reported successfully');
     } catch (err) { next(err); }
 };

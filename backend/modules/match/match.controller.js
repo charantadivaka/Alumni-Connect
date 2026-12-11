@@ -23,7 +23,7 @@ const getDirectory = async (req, res, next) => {
 
 const getAlumniById = async (req, res, next) => {
     try {
-        const alumni = await matchService.getAlumniById(req.params.id);
+        const alumni = await matchService.getAlumniById(req.params.id, req.user);
         sendSuccess(res, alumni);
     } catch (err) {
         next(err);

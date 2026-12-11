@@ -7,9 +7,11 @@
  */
 
 const Story = require('../../models/Story');
+const User = require('../../models/User');
 const { checkAndAwardBadges } = require('../../utils/badgeService');
 const { escapeRegex } = require('../../shared/utils/escapeRegex');
 const { parsePagination } = require('../../shared/utils/pagination');
+const { resolveActorContext, assertCollegeAccess, assertNotBlocked } = require('../../shared/utils/tenantGuard');
 
 /** Get all published stories (filtered by college if user is student/alumni). */
 const getStories = async (user, query) => {
@@ -81,12 +83,21 @@ const createStory = async (data, user) => {
     return story;
 };
 
-/** Like or unlike a story. */
-const likeStory = async (storyId, userId) => {
-    const story = await Story.findById(storyId);
-    if (!story) throw Object.assign(new Error('Story not found'), { statusCode: 404 });
+/** Like or unlike a published story (college-scoped & block-checked). */
+const likeStory = async (storyId, userOrId) => {
+    const actor = await resolveActorContext(userOrId);
+    const userId = actor?._id || userOrId;
 
-    const idx = story.likes.indexOf(userId);
+    const story = await Story.findById(storyId);
+    if (!story || story.isPublished === false) throw Object.assign(new Error('Story not found'), { statusCode: 404 });
+
+    assertCollegeAccess(actor, story.college, 'Cannot interact with stories from another college');
+    if (story.author && actor?.role !== 'admin') {
+        const author = await User.findById(story.author).select('blockedUsers').lean();
+        if (author) assertNotBlocked(actor, author, 'Cannot interact with stories by a blocked user');
+    }
+
+    const idx = story.likes.findIndex(id => id.toString() === userId.toString());
     if (idx === -1) {
         story.likes.push(userId);
     } else {

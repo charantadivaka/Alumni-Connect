@@ -177,6 +177,18 @@ const updateOtp = async (key, newOtp) => {
  * Validates uniqueness of email/roll number, checks college roll pattern,
  * generates OTP, stores registration data, sends OTP email.
  */
+const checkDuplicateRollNumber = async (collegeId, collegeRollNumber) => {
+    if (!collegeRollNumber || !String(collegeRollNumber).trim()) return;
+    const trimmed = String(collegeRollNumber).trim();
+    const filter = collegeId
+        ? { college: collegeId, collegeRollNumber: trimmed }
+        : { college: null, collegeRollNumber: trimmed };
+    const existingRoll = await User.findOne(filter);
+    if (existingRoll) {
+        throw Object.assign(new Error('Roll number already registered'), { statusCode: 400 });
+    }
+};
+
 const initiateSendOtp = async (data) => {
     purgeExpiredOtps();
 
@@ -191,10 +203,7 @@ const initiateSendOtp = async (data) => {
     const existingEmail = await User.findOne({ email });
     if (existingEmail) throw Object.assign(new Error('Email already registered'), { statusCode: 400 });
 
-    if (collegeRollNumber) {
-        const existingRoll = await User.findOne({ collegeRollNumber });
-        if (existingRoll) throw Object.assign(new Error('Roll number already registered'), { statusCode: 400 });
-    }
+    await checkDuplicateRollNumber(collegeId, collegeRollNumber);
 
     // College roll-number pattern validation
     if (collegeId && collegeRollNumber) {
@@ -310,10 +319,7 @@ const registerDirectly = async (data) => {
     const existingEmail = await User.findOne({ email });
     if (existingEmail) throw Object.assign(new Error('Email already registered'), { statusCode: 400 });
 
-    if (collegeRollNumber) {
-        const existingRoll = await User.findOne({ collegeRollNumber });
-        if (existingRoll) throw Object.assign(new Error('Roll number already registered'), { statusCode: 400 });
-    }
+    await checkDuplicateRollNumber(collegeId, collegeRollNumber);
 
     if (collegeId) {
         const collegeDoc = await College.findById(collegeId);

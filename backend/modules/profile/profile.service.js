@@ -13,9 +13,18 @@ const { invalidatePattern } = require('../../config/redis');
 const { cloudinary: cloudinaryConfig } = require('../../shared/config');
 const { syncToElasticsearch, buildUserSearchDoc } = require('../../shared/services/searchSync');
 const { IMAGE_MIMES, validateBase64File } = require('../../shared/utils/fileValidation');
+const { resolveActorContext, assertSameUserCollege, assertNotBlocked } = require('../../shared/utils/tenantGuard');
 
 const MATCH_CACHE_PATTERN = '__express__:*:/api/match*';
 const MAX_IMAGE_BYTES = Math.floor(3.5 * 1024 * 1024);
+
+const PUBLIC_PROFILE_FIELDS = [
+    'name', 'role', 'profilePicture', 'bio', 'department', 'skills', 'careerInterests',
+    'graduationYear', 'company', 'designation', 'industry', 'linkedin',
+    'yearsOfExperience', 'mentorshipsCount', 'studentsHelped', 'rating',
+    'mentorshipAvailability', 'verificationStatus', 'currentYear', 'portfolio',
+    'location.city', 'location.country', 'badges', 'college', 'createdAt',
+].join(' ');
 
 const PROFILE_ALLOWED_FIELDS = [
     'name', 'bio', 'department', 'skills', 'careerInterests',
@@ -32,12 +41,31 @@ const getMyProfile = async (userId) => {
         .select('-password');
 };
 
-/** Get any user's profile by ID (hides sensitive fields). */
-const getProfileById = async (id) => {
-    const user = await User.findById(id)
-        .populate('college', 'name')
-        .select('-password -idProof');
+/** Get a peer user's public profile by ID with strict field allowlists, college scoping, and block checks. */
+const getProfileById = async (id, requestingUser = null) => {
+    const [requester, user] = await Promise.all([
+        resolveActorContext(requestingUser),
+        User.findById(id)
+            .populate('college', 'name')
+            .select(`${PUBLIC_PROFILE_FIELDS} isSuspended blockedUsers`)
+            .lean(),
+    ]);
+
     if (!user) throw Object.assign(new Error('User not found'), { statusCode: 404 });
+
+    const isAdmin = requester?.role === 'admin';
+    const isSelf = requester?._id && requester._id.toString() === user._id.toString();
+
+    if (!isAdmin && !isSelf) {
+        if (user.isSuspended || user.role === 'admin') {
+            throw Object.assign(new Error('User not found'), { statusCode: 404 });
+        }
+        assertSameUserCollege(requester, user, 'Access restricted to profiles within your college');
+        assertNotBlocked(requester, user, 'Not authorized to view this profile');
+    }
+
+    delete user.isSuspended;
+    delete user.blockedUsers;
     return user;
 };
 

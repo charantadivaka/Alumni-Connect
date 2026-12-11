@@ -7,7 +7,11 @@
  */
 
 const Forum = require('../../models/Forum');
+const User = require('../../models/User');
 const { checkAndAwardBadges } = require('../../utils/badgeService');
+const { escapeRegex } = require('../../shared/utils/escapeRegex');
+const { parsePagination } = require('../../shared/utils/pagination');
+const { resolveActorContext, assertCollegeAccess, assertNotBlocked } = require('../../shared/utils/tenantGuard');
 
 // In-memory spam prevention map
 const userSpamMap = new Map();
@@ -23,9 +27,6 @@ const spamCleanupTimer = setInterval(() => {
     }
 }, 15 * 60 * 1000);
 if (spamCleanupTimer.unref) spamCleanupTimer.unref();
-
-const { escapeRegex } = require('../../shared/utils/escapeRegex');
-const { parsePagination } = require('../../shared/utils/pagination');
 
 /** Build filter scoped to user's college (admins see all). */
 const buildThreadFilter = (user, query) => {
@@ -109,6 +110,7 @@ const getThreads = async (user, query) => {
     const [total, threads] = await Promise.all([
         Forum.countDocuments(filter),
         Forum.find(filter)
+            .select('-reports -replies.reports')
             .populate('author', 'name profilePicture role company')
             .sort(sortObj)
             .skip(skip)
@@ -118,12 +120,15 @@ const getThreads = async (user, query) => {
     return { threads, total };
 };
 
-/** Get thread by ID. */
-const getThreadById = async (id) => {
+/** Get thread by ID (college-scoped, omits confidential reports). */
+const getThreadById = async (id, user = null) => {
+    const actor = await resolveActorContext(user);
     const thread = await Forum.findById(id)
+        .select('-reports -replies.reports')
         .populate('author', 'name profilePicture role company')
         .populate('replies.author', 'name profilePicture role');
     if (!thread) throw Object.assign(new Error('Thread not found'), { statusCode: 404 });
+    if (actor) assertCollegeAccess(actor, thread.college, 'Cannot view forum thread from another college');
     return thread;
 };
 
@@ -146,27 +151,45 @@ const createThread = async (data, user) => {
 
 /** Add a reply to a thread. */
 const addReply = async (threadId, content, user) => {
-    checkSpam(user._id.toString(), content);
-
+    const actor = await resolveActorContext(user);
     const thread = await Forum.findById(threadId);
     if (!thread) throw Object.assign(new Error('Thread not found'), { statusCode: 404 });
 
-    thread.replies.push({ author: user._id, content });
+    assertCollegeAccess(actor, thread.college, 'Cannot reply to threads from another college');
+    if (thread.author && actor?.role !== 'admin') {
+        const author = await User.findById(thread.author).select('blockedUsers').lean();
+        if (author) assertNotBlocked(actor, author, 'Cannot reply to a thread by a blocked user');
+    }
+
+    checkSpam(actor._id.toString(), content);
+
+    thread.replies.push({ author: actor._id, content });
     thread.replyCount = thread.replies.length;
     await thread.save();
     
     // Populate the newly added reply author
     await thread.populate('replies.author', 'name profilePicture role');
     
-    return thread.replies[thread.replies.length - 1];
+    const reply = thread.replies[thread.replies.length - 1];
+    if (reply && typeof reply.toObject === 'function') {
+        const obj = reply.toObject();
+        delete obj.reports;
+        return obj;
+    }
+    return reply;
 };
 
 /** Upvote or un-upvote a thread. */
-const upvoteThread = async (threadId, userId) => {
+const upvoteThread = async (threadId, userOrId) => {
+    const actor = await resolveActorContext(userOrId);
+    const userId = actor?._id || userOrId;
+
     const thread = await Forum.findById(threadId);
     if (!thread) throw Object.assign(new Error('Thread not found'), { statusCode: 404 });
 
-    const idx = thread.upvotes.indexOf(userId);
+    assertCollegeAccess(actor, thread.college, 'Cannot upvote threads from another college');
+
+    const idx = thread.upvotes.findIndex(id => id.toString() === userId.toString());
     if (idx === -1) {
         thread.upvotes.push(userId);
     } else {
@@ -256,11 +279,16 @@ const acceptReply = async (threadId, replyId, user) => {
     return newStatus;
 };
 
-const toggleFollow = async (threadId, userId) => {
+const toggleFollow = async (threadId, userOrId) => {
+    const actor = await resolveActorContext(userOrId);
+    const userId = actor?._id || userOrId;
+
     const thread = await Forum.findById(threadId);
     if (!thread) throw Object.assign(new Error('Thread not found'), { statusCode: 404 });
+
+    assertCollegeAccess(actor, thread.college, 'Cannot follow threads from another college');
     
-    const idx = thread.followers.indexOf(userId);
+    const idx = thread.followers.findIndex(id => id.toString() === userId.toString());
     let isFollowing = false;
     if (idx === -1) {
         thread.followers.push(userId);
@@ -272,14 +300,19 @@ const toggleFollow = async (threadId, userId) => {
     return { isFollowing, count: thread.followers.length };
 };
 
-const reportContent = async (threadId, replyId, userId, reason = 'Reported by community member') => {
+const reportContent = async (threadId, replyId, userOrId, reason = 'Reported by community member') => {
+    const actor = await resolveActorContext(userOrId);
+    const userId = actor?._id || userOrId;
+
     const thread = await Forum.findById(threadId);
     if (!thread) throw Object.assign(new Error('Thread not found'), { statusCode: 404 });
+
+    assertCollegeAccess(actor, thread.college, 'Cannot report threads from another college');
     
     if (replyId) {
         const reply = thread.replies.id(replyId);
         if (!reply) throw Object.assign(new Error('Reply not found'), { statusCode: 404 });
-        if (!reply.reports.includes(userId)) reply.reports.push(userId);
+        if (!reply.reports.some(r => r.toString() === userId.toString())) reply.reports.push(userId);
     } else {
         const alreadyReported = thread.reports.some(
             r => (r.reportedBy ? r.reportedBy.toString() : r.toString()) === userId.toString()

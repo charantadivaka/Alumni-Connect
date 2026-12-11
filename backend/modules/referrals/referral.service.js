@@ -10,19 +10,29 @@ const Referral = require('../../models/Referral');
 const User = require('../../models/User');
 const Resume = require('../../models/Resume');
 const { checkAndAwardBadges } = require('../../utils/badgeService');
+const { resolveActorContext, assertSameUserCollege, assertNotBlocked } = require('../../shared/utils/tenantGuard');
 
 /**
  * Request a referral (student).
- * Validates alumni existence/role and resume ownership.
+ * Validates alumni existence/verification/college scope, blocklist, and resume ownership.
  * Returns { referral, alumniId } for notifications.
  */
 const requestReferral = async (data, studentUser) => {
     const { alumniId, jobTitle, company, message, resumeId } = data;
 
-    const alumni = await User.findById(alumniId).select('role isSuspended');
+    const [student, alumni] = await Promise.all([
+        resolveActorContext(studentUser),
+        User.findById(alumniId).select('role isSuspended verificationStatus college blockedUsers'),
+    ]);
+
     if (!alumni || alumni.role !== 'alumni' || alumni.isSuspended) {
         throw Object.assign(new Error('Selected alumni mentor not found'), { statusCode: 404 });
     }
+    if (alumni.verificationStatus !== 'Verified') {
+        throw Object.assign(new Error('Selected alumni mentor is not verified yet'), { statusCode: 403 });
+    }
+    assertSameUserCollege(student, alumni, 'Referrals are restricted to verified alumni from your college');
+    assertNotBlocked(student, alumni, 'Cannot request a referral due to block settings');
 
     if (resumeId) {
         const resume = await Resume.findById(resumeId).select('student');

@@ -50,6 +50,7 @@ describe('Signed Cloudinary Resume Upload & Cleanup Unit Suite', () => {
         expect(mockApiSignRequest).toHaveBeenCalledWith(
             expect.objectContaining({
                 folder: 'alumniconnect/resumes/student123',
+                allowed_formats: 'pdf,doc,docx',
                 timestamp: expect.any(Number),
             }),
             'secret_123'
@@ -60,6 +61,7 @@ describe('Signed Cloudinary Resume Upload & Cleanup Unit Suite', () => {
             cloudName: 'demo-cloud',
             apiKey: 'key_123',
             folder: 'alumniconnect/resumes/student123',
+            allowedFormats: 'pdf,doc,docx',
             uploadUrl: 'https://api.cloudinary.com/v1_1/demo-cloud/auto/upload',
         });
     });
@@ -101,6 +103,32 @@ describe('Signed Cloudinary Resume Upload & Cleanup Unit Suite', () => {
                     name: 'Foreign CV',
                     fileUrl: 'https://res.cloudinary.com/demo-cloud/raw/upload/v1/alumniconnect/resumes/other/cv.pdf',
                     cloudinaryPublicId: 'alumniconnect/resumes/other/cv',
+                    fileType: 'application/pdf',
+                },
+                student
+            )
+        ).rejects.toMatchObject({ statusCode: 400 });
+
+        // Reject mismatched fileUrl vs cloudinaryPublicId (HIGH-06)
+        await expect(
+            resumeService.uploadResume(
+                {
+                    name: 'Mismatched CV',
+                    fileUrl: 'https://res.cloudinary.com/demo-cloud/raw/upload/v1/alumniconnect/resumes/other/stolen.pdf',
+                    cloudinaryPublicId: 'alumniconnect/resumes/student123/mine',
+                    fileType: 'application/pdf',
+                },
+                student
+            )
+        ).rejects.toMatchObject({ statusCode: 400 });
+
+        // Reject non-resume Cloudinary extension e.g. .html/.svg (HIGH-06)
+        await expect(
+            resumeService.uploadResume(
+                {
+                    name: 'XSS HTML',
+                    fileUrl: 'https://res.cloudinary.com/demo-cloud/raw/upload/v1/alumniconnect/resumes/student123/xss.html',
+                    cloudinaryPublicId: 'alumniconnect/resumes/student123/xss',
                     fileType: 'application/pdf',
                 },
                 student

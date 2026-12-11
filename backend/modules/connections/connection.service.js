@@ -12,16 +12,29 @@ const User = require('../../models/User');
 const College = require('../../models/College');
 const { escapeRegex } = require('../../shared/utils/escapeRegex');
 const { parsePagination } = require('../../shared/utils/pagination');
+const { assertSameUserCollege, assertNotBlocked } = require('../../shared/utils/tenantGuard');
 
 /**
  * Send a connection request.
- * Returns the created connection document.
+ * Enforces target existence, active status, same-college scope, and blocklists.
  * Throws if the user tries to connect with themselves or a request already exists.
  */
 const sendRequest = async (senderId, receiverId) => {
     if (receiverId === senderId.toString()) {
         throw Object.assign(new Error('Cannot connect with yourself.'), { statusCode: 400 });
     }
+
+    const [sender, receiver] = await Promise.all([
+        User.findById(senderId).select('college blockedUsers isSuspended role'),
+        User.findById(receiverId).select('role college blockedUsers isSuspended'),
+    ]);
+
+    if (!receiver || receiver.isSuspended || receiver.role === 'admin') {
+        throw Object.assign(new Error('Target user not found.'), { statusCode: 404 });
+    }
+
+    assertSameUserCollege(sender, receiver, 'Connections are restricted to members of your college.');
+    assertNotBlocked(sender, receiver, 'Cannot send connection request due to block settings.');
 
     const existing = await Connection.findOne({
         $or: [

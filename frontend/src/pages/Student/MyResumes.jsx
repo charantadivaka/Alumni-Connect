@@ -68,6 +68,9 @@ const MyResumes = () => {
         formData.append('timestamp', String(sig.timestamp));
         formData.append('signature', sig.signature);
         formData.append('folder', sig.folder);
+        if (sig.allowedFormats) {
+          formData.append('allowed_formats', sig.allowedFormats);
+        }
 
         const cloudRes = await fetch(sig.uploadUrl, { method: 'POST', body: formData });
         if (!cloudRes.ok) {

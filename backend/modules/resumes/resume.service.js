@@ -19,6 +19,9 @@ const getResumeFolder = (userId) => `alumniconnect/resumes/${userId}`;
  * Generate a signed Cloudinary upload payload so clients can upload resumes
  * directly to Cloudinary without sending multi-MB base64 bodies through Express.
  */
+const ALLOWED_RESUME_FORMATS = ['pdf', 'doc', 'docx'];
+const ALLOWED_FORMATS_STR = ALLOWED_RESUME_FORMATS.join(',');
+
 const getUploadSignature = (studentUser) => {
     if (!cloudinaryConfig.isConfigured) {
         return { configured: false };
@@ -28,7 +31,7 @@ const getUploadSignature = (studentUser) => {
     const timestamp = Math.round(Date.now() / 1000);
     const folder = getResumeFolder(studentUser._id);
     const signature = cloudinary.utils.api_sign_request(
-        { timestamp, folder },
+        { timestamp, folder, allowed_formats: ALLOWED_FORMATS_STR },
         cloudinaryConfig.apiSecret
     );
 
@@ -37,6 +40,7 @@ const getUploadSignature = (studentUser) => {
         signature,
         timestamp,
         folder,
+        allowedFormats: ALLOWED_FORMATS_STR,
         cloudName: cloudinaryConfig.cloudName,
         apiKey: cloudinaryConfig.apiKey,
         uploadUrl: `https://api.cloudinary.com/v1_1/${cloudinaryConfig.cloudName}/auto/upload`,
@@ -53,12 +57,7 @@ const validateCloudinaryResumeRef = (fileUrl, cloudinaryPublicId, userId) => {
     } catch {
         throw new BadRequestError('Invalid resume URL.');
     }
-    const expectedPrefix = `/${cloudinaryConfig.cloudName}/`;
-    if (
-        parsed.protocol !== 'https:' ||
-        parsed.hostname !== 'res.cloudinary.com' ||
-        !parsed.pathname.startsWith(expectedPrefix)
-    ) {
+    if (parsed.protocol !== 'https:' || parsed.hostname !== 'res.cloudinary.com') {
         throw new BadRequestError('Resume URL must reference the configured Cloudinary account.');
     }
 
@@ -66,9 +65,27 @@ const validateCloudinaryResumeRef = (fileUrl, cloudinaryPublicId, userId) => {
     if (
         !cloudinaryPublicId ||
         typeof cloudinaryPublicId !== 'string' ||
-        !cloudinaryPublicId.startsWith(expectedFolderPrefix)
+        !cloudinaryPublicId.startsWith(expectedFolderPrefix) ||
+        cloudinaryPublicId.includes('..')
     ) {
         throw new BadRequestError('Invalid Cloudinary asset reference.');
+    }
+
+    const safePath = decodeURIComponent(parsed.pathname);
+    const match = safePath.match(/^\/([^/]+)\/(?:raw|image|auto)\/upload\/(?:v\d+\/)?(.+)$/);
+    if (!match || match[1] !== cloudinaryConfig.cloudName) {
+        throw new BadRequestError('Resume URL must reference the configured Cloudinary account.');
+    }
+
+    const assetTail = match[2];
+    const assetWithoutExt = assetTail.replace(/\.[^/.]+$/, '');
+    if (assetTail !== cloudinaryPublicId && assetWithoutExt !== cloudinaryPublicId) {
+        throw new BadRequestError('Resume URL does not match the uploaded Cloudinary asset reference.');
+    }
+
+    const extMatch = assetTail.match(/\.([a-z0-9]+)$/i);
+    if (extMatch && !ALLOWED_RESUME_FORMATS.includes(extMatch[1].toLowerCase())) {
+        throw new BadRequestError('Only PDF, DOC, and DOCX resume assets are permitted.');
     }
 };
 
@@ -110,6 +127,7 @@ const uploadResume = async (data, studentUser) => {
             const result = await cloudinary.uploader.upload(fileData, {
                 folder: getResumeFolder(studentUser._id),
                 resource_type: 'auto',
+                allowed_formats: ALLOWED_RESUME_FORMATS,
             });
             finalFileData = result.secure_url;
             finalPublicId = result.public_id || '';

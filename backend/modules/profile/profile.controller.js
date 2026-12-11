@@ -15,7 +15,7 @@ const getMyProfile = async (req, res, next) => {
 
 const getProfileById = async (req, res, next) => {
     try {
-        const user = await profileService.getProfileById(req.params.id);
+        const user = await profileService.getProfileById(req.params.id, req.user);
         sendSuccess(res, user);
     } catch (err) {
         next(err);

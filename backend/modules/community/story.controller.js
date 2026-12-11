@@ -32,7 +32,7 @@ const createStory = async (req, res, next) => {
 
 const likeStory = async (req, res, next) => {
     try {
-        const result = await storyService.likeStory(req.params.id, req.user._id);
+        const result = await storyService.likeStory(req.params.id, req.user);
         sendSuccess(res, result, `Story ${result.liked ? 'liked' : 'unliked'}`);
     } catch (err) {
         next(err);

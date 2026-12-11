@@ -15,9 +15,10 @@ const {
 const { escapeRegex }       = require('../../shared/utils/escapeRegex');
 const { getEsClient }       = require('../../config/elasticsearch');
 const { parsePagination }   = require('../../shared/utils/pagination');
+const { resolveActorContext, assertSameUserCollege, assertNotBlocked } = require('../../shared/utils/tenantGuard');
 
 const MATCH_SELECT_FIELDS =
-    'name profilePicture company designation industry skills careerInterests department location mentorshipAvailability graduationYear badges bio college yearsOfExperience mentorshipsCount studentsHelped rating createdAt';
+    'name profilePicture company designation industry skills careerInterests department location.city location.country mentorshipAvailability graduationYear badges bio college yearsOfExperience mentorshipsCount studentsHelped rating createdAt';
 
 const DIRECTORY_SELECT_FIELDS =
     'name profilePicture company designation industry skills location mentorshipAvailability graduationYear badges bio department college yearsOfExperience mentorshipsCount studentsHelped rating createdAt';
@@ -354,16 +355,33 @@ const getDirectory = async (requesterUser, query = {}) => {
     return { alumni, noCollege: false, page, total, totalPages: Math.max(1, Math.ceil(total / limit)) };
 };
 
-/** Get single alumni profile (excludes sensitive internal fields). */
-const getAlumniById = async (alumniId) => {
-    const alumni = await User.findById(alumniId)
-        .populate('college', 'name exampleFormat')
-        .select('-password -idProof -reports -blockedUsers');
+/** Get single verified alumni public profile (college-scoped and block-checked). */
+const getAlumniById = async (alumniId, requesterUser = null) => {
+    const [requester, alumni] = await Promise.all([
+        resolveActorContext(requesterUser),
+        User.findById(alumniId)
+            .populate('college', 'name exampleFormat')
+            .select(`${MATCH_SELECT_FIELDS} role verificationStatus isSuspended blockedUsers linkedin`)
+            .lean(),
+    ]);
 
     if (!alumni || alumni.role !== 'alumni' || alumni.isSuspended) {
         throw Object.assign(new Error('Alumni not found'), { statusCode: 404 });
     }
 
+    const isAdmin = requester?.role === 'admin';
+    const isSelf = requester?._id && requester._id.toString() === alumni._id.toString();
+
+    if (!isAdmin && !isSelf) {
+        if (alumni.verificationStatus !== 'Verified') {
+            throw Object.assign(new Error('Alumni not found'), { statusCode: 404 });
+        }
+        assertSameUserCollege(requester, alumni, 'Access restricted to alumni within your college');
+        assertNotBlocked(requester, alumni, 'Not authorized to view this alumni profile');
+    }
+
+    delete alumni.isSuspended;
+    delete alumni.blockedUsers;
     return alumni;
 };
 
