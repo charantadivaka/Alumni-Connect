@@ -74,17 +74,17 @@ const applyForJob = async (data, applicantUser) => {
 /** Get all applications submitted by the current user. */
 const getMyApplications = async (userId) => {
     return JobApplication.find({ applicant: userId })
-        .populate('job', 'title company location jobType isActive postedBy')
+        .populate('job', 'title company location jobType status postedBy')
         .populate('resume', 'name')
         .sort({ createdAt: -1 });
 };
 
-/** Get applications for a specific job (alumni who posted it only). */
+/** Get applications for a specific job (job owner alumni or admin). */
 const getJobApplications = async (jobId, requestingUser) => {
     const job = await Job.findById(jobId);
     if (!job) throw Object.assign(new Error('Job not found'), { statusCode: 404 });
 
-    if (job.postedBy.toString() !== requestingUser._id.toString() && requestingUser.role !== 'admin') {
+    if (job.postedBy?.toString() !== requestingUser._id.toString() && requestingUser.role !== 'admin') {
         throw Object.assign(new Error('Not authorized'), { statusCode: 403 });
     }
 
@@ -117,7 +117,7 @@ const updateApplicationStage = async (applicationId, stage, note, alumniUser) =>
     const app = await JobApplication.findById(applicationId).populate('job', 'title postedBy');
     if (!app) throw Object.assign(new Error('Application not found'), { statusCode: 404 });
 
-    if (app.job.postedBy.toString() !== alumniUser._id.toString()) {
+    if (app.job?.postedBy?.toString() !== alumniUser._id.toString()) {
         throw Object.assign(new Error('Not authorized'), { statusCode: 403 });
     }
 

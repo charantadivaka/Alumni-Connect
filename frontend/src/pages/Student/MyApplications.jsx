@@ -40,11 +40,15 @@ const MyApplications = () => {
   };
 
   const handleViewDetails = async (jobId) => {
+    if (!jobId) {
+      alert('This job posting is no longer available.');
+      return;
+    }
     try {
       const fullJob = await jobService.getById(jobId);
       setSelectedJob(fullJob);
     } catch (err) {
-      alert('Failed to load job details.');
+      alert(err.message || 'Failed to load job details.');
     }
   };
 
@@ -144,9 +148,10 @@ const MyApplications = () => {
                   <div style={{ display: 'flex', gap: '8px' }}>
                     <button 
                       className="btn btn-sm btn-outline"
-                      onClick={() => handleViewDetails(app.job._id)}
+                      disabled={!app.job?._id}
+                      onClick={() => handleViewDetails(app.job?._id)}
                     >
-                      View Details
+                      {app.job?._id ? 'View Details' : 'Job Removed'}
                     </button>
                     {!app.isWithdrawn && app.stage === 'Applied' && (
                       <button 
@@ -166,7 +171,7 @@ const MyApplications = () => {
 
         {/* Modal Overlay */}
         {selectedJob && (
-          <JobModal selectedJob={selectedJob} closeModal={() => setSelectedJob(null)} />
+          <JobModal selectedJob={selectedJob} readOnly closeModal={() => setSelectedJob(null)} />
         )}
       </main>
     </div>

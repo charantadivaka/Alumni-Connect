@@ -1,7 +1,28 @@
 'use strict';
 
+const jwt = require('jsonwebtoken');
 const jobService = require('./job.service');
+const User = require('../../models/User');
+const { jwt: jwtConfig } = require('../../shared/config');
 const { sendSuccess } = require('../../shared/utils/response');
+
+const resolveOptionalUser = async (req) => {
+    if (req.user) return req.user;
+    try {
+        let token;
+        if (req.headers?.authorization?.startsWith('Bearer ')) {
+            token = req.headers.authorization.split(' ')[1];
+        } else if (req.cookies?.jwt) {
+            token = req.cookies.jwt;
+        }
+        if (!token) return null;
+        const decoded = jwt.verify(token, jwtConfig.secret || process.env.JWT_SECRET);
+        if (decoded.purpose === 'socket') return null;
+        return await User.findById(decoded.id).select('_id role').lean();
+    } catch {
+        return null;
+    }
+};
 
 const getJobs = async (req, res, next) => {
     try {
@@ -14,7 +35,8 @@ const getJobs = async (req, res, next) => {
 
 const getJobById = async (req, res, next) => {
     try {
-        const job = await jobService.getJobById(req.params.id);
+        const optionalUser = await resolveOptionalUser(req);
+        const job = await jobService.getJobById(req.params.id, optionalUser);
         sendSuccess(res, job);
     } catch (err) {
         next(err);
@@ -60,7 +82,7 @@ const getMyJobs = async (req, res, next) => {
 const updateJobStatus = async (req, res, next) => {
     try {
         const { status } = req.body;
-        const job = await jobService.updateJobStatus(req.params.id, req.user._id, status);
+        const job = await jobService.updateJobStatus(req.params.id, req.user, status);
         sendSuccess(res, job, `Job status updated to ${job.status}`);
     } catch (err) {
         next(err);
@@ -69,7 +91,7 @@ const updateJobStatus = async (req, res, next) => {
 
 const duplicateJob = async (req, res, next) => {
     try {
-        const job = await jobService.duplicateJob(req.params.id, req.user._id);
+        const job = await jobService.duplicateJob(req.params.id, req.user);
         sendSuccess(res, job, 'Job duplicated successfully', 201);
     } catch (err) {
         next(err);

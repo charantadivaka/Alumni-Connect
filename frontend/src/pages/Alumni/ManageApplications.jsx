@@ -75,7 +75,7 @@ const ManageApplications = () => {
     });
 
     return result;
-  }, [applications, searchQuery, sortOrder]);
+  }, [applications, searchQuery, statusFilter, sortOrder]);
 
   return (
     <div className="dashboard-layout">

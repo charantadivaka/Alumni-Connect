@@ -7,12 +7,14 @@ const applyForJob = async (req, res, next) => {
     try {
         const { application, job } = await applicationService.applyForJob(req.body, req.user);
         
-        // Notifications are sent via event bus later, but for now we fallback to the service
-        const { sendNotification } = require('../../shared/services/notificationService');
-        await sendNotification(job.postedBy._id, 'job_application',
-            `${req.user.name} applied for your job: ${job.title}`,
-            `/alumni/applications/${job._id}`
-        );
+        if (job.postedBy?._id) {
+            // Notifications are sent via event bus later, but for now we fallback to the service
+            const { sendNotification } = require('../../shared/services/notificationService');
+            await sendNotification(job.postedBy._id, 'job_application',
+                `${req.user.name} applied for your job: ${job.title}`,
+                `/alumni/applications/${job._id}`
+            );
+        }
         
         sendSuccess(res, application, 'Application submitted successfully', 201);
     } catch (err) {

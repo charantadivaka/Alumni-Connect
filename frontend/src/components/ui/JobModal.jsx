@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { applicationService } from '../../services/jobService';
 
-export const JobModal = ({ selectedJob, closeModal }) => {
+export const JobModal = ({ selectedJob, closeModal, readOnly = false }) => {
   const { user } = useAuth();
   const [isApplyMode, setIsApplyMode] = useState(false);
   const [applying, setApplying] = useState(false);
@@ -171,10 +171,14 @@ export const JobModal = ({ selectedJob, closeModal }) => {
               )}
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <button className="btn btn-primary" onClick={() => setIsApplyMode(true)}>
-                Apply for this Job
-              </button>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', alignItems: 'center' }}>
+              {readOnly ? (
+                <span className="badge badge-success">✓ Already Applied</span>
+              ) : (
+                <button className="btn btn-primary" onClick={() => setIsApplyMode(true)}>
+                  Apply for this Job
+                </button>
+              )}
             </div>
           </div>
         ) : (

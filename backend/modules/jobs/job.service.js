@@ -9,6 +9,7 @@
 
 const Job = require('../../models/Job');
 const JobApplication = require('../../models/JobApplication');
+const Bookmark = require('../../models/Bookmark');
 const { invalidatePattern } = require('../../config/redis');
 const { escapeRegex }       = require('../../shared/utils/escapeRegex');
 const { getEsClient }       = require('../../config/elasticsearch');
@@ -74,22 +75,29 @@ const getAllJobs = async (query) => {
     if (query.search && esClient) {
         let jobIds = null;
         try {
+            const mustClauses = [
+                { match: { status: 'Active' } },
+                {
+                    multi_match: {
+                        query: query.search,
+                        fields: ['title^3', 'company^2', 'location', 'description'],
+                        fuzziness: 'AUTO',
+                        operator: 'or'
+                    }
+                }
+            ];
+            const filterClauses = [];
+            if (query.type) filterClauses.push({ term: { jobType: query.type } });
+            if (query.location) filterClauses.push({ match: { location: query.location } });
+            if (query.skill) filterClauses.push({ match: { skills: query.skill } });
+
             const { hits } = await esClient.search({
                 index: 'jobs',
                 body: {
                     query: {
                         bool: {
-                            must: [
-                                { match: { status: 'Active' } },
-                                {
-                                    multi_match: {
-                                        query: query.search,
-                                        fields: ['title^3', 'company^2', 'location', 'description'],
-                                        fuzziness: 'AUTO',
-                                        operator: 'or'
-                                    }
-                                }
-                            ]
+                            must: mustClauses,
+                            ...(filterClauses.length > 0 && { filter: filterClauses }),
                         }
                     },
                     _source: false,
@@ -122,12 +130,26 @@ const getAllJobs = async (query) => {
     return { jobs, total, page, totalPages: Math.max(1, Math.ceil(total / limit)) };
 };
 
-/** Fetch a single active job by ID (hides moderation reports). */
-const getJobById = async (id) => {
-    const job = await Job.findOne({ _id: id, status: 'Active' })
+/** Fetch a single job by ID (Active is public; Paused/Closed accessible to applicant, poster, or admin). */
+const getJobById = async (id, requestingUser = null) => {
+    const job = await Job.findById(id)
         .select('-reports')
         .populate('postedBy', 'name company designation profilePicture linkedin');
     if (!job) throw Object.assign(new Error('Job not found'), { statusCode: 404 });
+
+    if (job.status !== 'Active') {
+        const reqUserId = requestingUser?._id?.toString();
+        const isAdmin = requestingUser?.role === 'admin';
+        const isOwner = Boolean(reqUserId && job.postedBy?._id?.toString() === reqUserId);
+        let isApplicant = false;
+        if (!isAdmin && !isOwner && reqUserId) {
+            isApplicant = Boolean(await JobApplication.exists({ job: id, applicant: reqUserId }));
+        }
+        if (!isAdmin && !isOwner && !isApplicant) {
+            throw Object.assign(new Error('Job not found'), { statusCode: 404 });
+        }
+    }
+
     return job;
 };
 
@@ -163,7 +185,7 @@ const updateJob = async (jobId, data, user) => {
     if (!job) throw Object.assign(new Error('Job not found'), { statusCode: 404 });
 
     // Allow admin to edit any job (e.g. for moderation); otherwise only owner can update
-    if (job.postedBy.toString() !== user._id.toString() && user.role !== 'admin') {
+    if (job.postedBy?.toString() !== user._id.toString() && user.role !== 'admin') {
         throw Object.assign(new Error('Not authorized'), { statusCode: 403 });
     }
 
@@ -199,17 +221,21 @@ const updateJob = async (jobId, data, user) => {
     return updated;
 };
 
-/** Delete a job — owner or admin only. */
+/** Delete a job — owner or admin only; cascades applications & bookmarks. */
 const deleteJob = async (jobId, user) => {
     const job = await Job.findById(jobId);
     if (!job) throw Object.assign(new Error('Job not found'), { statusCode: 404 });
 
-    const isOwner = job.postedBy.toString() === user._id.toString();
+    const isOwner = job.postedBy?.toString() === user._id.toString();
     if (!isOwner && user.role !== 'admin') {
         throw Object.assign(new Error('Not authorized'), { statusCode: 403 });
     }
 
     await job.deleteOne();
+    await Promise.all([
+        JobApplication.deleteMany({ job: jobId }),
+        Bookmark.deleteMany({ refId: jobId, refModel: 'Job' }),
+    ]);
     await invalidatePattern(JOB_CACHE_PATTERN);
 };
 
@@ -231,11 +257,14 @@ const getMyJobs = async (userId) => {
     }));
 };
 
-/** Duplicate an existing job. */
-const duplicateJob = async (jobId, userId) => {
+/** Duplicate an existing job (owner or admin). Strips moderation reports. */
+const duplicateJob = async (jobId, actorOrId) => {
+    const userId = actorOrId?._id ? actorOrId._id.toString() : String(actorOrId);
+    const isAdmin = actorOrId?.role === 'admin';
+
     const original = await Job.findById(jobId).lean();
     if (!original) throw Object.assign(new Error('Job not found'), { statusCode: 404 });
-    if (original.postedBy.toString() !== userId.toString()) {
+    if (original.postedBy?.toString() !== userId && !isAdmin) {
         throw Object.assign(new Error('Not authorized'), { statusCode: 403 });
     }
 
@@ -243,7 +272,11 @@ const duplicateJob = async (jobId, userId) => {
     delete original.createdAt;
     delete original.updatedAt;
     delete original.__v;
-    
+    delete original.reports;
+
+    if (isAdmin && !original.postedBy) {
+        original.postedBy = userId;
+    }
     original.title = `${original.title} (Copy)`;
     original.status = 'Paused'; // Default duplicated jobs to Paused so they aren't immediately live
 
@@ -252,8 +285,11 @@ const duplicateJob = async (jobId, userId) => {
     return duplicated;
 };
 
-/** Update a job's status. */
-const updateJobStatus = async (jobId, userId, newStatus) => {
+/** Update a job's status (owner or admin). */
+const updateJobStatus = async (jobId, actorOrId, newStatus) => {
+    const userId = actorOrId?._id ? actorOrId._id.toString() : String(actorOrId);
+    const isAdmin = actorOrId?.role === 'admin';
+
     const validStatuses = ['Active', 'Paused', 'Closed', 'Scheduled'];
     if (!validStatuses.includes(newStatus)) {
         throw Object.assign(new Error('Invalid status'), { statusCode: 400 });
@@ -262,7 +298,7 @@ const updateJobStatus = async (jobId, userId, newStatus) => {
     const job = await Job.findById(jobId);
     if (!job) throw Object.assign(new Error('Job not found'), { statusCode: 404 });
 
-    if (job.postedBy.toString() !== userId.toString()) {
+    if (job.postedBy?.toString() !== userId && !isAdmin) {
         throw Object.assign(new Error('Not authorized'), { statusCode: 403 });
     }
 

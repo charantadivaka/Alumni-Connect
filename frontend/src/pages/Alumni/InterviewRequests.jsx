@@ -100,9 +100,10 @@ const InterviewRequests = () => {
   const displayed = rawDisplayed.filter(i => {
     if (!searchQuery) return true;
     const q = searchQuery.toLowerCase();
-    const topicMatch = i.topic?.toLowerCase().includes(q);
+    const roleMatch = i.targetRole?.toLowerCase().includes(q);
+    const typeMatch = i.interviewType?.toLowerCase().includes(q);
     const studentMatch = i.student?.name?.toLowerCase().includes(q);
-    return topicMatch || studentMatch;
+    return roleMatch || typeMatch || studentMatch;
   });
 
   return (
@@ -120,7 +121,7 @@ const InterviewRequests = () => {
           <input
             type="text"
             className="form-input"
-            placeholder="Search by topic or student name..."
+            placeholder="Search by target role, interview type, or student..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             style={{ width: '100%', maxWidth: '400px' }}

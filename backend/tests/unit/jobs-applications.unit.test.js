@@ -1,0 +1,160 @@
+'use strict';
+
+jest.mock('../../models/Job');
+jest.mock('../../models/JobApplication');
+jest.mock('../../models/Bookmark');
+jest.mock('../../models/Resume');
+jest.mock('../../config/redis', () => ({
+    invalidatePattern: jest.fn().mockResolvedValue(null),
+    cacheMiddleware: () => (req, res, next) => next(),
+}));
+jest.mock('../../shared/services/searchSync', () => ({
+    syncToElasticsearch: jest.fn().mockResolvedValue(true),
+}));
+const mockEsSearch = jest.fn();
+jest.mock('../../config/elasticsearch', () => ({
+    getEsClient: () => ({ search: mockEsSearch }),
+}));
+jest.mock('../../shared/services/notificationService', () => ({
+    sendNotification: jest.fn().mockResolvedValue(null),
+}));
+
+const Job = require('../../models/Job');
+const JobApplication = require('../../models/JobApplication');
+const Bookmark = require('../../models/Bookmark');
+const jobService = require('../../modules/jobs/job.service');
+const applicationService = require('../../modules/jobs/application.service');
+const applicationController = require('../../modules/jobs/application.controller');
+const applicationRoutes = require('../../modules/jobs/application.routes');
+const { sendNotification } = require('../../shared/services/notificationService');
+
+describe('Task 2.2 Jobs & Applications Reliability Unit Suite (HIGH-12)', () => {
+    beforeEach(() => {
+        jest.clearAllMocks();
+    });
+
+    it('applyForJob controller handles jobs whose postedBy user was deleted without throwing 500', async () => {
+        Job.findById.mockReturnValue({
+            populate: jest.fn().mockResolvedValue({
+                _id: 'job1',
+                title: 'Backend Engineer',
+                status: 'Active',
+                postedBy: null,
+            }),
+        });
+        JobApplication.findOne.mockResolvedValue(null);
+        JobApplication.create.mockResolvedValue({ _id: 'app1', job: 'job1', applicant: 'stu1' });
+
+        const req = { body: { jobId: 'job1' }, user: { _id: 'stu1', name: 'Student One' } };
+        const res = { status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis() };
+        const next = jest.fn();
+
+        await applicationController.applyForJob(req, res, next);
+        expect(next).not.toHaveBeenCalled();
+        expect(sendNotification).not.toHaveBeenCalled();
+        expect(res.status).toHaveBeenCalledWith(201);
+    });
+
+    it('getMyApplications populates Job status instead of nonexistent isActive field', async () => {
+        const secondPopulate = jest.fn().mockReturnValue({
+            sort: jest.fn().mockResolvedValue([]),
+        });
+        const firstPopulate = jest.fn().mockReturnValue({ populate: secondPopulate });
+        JobApplication.find.mockReturnValue({ populate: firstPopulate });
+
+        await applicationService.getMyApplications('stu1');
+        expect(firstPopulate).toHaveBeenCalledWith('job', 'title company location jobType status postedBy');
+    });
+
+    it('getJobApplications route grants both alumni and admin access', () => {
+        const layer = applicationRoutes.stack.find((l) => l.route?.path === '/job/:jobId');
+        expect(layer).toBeTruthy();
+        expect(layer.route.stack.length).toBeGreaterThanOrEqual(2);
+    });
+
+    it('duplicateJob & updateJobStatus allow admin and duplicateJob strips reports array', async () => {
+        const originalJob = {
+            _id: 'j1',
+            title: 'SWE',
+            postedBy: 'alum1',
+            reports: [{ reportedBy: 'u2', reason: 'spam' }],
+            createdAt: new Date(),
+            updatedAt: new Date(),
+            __v: 0,
+        };
+        Job.findById.mockReturnValueOnce({ lean: jest.fn().mockResolvedValue({ ...originalJob }) });
+        Job.create.mockImplementation(async (doc) => ({ _id: 'j2', ...doc }));
+
+        const dup = await jobService.duplicateJob('j1', { _id: 'admin1', role: 'admin' });
+        expect(dup.reports).toBeUndefined();
+        expect(dup.status).toBe('Paused');
+        expect(dup.title).toBe('SWE (Copy)');
+
+        const saveMock = jest.fn().mockResolvedValue(true);
+        Job.findById.mockResolvedValueOnce({ _id: 'j1', postedBy: 'alum1', status: 'Active', save: saveMock });
+        const updated = await jobService.updateJobStatus('j1', { _id: 'admin1', role: 'admin' }, 'Closed');
+        expect(updated.status).toBe('Closed');
+        expect(saveMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('deleteJob cascades deletions to JobApplication and Bookmark', async () => {
+        const deleteOneMock = jest.fn().mockResolvedValue(true);
+        Job.findById.mockResolvedValue({ _id: 'jobDel', postedBy: 'alum1', deleteOne: deleteOneMock });
+        JobApplication.deleteMany.mockResolvedValue({ deletedCount: 2 });
+        Bookmark.deleteMany.mockResolvedValue({ deletedCount: 1 });
+
+        await jobService.deleteJob('jobDel', { _id: 'alum1', role: 'alumni' });
+        expect(deleteOneMock).toHaveBeenCalledTimes(1);
+        expect(JobApplication.deleteMany).toHaveBeenCalledWith({ job: 'jobDel' });
+        expect(Bookmark.deleteMany).toHaveBeenCalledWith({ refId: 'jobDel', refModel: 'Job' });
+    });
+
+    it('getAllJobs pushes type/location/skill filters into Elasticsearch query before 500-hit limit', async () => {
+        mockEsSearch.mockResolvedValue({ hits: { hits: [] } });
+        Job.countDocuments.mockResolvedValue(0);
+        Job.find.mockReturnValue({
+            populate: jest.fn().mockReturnValue({
+                sort: jest.fn().mockReturnValue({
+                    skip: jest.fn().mockReturnValue({
+                        limit: jest.fn().mockResolvedValue([]),
+                    }),
+                }),
+            }),
+        });
+
+        await jobService.getAllJobs({ search: 'react', type: 'Internship', location: 'Remote', skill: 'JS' });
+        expect(mockEsSearch).toHaveBeenCalledWith(
+            expect.objectContaining({
+                index: 'jobs',
+                body: expect.objectContaining({
+                    query: {
+                        bool: expect.objectContaining({
+                            filter: [
+                                { term: { jobType: 'Internship' } },
+                                { match: { location: 'Remote' } },
+                                { match: { skills: 'JS' } },
+                            ],
+                        }),
+                    },
+                }),
+            })
+        );
+    });
+
+    it('getJobById allows applicant to view Paused job while blocking non-applicants with 404', async () => {
+        Job.findById.mockReturnValue({
+            select: jest.fn().mockReturnValue({
+                populate: jest.fn().mockResolvedValue({ _id: 'jPaused', status: 'Paused', postedBy: { _id: 'alum1' } }),
+            }),
+        });
+
+        JobApplication.exists.mockResolvedValueOnce({ _id: 'app1' });
+        const forApplicant = await jobService.getJobById('jPaused', { _id: 'stu1', role: 'student' });
+        expect(forApplicant._id).toBe('jPaused');
+
+        JobApplication.exists.mockResolvedValueOnce(null);
+        await expect(jobService.getJobById('jPaused', { _id: 'stu2', role: 'student' })).rejects.toMatchObject({
+            statusCode: 404,
+        });
+    });
+});

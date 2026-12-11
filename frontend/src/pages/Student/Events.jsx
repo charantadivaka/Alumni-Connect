@@ -7,9 +7,13 @@ import { useDebounce } from '../../hooks/useDebounce';
 import '../../styles/Student/Events.css';
 
 const CATEGORIES = ['Hackathon', 'Workshop', 'Webinar', 'Networking', 'Career Fair', 'Seminar', 'Tech Talk', 'Coding Contest', 'Other'];
+const STUDENT_CREATE_CATEGORIES = ['Hackathon', 'Coding Contest', 'Workshop', 'Other'];
+const ALUMNI_CREATE_CATEGORIES = ['Webinar', 'Career Fair', 'Networking', 'Seminar', 'Tech Talk', 'Workshop', 'Other'];
 
 const StudentEvents = () => {
   const { user } = useAuth();
+  const createCategories = user?.role === 'alumni' ? ALUMNI_CREATE_CATEGORIES : STUDENT_CREATE_CATEGORIES;
+  const defaultCategory = createCategories[0];
   
   // Data state
   const [events, setEvents] = useState([]);
@@ -33,7 +37,7 @@ const StudentEvents = () => {
   const [showForm, setShowForm] = useState(false);
   const [creating, setCreating] = useState(false);
   const [editingEvent, setEditingEvent] = useState(null);
-  const [form, setForm] = useState({ title: '', description: '', category: 'Hackathon', date: '', location: 'Online', link: '' });
+  const [form, setForm] = useState({ title: '', description: '', category: defaultCategory, date: '', location: 'Online', link: '' });
 
   const fetchEvents = useCallback(async (pageNum = 1, append = false) => {
     try {
@@ -84,7 +88,7 @@ const StudentEvents = () => {
   const handleChange = (e) => setForm(prev => ({ ...prev, [e.target.name]: e.target.value }));
 
   const openCreateForm = () => {
-    setForm({ title: '', description: '', category: 'Hackathon', date: '', location: 'Online', link: '' });
+    setForm({ title: '', description: '', category: defaultCategory, date: '', location: 'Online', link: '' });
     setEditingEvent(null);
     setShowForm(true);
   };
@@ -140,7 +144,7 @@ const StudentEvents = () => {
   const handleCancelEvent = async (id) => {
     if (!window.confirm('Mark this event as Cancelled? Students will be notified.')) return;
     try {
-      const updated = await eventService.update(id, { status: 'Cancelled' });
+      await eventService.update(id, { status: 'Cancelled' });
       setEvents(prev => prev.map(ev => ev._id === id ? { ...ev, status: 'Cancelled' } : ev));
     } catch (err) {
       alert(err.message || 'Failed to cancel event.');
@@ -157,7 +161,7 @@ const StudentEvents = () => {
         else next.add(eventId);
         return next;
       });
-    } catch (err) {
+    } catch {
       alert('Failed to toggle bookmark');
     }
   };
@@ -170,7 +174,7 @@ const StudentEvents = () => {
         if (ev._id !== eventId) return ev;
         const rsvps = res.rsvped
           ? [...(ev.rsvps || []), user._id]
-          : (ev.rsvps || []).filter(id => id !== user._id);
+          : (ev.rsvps || []).filter(id => (id?._id || id) !== user._id);
         return { ...ev, rsvps };
       }));
     } catch (err) {
@@ -260,7 +264,7 @@ const StudentEvents = () => {
                 <div className="form-group">
                   <label className="form-label">Category</label>
                   <select name="category" className="form-input" value={form.category} onChange={handleChange}>
-                    {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+                    {createCategories.map(c => <option key={c} value={c}>{c}</option>)}
                   </select>
                 </div>
               </div>
@@ -298,7 +302,7 @@ const StudentEvents = () => {
           <div style={{ textAlign: 'center', padding: 40 }}><span className="spinner" /> Loading events...</div>
         ) : events.length === 0 ? (
           <div className="card" style={{ textAlign: 'center', padding: 40 }}>
-            <span style={{ fontSize: '2rem' }}>??</span>
+            <span style={{ fontSize: '2rem' }}>📅</span>
             <h3>No Events Found</h3>
             <p className="text-muted">Try adjusting your filters or check back later!</p>
           </div>
@@ -320,7 +324,7 @@ const StudentEvents = () => {
                       style={{ position: 'absolute', top: 15, right: 45, background: 'none', border: 'none', fontSize: '1.2rem', cursor: 'pointer' }}
                       title={bookmarks.has(ev._id) ? "Remove Bookmark" : "Save Event"}
                     >
-                      {bookmarks.has(ev._id) ? '??' : '??'}
+                      {bookmarks.has(ev._id) ? '🔖' : '🤍'}
                     </button>
                     {!isOwner && (
                       <button 
