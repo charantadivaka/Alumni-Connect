@@ -39,6 +39,8 @@ describe('Razorpay Webhook & Signature Verification Unit Suite', () => {
                     entity: {
                         id: 'pay_wh_1',
                         order_id: 'order_wh_1',
+                        amount: 5000000,
+                        currency: 'INR',
                         status: 'captured',
                     },
                 },
@@ -54,6 +56,8 @@ describe('Razorpay Webhook & Signature Verification Unit Suite', () => {
         PaymentOrder.findOneAndUpdate.mockResolvedValue({
             _id: 'po_wh_1',
             orderId: 'order_wh_1',
+            amount: 5000000,
+            currency: 'INR',
             status: 'processing',
             collegeData: {
                 collegeName: 'Webhook Institute',
@@ -143,5 +147,24 @@ describe('Razorpay Webhook & Signature Verification Unit Suite', () => {
                 data: { handled: false, event: 'refund.created' },
             })
         );
+    });
+
+    it('rejects webhooks with insufficient amount, non-INR currency, or non-captured status (HIGH-09)', async () => {
+        const cases = [
+            { id: 'p1', order_id: 'o1', amount: 1000, currency: 'INR', status: 'captured' },
+            { id: 'p2', order_id: 'o2', amount: 5000000, currency: 'USD', status: 'captured' },
+            { id: 'p3', order_id: 'o3', amount: 5000000, currency: 'INR', status: 'authorized' },
+        ];
+
+        for (const entity of cases) {
+            const raw = Buffer.from(JSON.stringify({
+                event: 'payment.captured',
+                payload: { payment: { entity } },
+            }));
+            await expect(
+                paymentService.handleWebhookEvent(raw, signWebhook(raw))
+            ).rejects.toMatchObject({ statusCode: 400 });
+        }
+        expect(College.create).not.toHaveBeenCalled();
     });
 });

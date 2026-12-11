@@ -9,6 +9,6 @@ const paymentLimiter = createPaymentLimiter();
 
 router.post('/create-order', paymentLimiter, paymentController.createOrder);
 router.post('/verify', paymentController.verifyPayment);
-router.post('/webhook', express.raw({ type: 'application/json' }), paymentController.handleWebhook);
+// Note: POST /api/payments/webhook is mounted directly in server.js before express.json() for raw body HMAC verification
 
 module.exports = router;

@@ -67,7 +67,13 @@ const getCollegeFeeStatus = async (req, res, next) => {
         if (!name || !name.trim()) return sendError(res, 'BAD_REQUEST', 'College name is required.', 400);
         
         const result = await collegeService.getCollegeFeeStatus(name);
-        if (!result.found) return res.status(404).json(result);
+        if (!result.found) {
+            return res.status(404).json({
+                ...result,
+                success: false,
+                message: 'No registered college found with that name.',
+            });
+        }
         
         sendSuccess(res, result);
     } catch (err) {

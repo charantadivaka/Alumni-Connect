@@ -98,6 +98,8 @@ describe('PaymentOrder & Idempotent College Provisioning Unit Suite', () => {
         PaymentOrder.findOneAndUpdate.mockResolvedValue({
             _id: 'po_1',
             orderId: 'order_fresh',
+            amount: 5000000,
+            currency: 'INR',
             status: 'processing',
             collegeData: {
                 collegeName: 'Stanford Test',
@@ -142,6 +144,55 @@ describe('PaymentOrder & Idempotent College Provisioning Unit Suite', () => {
                     collegeId: 'col_new',
                 }),
             })
+        );
+    });
+
+    it('createOrder blocks concurrent in-progress orders and verify rejects missing order or underpaid amount (HIGH-09, MED-08)', async () => {
+        College.findOne.mockResolvedValue(null);
+        PaymentOrder.findOne.mockResolvedValueOnce({ orderId: 'order_active', status: 'created' });
+
+        await expect(
+            paymentService.createOrder({
+                collegeName: 'MIT Test',
+                rollNumberPattern: '^21CS\\d{3}$',
+                exampleFormat: '21CS001',
+            })
+        ).rejects.toMatchObject({ statusCode: 409 });
+
+        // Missing PaymentOrder must fail even if client sends fallback college fields in body
+        PaymentOrder.findOneAndUpdate.mockResolvedValueOnce(null);
+        PaymentOrder.findOne.mockResolvedValueOnce(null);
+        const sigMissing = signPayment('order_missing', 'pay_missing');
+        await expect(
+            paymentService.verifyPaymentAndRegister({
+                razorpay_order_id: 'order_missing',
+                razorpay_payment_id: 'pay_missing',
+                razorpay_signature: sigMissing,
+                collegeName: 'Spoofed College',
+                rollNumberPattern: '^SP\\d{3}$',
+                exampleFormat: 'SP001',
+            })
+        ).rejects.toMatchObject({ statusCode: 404 });
+
+        // Underpaid stored PaymentOrder must fail and mark order failed
+        PaymentOrder.findOneAndUpdate.mockResolvedValueOnce({
+            _id: 'po_low',
+            orderId: 'order_low',
+            amount: 100,
+            currency: 'INR',
+            collegeData: { collegeName: 'Low Fee', rollNumberPattern: '^LF\\d+$', exampleFormat: 'LF1' },
+        });
+        const sigLow = signPayment('order_low', 'pay_low');
+        await expect(
+            paymentService.verifyPaymentAndRegister({
+                razorpay_order_id: 'order_low',
+                razorpay_payment_id: 'pay_low',
+                razorpay_signature: sigLow,
+            })
+        ).rejects.toMatchObject({ statusCode: 400 });
+        expect(PaymentOrder.updateOne).toHaveBeenCalledWith(
+            { _id: 'po_low' },
+            expect.objectContaining({ $set: expect.objectContaining({ status: 'failed' }) })
         );
     });
 });

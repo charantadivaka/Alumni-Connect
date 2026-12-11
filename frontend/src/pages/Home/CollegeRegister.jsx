@@ -173,7 +173,7 @@ const FeeStatusChecker = () => {
             <div className="cs-detail-row">
               <span className="cs-detail-key">📅 Access Valid Until</span>
               <span className={`cs-detail-val cs-expiry-date ${result.isExpired ? 'cs-val--expired' : 'cs-val--active'}`}>
-                {result.feePaidUntil ? formatDate(result.feePaidUntil) : '—'}
+                {(result.subscriptionExpiry || result.feePaidUntil) ? formatDate(result.subscriptionExpiry || result.feePaidUntil) : '—'}
               </span>
             </div>
             <div className="cs-detail-row">
@@ -184,9 +184,14 @@ const FeeStatusChecker = () => {
             </div>
             <div className="cs-detail-row">
               <span className="cs-detail-key">💳 Fee Paid</span>
-              <span className={`cs-detail-val ${result.feesPaid ? 'cs-val--paid' : 'cs-val--unpaid'}`}>
-                {result.feesPaid ? '✓ Yes' : '✗ No'}
-              </span>
+              {(() => {
+                const isPaid = result.feesPaid ?? (result.subscriptionStatus === 'Active');
+                return (
+                  <span className={`cs-detail-val ${isPaid ? 'cs-val--paid' : 'cs-val--unpaid'}`}>
+                    {isPaid ? '✓ Yes' : '✗ No'}
+                  </span>
+                );
+              })()}
             </div>
           </div>
 
@@ -284,7 +289,11 @@ const CollegeRegister = () => {
               exampleFormat: form.exampleFormat, patternDescription: form.patternDescription,
               registrantEmail: form.registrantEmail,
             });
-            setSuccess({ collegeName: verifyData.college.name, feePaidUntil: verifyData.college.feePaidUntil, paymentId: response.razorpay_payment_id });
+            setSuccess({
+              collegeName: verifyData?.name || verifyData?.college?.name || form.collegeName.trim(),
+              feePaidUntil: verifyData?.feePaidUntil || verifyData?.college?.feePaidUntil || null,
+              paymentId: response.razorpay_payment_id,
+            });
             setStep(3);
           } catch (e) {
             setError(e.message || 'Payment verified but college registration failed. Contact support.');
@@ -453,9 +462,8 @@ const CollegeRegister = () => {
                   </div>
                   <div className="cr-fee-box">
                     <div className="cr-fee-row"><span>Annual Platform Fee</span><span>₹50,000</span></div>
-                    <div className="cr-fee-row cr-fee-row--gst"><span>GST (18%)</span><span>₹9,000</span></div>
                     <div className="cr-fee-divider" />
-                    <div className="cr-fee-row cr-fee-total"><span>Total</span><span className="text-gradient">₹59,000</span></div>
+                    <div className="cr-fee-row cr-fee-total"><span>Total Payable</span><span className="text-gradient">₹50,000</span></div>
                     <p className="cr-fee-note">
                       ✦ Your college will be active for 12 months from the date of payment.<br />
                       ✦ Powered by Razorpay — supports UPI, cards, net banking & more.
@@ -466,7 +474,7 @@ const CollegeRegister = () => {
                     <button className="btn btn-ghost" onClick={() => setStep(1)} disabled={loading}>← Edit Details</button>
                     <button id="cr-pay-btn" className={`btn btn-primary cr-pay-btn ${loading ? 'cr-pay-loading' : ''}`}
                       onClick={handlePayment} disabled={loading}>
-                      {loading ? <><span className="spinner spinner-sm" />  Processing…</> : <>💳 Pay ₹59,000 & Register</>}
+                      {loading ? <><span className="spinner spinner-sm" />  Processing…</> : <>💳 Pay ₹50,000 & Register</>}
                     </button>
                   </div>
                 </div>
