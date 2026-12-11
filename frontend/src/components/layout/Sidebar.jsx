@@ -1,8 +1,9 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useSocket } from '../../context/SocketContext';
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useContext } from 'react';
 import { notificationService, messageService } from '../../services/messageService';
+import { HubShellContext } from './HubShellContext';
 import './Sidebar.css';
 
 /* ── Student top-level nav items ──────────────────────────────────────── */
@@ -37,6 +38,12 @@ const adminLinks = [
 const MOBILE_BREAKPOINT = 768;
 
 export const Sidebar = ({ defaultOpen = true }) => {
+  const insideHub = useContext(HubShellContext);
+  if (insideHub) return null;
+  return <SidebarInner defaultOpen={defaultOpen} />;
+};
+
+const SidebarInner = ({ defaultOpen = true }) => {
   const { user, logout } = useAuth();
   const socketCtx = useSocket();
   const socket = socketCtx?.socket;

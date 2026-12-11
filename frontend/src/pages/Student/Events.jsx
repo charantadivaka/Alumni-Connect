@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Sidebar } from '../../components/layout/Sidebar';
 import { useAuth } from '../../context/AuthContext';
 import { eventService } from '../../services/eventService';
@@ -12,6 +13,8 @@ const ALUMNI_CREATE_CATEGORIES = ['Webinar', 'Career Fair', 'Networking', 'Semin
 
 const StudentEvents = () => {
   const { user } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
   const createCategories = user?.role === 'alumni' ? ALUMNI_CREATE_CATEGORIES : STUDENT_CREATE_CATEGORIES;
   const defaultCategory = createCategories[0];
   
@@ -78,6 +81,22 @@ const StudentEvents = () => {
     setPage(1);
     fetchEvents(1, false);
   }, [fetchEvents]);
+
+  useEffect(() => {
+    if (loading || events.length === 0) return;
+    const params = new URLSearchParams(location.search);
+    const eventId = params.get('eventId');
+    if (!eventId) return;
+    const timer = setTimeout(() => {
+      const el = document.getElementById(`event-${eventId}`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        params.delete('eventId');
+        navigate({ search: params.toString() }, { replace: true });
+      }
+    }, 100);
+    return () => clearTimeout(timer);
+  }, [loading, events, location.search, navigate]);
 
   const handleLoadMore = () => {
     const nextPage = page + 1;
@@ -318,7 +337,7 @@ const StudentEvents = () => {
                 const isOwner = ev.createdBy?._id === user._id || ev.createdBy === user._id;
 
                 return (
-                  <div key={ev._id} className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12, position: 'relative', opacity: isCancelled ? 0.7 : 1 }}>
+                  <div id={`event-${ev._id}`} key={ev._id} className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12, position: 'relative', opacity: isCancelled ? 0.7 : 1 }}>
                     <button 
                       onClick={(e) => handleToggleBookmark(e, ev._id)}
                       style={{ position: 'absolute', top: 15, right: 45, background: 'none', border: 'none', fontSize: '1.2rem', cursor: 'pointer' }}

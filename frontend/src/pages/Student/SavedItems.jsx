@@ -1,37 +1,31 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Sidebar } from '../../components/layout/Sidebar';
+import { useAuth } from '../../context/AuthContext';
 import { bookmarkService } from '../../services/otherServices';
 import { JobModal } from '../../components/ui/JobModal';
 import '../../styles/Student/SavedItems.css';
 
-const TABS = ['All', 'Opportunities', 'Community', 'Career', 'Applications'];
+const TABS = ['All', 'Jobs', 'Community', 'People'];
 
 const MODEL_TO_TAB = {
-  Job: 'Opportunities',
-  Referral: 'Opportunities',
+  Job: 'Jobs',
   Story: 'Community',
   Forum: 'Community',
   Event: 'Community',
-  Mentorship: 'Career',
-  MockInterview: 'Career',
-  Resume: 'Career',
-  Application: 'Applications'
+  User: 'People',
 };
 
 const MODEL_LABELS = {
-  Job:          { icon: '💼', label: 'Job' },
-  Application:  { icon: '📋', label: 'Application' },
-  Mentorship:   { icon: '🎓', label: 'Mentorship' },
-  MockInterview:{ icon: '🎤', label: 'Mock Interview' },
-  Referral:     { icon: '🤝', label: 'Referral' },
-  Resume:       { icon: '📄', label: 'Resume' },
-  Event:        { icon: '📅', label: 'Event' },
-  Forum:        { icon: '🗣️', label: 'Forum Post' },
-  Story:        { icon: '✨', label: 'Story' },
+  Job:   { icon: '💼', label: 'Job' },
+  User:  { icon: '👤', label: 'Profile' },
+  Event: { icon: '📅', label: 'Event' },
+  Forum: { icon: '🗣️', label: 'Forum Post' },
+  Story: { icon: '✨', label: 'Story' },
 };
 
 const SavedItems = () => {
+  const { user } = useAuth();
   const navigate = useNavigate();
   const [bookmarks, setBookmarks] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -108,14 +102,15 @@ const SavedItems = () => {
 
   const renderQuickActions = (bm) => {
     const { refModel, details: d, refId } = bm;
-    
+    const basePath = user?.role === 'alumni' ? '/alumni' : '/student';
+
     switch (refModel) {
       case 'Job':
         return (
           <>
             <button className="btn btn-outline btn-sm" onClick={(e) => { e.stopPropagation(); setSelectedJob(d); }}>View Job</button>
-            {d.applyLink && (
-              <a href={d.applyLink} target="_blank" rel="noreferrer" className="btn btn-primary btn-sm" onClick={e => e.stopPropagation()}>
+            {d.applicationLink && (
+              <a href={d.applicationLink} target="_blank" rel="noreferrer" className="btn btn-primary btn-sm" onClick={e => e.stopPropagation()}>
                 Apply
               </a>
             )}
@@ -123,51 +118,43 @@ const SavedItems = () => {
         );
       case 'Story':
         return (
-          <button className="btn btn-outline btn-sm" onClick={(e) => { e.stopPropagation(); navigate(`../community?tab=stories&storyId=${refId}`); }}>
+          <button className="btn btn-outline btn-sm" onClick={(e) => { e.stopPropagation(); navigate(`${basePath}/community?tab=stories&storyId=${refId}`); }}>
             Read Story
           </button>
         );
       case 'Forum':
         return (
-          <button className="btn btn-outline btn-sm" onClick={(e) => { e.stopPropagation(); navigate(`../community?tab=forum&postId=${refId}`); }}>
+          <button className="btn btn-outline btn-sm" onClick={(e) => { e.stopPropagation(); navigate(`${basePath}/community?tab=forum&postId=${refId}`); }}>
             View Post
           </button>
         );
       case 'Event':
         return (
           <>
-            <button className="btn btn-outline btn-sm" onClick={(e) => { e.stopPropagation(); navigate(`../community?tab=events&eventId=${refId}`); }}>
+            <button className="btn btn-outline btn-sm" onClick={(e) => { e.stopPropagation(); navigate(`${basePath}/community?tab=events&eventId=${refId}`); }}>
               View Event
             </button>
-            {d.registrationLink && (
-              <a href={d.registrationLink} target="_blank" rel="noreferrer" className="btn btn-primary btn-sm" onClick={e => e.stopPropagation()}>
+            {d.link && (
+              <a href={d.link} target="_blank" rel="noreferrer" className="btn btn-primary btn-sm" onClick={e => e.stopPropagation()}>
                 Register
               </a>
             )}
           </>
         );
-      case 'Referral':
-      case 'Mentorship':
-      case 'MockInterview':
-      case 'Resume': {
-        const userId = d.author?._id || d.provider?._id || d.user?._id || d._id;
+      case 'User': {
+        const targetId = d._id || refId;
+        const profilePath = d.role === 'student' ? `${basePath}/student/${targetId}` : `${basePath}/alumni/${targetId}`;
         return (
           <>
-            <button className="btn btn-outline btn-sm" onClick={(e) => { e.stopPropagation(); if(userId) navigate(`../alumni/${userId}`); }}>
+            <button className="btn btn-outline btn-sm" onClick={(e) => { e.stopPropagation(); if (targetId) navigate(profilePath); }}>
               View Profile
             </button>
-            <button className="btn btn-primary btn-sm" onClick={(e) => { e.stopPropagation(); navigate(`../messages`); }}>
+            <button className="btn btn-primary btn-sm" onClick={(e) => { e.stopPropagation(); navigate(`${basePath}/messages`); }}>
               Message
             </button>
           </>
         );
       }
-      case 'Application':
-        return (
-          <button className="btn btn-outline btn-sm" onClick={(e) => { e.stopPropagation(); navigate(`../jobs-hub?tab=applications`); }}>
-            View Application
-          </button>
-        );
       default:
         return null;
     }
@@ -235,13 +222,14 @@ const SavedItems = () => {
             {filteredBookmarks.map(bm => {
               const meta = MODEL_LABELS[bm.refModel] || { icon: '🔖', label: bm.refModel };
               const d = bm.details;
-              const title = d.title || d.headline || 'Item (details unavailable)';
+              const title = d.title || d.headline || d.name || 'Item (details unavailable)';
               
               let subtitle = '';
               if (bm.refModel === 'Job') subtitle = [d.company, d.location].filter(Boolean).join(' · ');
               else if (bm.refModel === 'Event') subtitle = d.date ? `📅 ${new Date(d.date).toLocaleDateString()}${d.venue ? ' · ' + d.venue : ''}` : '';
               else if (bm.refModel === 'Story') subtitle = d.author?.name ? `By ${d.author.name}` : '';
               else if (bm.refModel === 'Forum') subtitle = `${d.category || ''} · ${d.replies?.length || 0} replies`;
+              else if (bm.refModel === 'User') subtitle = [d.designation, d.company, d.department].filter(Boolean).join(' · ') || d.role || '';
               else if (d.author?.name || d.provider?.name || d.name) subtitle = d.author?.name || d.provider?.name || d.name;
 
               return (
@@ -295,7 +283,11 @@ const SavedItems = () => {
       </main>
 
       {selectedJob && (
-        <JobModal selectedJob={selectedJob} closeModal={() => setSelectedJob(null)} />
+        <JobModal
+          selectedJob={selectedJob}
+          closeModal={() => setSelectedJob(null)}
+          readOnly={user?.role !== 'student'}
+        />
       )}
     </div>
   );

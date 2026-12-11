@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Sidebar } from '../../components/layout/Sidebar';
+import { HubShellContext } from '../../components/layout/HubShellContext';
 import Events from './Events';
 import Forum from '../Student/Forum'; // Reusing the shared generic Forum
 import Stories from '../Student/Stories'; // Reusing the shared generic Stories
@@ -27,17 +28,26 @@ const InnerSidebar = ({ active, onChange }) => (
   </nav>
 );
 
+const VALID_TABS = new Set(SECTIONS.map(s => s.key));
+
+const resolveTab = (search) => {
+  const tab = new URLSearchParams(search).get('tab');
+  return tab && VALID_TABS.has(tab) ? tab : 'events';
+};
+
 const AlumniCommunityHub = () => {
   const location = useLocation();
-  const [active, setActive] = useState('events');
+  const navigate = useNavigate();
+  const [active, setActive] = useState(() => resolveTab(location.search));
 
   useEffect(() => {
-    const params = new URLSearchParams(location.search);
-    const tab = params.get('tab');
-    if (tab && SECTIONS.some(s => s.key === tab)) {
-      setActive(tab);
-    }
+    setActive(resolveTab(location.search));
   }, [location.search]);
+
+  const handleTabChange = (key) => {
+    setActive(key);
+    navigate(`/alumni/community?tab=${key}`);
+  };
 
   const ActiveComponent = SECTIONS.find(s => s.key === active)?.Component || Events;
 
@@ -45,14 +55,15 @@ const AlumniCommunityHub = () => {
     <div className="hub-layout">
       <Sidebar />
       <div className="hub-body">
-        <InnerSidebar active={active} onChange={setActive} />
+        <InnerSidebar active={active} onChange={handleTabChange} />
         <div className="hub-content hub-content-wrapper">
           <style>{`
             .hub-content-wrapper .dashboard-layout { display: block !important; }
-            .hub-content-wrapper aside { display: none !important; }
             .hub-content-wrapper .dashboard-main { margin-left: 0 !important; }
           `}</style>
-          <ActiveComponent />
+          <HubShellContext.Provider value={true}>
+            <ActiveComponent />
+          </HubShellContext.Provider>
         </div>
       </div>
     </div>

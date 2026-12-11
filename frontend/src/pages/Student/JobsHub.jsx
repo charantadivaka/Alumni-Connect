@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Sidebar } from '../../components/layout/Sidebar';
+import { HubShellContext } from '../../components/layout/HubShellContext';
 import JobBoard from './JobBoard';
 import MyApplications from './MyApplications';
 import MentorshipSessions from './MentorshipSessions';
@@ -33,21 +34,24 @@ const InnerSidebar = ({ active, onChange }) => (
   </nav>
 );
 
+const VALID_KEYS = new Set(SECTIONS.map(s => s.key));
+
+const resolveSection = (pathname, search) => {
+  const pathLast = pathname.split('/').pop();
+  if (VALID_KEYS.has(pathLast)) return pathLast;
+  const tab = new URLSearchParams(search).get('tab');
+  if (tab && VALID_KEYS.has(tab)) return tab;
+  return 'jobs';
+};
+
 const JobsHub = () => {
   const location = useLocation();
   const navigate = useNavigate();
-  const pathLast = location.pathname.split('/').pop();
-  const validKeys = SECTIONS.map(s => s.key);
-  const [active, setActive] = useState(
-    validKeys.includes(pathLast) ? pathLast : 'jobs'
-  );
+  const [active, setActive] = useState(() => resolveSection(location.pathname, location.search));
 
   useEffect(() => {
-    const seg = location.pathname.split('/').pop();
-    if (SECTIONS.some(s => s.key === seg)) {
-      setActive(seg);
-    }
-  }, [location.pathname]);
+    setActive(resolveSection(location.pathname, location.search));
+  }, [location.pathname, location.search]);
 
   const handleTabChange = (key) => {
     setActive(key);
@@ -64,10 +68,11 @@ const JobsHub = () => {
         <div className="hub-content hub-content-wrapper">
           <style>{`
             .hub-content-wrapper .dashboard-layout { display: block !important; }
-            .hub-content-wrapper aside { display: none !important; }
             .hub-content-wrapper .dashboard-main { margin-left: 0 !important; }
           `}</style>
-          <ActiveComponent />
+          <HubShellContext.Provider value={true}>
+            <ActiveComponent />
+          </HubShellContext.Provider>
         </div>
       </div>
     </div>

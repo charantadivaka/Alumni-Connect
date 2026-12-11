@@ -4,8 +4,18 @@ import { useAuth } from '../../context/AuthContext';
 import { useSocket } from '../../context/SocketContext';
 import { messageService } from '../../services/messageService';
 import { connectionService } from '../../services/otherServices';
+import '../../styles/ChatWorkspace.css';
 
 const MOBILE_BREAKPOINT = 768;
+const MAX_ATTACHMENT_BYTES = 3.5 * 1024 * 1024;
+const ALLOWED_ATTACHMENT_MIMES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'application/pdf',
+]);
+const OBJECT_ID_RE = /^[a-f\d]{24}$/i;
 const EMOJIS = ['😀', '😂', '🥺', '😍', '🙏', '👍', '🔥', '🎉', '💔', '💯', '😊', '🤔'];
 
 const ChatWorkspace = ({ emptySubtitle = 'Select a conversation or start a new one to begin.' }) => {
@@ -44,7 +54,20 @@ const ChatWorkspace = ({ emptySubtitle = 'Select a conversation or start a new o
   useEffect(() => {
     activePartnerIdRef.current = activeThread?.partner?._id || null;
     setPartnerTyping(false);
+    if (typingTimeoutRef.current) {
+      clearTimeout(typingTimeoutRef.current);
+      typingTimeoutRef.current = null;
+    }
   }, [activeThread?.partner?._id]);
+
+  useEffect(() => {
+    return () => {
+      if (typingTimeoutRef.current) {
+        clearTimeout(typingTimeoutRef.current);
+        typingTimeoutRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const handleResize = () => setIsMobile(window.innerWidth <= MOBILE_BREAKPOINT);
@@ -79,31 +102,69 @@ const ChatWorkspace = ({ emptySubtitle = 'Select a conversation or start a new o
   useEffect(() => {
     if (!socket) return;
 
-    const handleReceiveMessage = (payload) => {
-      const { senderId, text: msgText, timestamp } = payload;
-      const syntheticMsg = {
-        _id: `rt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        sender: senderId,
-        receiver: user._id,
-        text: msgText || '',
-        createdAt: timestamp || new Date().toISOString(),
-        isRead: activePartnerIdRef.current === senderId,
-      };
+    const handleReceiveMessage = async (payload) => {
+      if (!payload?.senderId) return;
+      const {
+        _id,
+        messageId,
+        senderId,
+        text: msgText,
+        fileUrl,
+        fileType,
+        fileName,
+        replyTo,
+        createdAt,
+        timestamp,
+      } = payload;
+      const resolvedId = _id || messageId;
+      const msgCreatedAt = createdAt || timestamp || new Date().toISOString();
+      const isCurrentThread = activePartnerIdRef.current === senderId;
 
-      if (activePartnerIdRef.current === senderId) {
-        setActiveThread(prev => {
-          if (!prev) return prev;
-          return { ...prev, messages: [...prev.messages, syntheticMsg] };
-        });
-        messageService.markRead(senderId).catch(() => {});
+      if (isCurrentThread) {
+        if (resolvedId) {
+          const incomingMsg = {
+            _id: resolvedId,
+            sender: senderId,
+            receiver: user._id,
+            text: msgText || '',
+            fileUrl: fileUrl || '',
+            fileType: fileType || '',
+            fileName: fileName || '',
+            replyTo: replyTo || null,
+            createdAt: msgCreatedAt,
+            isRead: true,
+          };
+          setActiveThread(prev => {
+            if (!prev) return prev;
+            if (prev.messages.some(m => m._id === resolvedId)) return prev;
+            return { ...prev, messages: [...prev.messages, incomingMsg] };
+          });
+        } else {
+          // Fallback to DB sync if socket payload lacks persistent _id
+          try {
+            const freshMsgs = await messageService.getConversation(senderId);
+            if (activePartnerIdRef.current === senderId) {
+              setActiveThread(prev => prev ? { ...prev, messages: freshMsgs } : prev);
+            }
+          } catch {
+            // Keep existing messages if sync fails
+          }
+        }
+        messageService.markRead(senderId)
+          .then(() => window.dispatchEvent(new Event('messages:updated')))
+          .catch(() => {});
         setPartnerTyping(false);
       }
 
       setThreads(prev => {
         const existing = prev.find(t => t.partner._id === senderId);
-        const lastMessage = { text: msgText || 'Attachment', createdAt: syntheticMsg.createdAt };
+        const lastMessage = {
+          text: msgText || (fileUrl ? `📎 ${fileName || 'Attachment'}` : ''),
+          fileUrl: fileUrl || '',
+          createdAt: msgCreatedAt,
+        };
         if (existing) {
-          const unreadCount = activePartnerIdRef.current === senderId ? 0 : (existing.unreadCount || 0) + 1;
+          const unreadCount = isCurrentThread ? 0 : (existing.unreadCount || 0) + 1;
           return [
             { ...existing, lastMessage, unreadCount },
             ...prev.filter(t => t.partner._id !== senderId),
@@ -173,10 +234,15 @@ const ChatWorkspace = ({ emptySubtitle = 'Select a conversation or start a new o
 
       const msgs = await messageService.getConversation(person._id);
       setActiveThread({ partner: person, messages: msgs });
+      await messageService.markRead(person._id);
       setThreads(prev => {
-        if (prev.find(t => t.partner._id === person._id)) return prev;
-        return [{ partner: person, unreadCount: 0, lastMessage: null }, ...prev];
+        const existing = prev.find(t => t.partner._id === person._id);
+        if (existing) {
+          return prev.map(t => t.partner._id === person._id ? { ...t, unreadCount: 0 } : t);
+        }
+        return [{ partner: person, unreadCount: 0, lastMessage: msgs[msgs.length - 1] || null }, ...prev];
       });
+      window.dispatchEvent(new Event('messages:updated'));
     } catch (err) {
       console.error(err);
     } finally {
@@ -186,8 +252,16 @@ const ChatWorkspace = ({ emptySubtitle = 'Select a conversation or start a new o
 
   const handleFileChange = (e) => {
     const file = e.target.files[0];
+    e.target.value = null;
     if (!file) return;
-    if (file.size > 5 * 1024 * 1024) return alert('File size must be under 5MB');
+    if (!ALLOWED_ATTACHMENT_MIMES.has(file.type)) {
+      alert('Unsupported file type. Please upload a JPG, PNG, WebP, GIF image, or PDF.');
+      return;
+    }
+    if (file.size > MAX_ATTACHMENT_BYTES) {
+      alert('File size must be under 3.5MB.');
+      return;
+    }
 
     const isImage = file.type.startsWith('image/');
     const reader = new FileReader();
@@ -195,7 +269,6 @@ const ChatWorkspace = ({ emptySubtitle = 'Select a conversation or start a new o
       setAttachment({ url: ev.target.result, type: isImage ? 'image' : 'document', name: file.name });
     };
     reader.readAsDataURL(file);
-    e.target.value = null;
   };
 
   const handleTextChange = (val) => {
@@ -205,6 +278,7 @@ const ChatWorkspace = ({ emptySubtitle = 'Select a conversation or start a new o
     socket.emit('typing', { receiverId });
     if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
     typingTimeoutRef.current = setTimeout(() => {
+      typingTimeoutRef.current = null;
       socket.emit('stop_typing', { receiverId });
     }, 1500);
   };
@@ -215,7 +289,10 @@ const ChatWorkspace = ({ emptySubtitle = 'Select a conversation or start a new o
     const receiverId = activeThread.partner._id;
     try {
       setSending(true);
-      if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+      if (typingTimeoutRef.current) {
+        clearTimeout(typingTimeoutRef.current);
+        typingTimeoutRef.current = null;
+      }
       socket?.emit('stop_typing', { receiverId });
 
       const payload = {
@@ -229,9 +306,9 @@ const ChatWorkspace = ({ emptySubtitle = 'Select a conversation or start a new o
 
       const msg = await messageService.send(payload);
 
-      // Push real-time notification/message over Socket.io when no attachments (or text summary)
       socket?.emit('send_message', {
         receiverId,
+        messageId: msg._id,
         text: msg.text || (msg.fileUrl ? `📎 ${msg.fileName || 'Attachment'}` : ''),
         senderName: user?.name,
       });
@@ -529,10 +606,10 @@ const ChatWorkspace = ({ emptySubtitle = 'Select a conversation or start a new o
                             fontSize: '0.95rem', lineHeight: 1.5, position: 'relative',
                             fontStyle: msg.isDeleted ? 'italic' : 'normal',
                           }}>
-                            {!msg.isDeleted && (
+                            {!msg.isDeleted && OBJECT_ID_RE.test(String(msg._id || '')) && (
                               <div className="msg-actions" style={{ position: 'absolute', top: 4, [isMine ? 'left' : 'right']: -35, display: 'flex', flexDirection: 'column', gap: 4, opacity: 0, transition: 'opacity 0.2s' }}>
-                                <button className="btn btn-ghost btn-sm" style={{ padding: 4, background: 'var(--clr-bg-elevated)', borderRadius: '50%' }} title="Reply" onClick={() => setReplyToMsg(msg)}>↩️</button>
-                                {isMine && <button className="btn btn-ghost btn-sm" style={{ padding: 4, background: 'var(--clr-bg-elevated)', borderRadius: '50%' }} title="Delete" onClick={() => handleDeleteMsg(msg._id)}>🗑️</button>}
+                                <button type="button" className="btn btn-ghost btn-sm" style={{ padding: 4, background: 'var(--clr-bg-elevated)', borderRadius: '50%' }} title="Reply" onClick={() => setReplyToMsg(msg)}>↩️</button>
+                                {isMine && <button type="button" className="btn btn-ghost btn-sm" style={{ padding: 4, background: 'var(--clr-bg-elevated)', borderRadius: '50%' }} title="Delete" onClick={() => handleDeleteMsg(msg._id)}>🗑️</button>}
                               </div>
                             )}
 
@@ -619,7 +696,7 @@ const ChatWorkspace = ({ emptySubtitle = 'Select a conversation or start a new o
                       <button type="button" className="btn btn-ghost" style={{ padding: '8px' }} onClick={() => fileInputRef.current?.click()} title="Attach file">
                         📎
                       </button>
-                      <input type="file" ref={fileInputRef} style={{ display: 'none' }} accept="image/*,.pdf,.doc,.docx" onChange={handleFileChange} />
+                      <input type="file" ref={fileInputRef} style={{ display: 'none' }} accept="image/jpeg,image/png,image/webp,image/gif,application/pdf,.pdf" onChange={handleFileChange} />
 
                       <input
                         type="text"

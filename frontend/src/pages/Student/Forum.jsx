@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useDebounce } from '../../hooks/useDebounce';
 import { Sidebar } from '../../components/layout/Sidebar';
 import { useAuth } from '../../context/AuthContext';
@@ -10,6 +11,8 @@ const CATEGORIES = ['General', 'Career', 'Technical', 'Campus Life', 'Opportunit
 
 const Forum = () => {
   const { user } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
   
   // Data state
   const [threads, setThreads] = useState([]);
@@ -73,6 +76,19 @@ const Forum = () => {
     setPage(1);
     fetchThreads(1, false);
   }, [fetchThreads]);
+
+  useEffect(() => {
+    if (loading || threads.length === 0) return;
+    const params = new URLSearchParams(location.search);
+    const postId = params.get('postId');
+    if (!postId) return;
+    const match = threads.find(t => t._id === postId);
+    if (match) {
+      setOpenThread(match);
+      params.delete('postId');
+      navigate({ search: params.toString() }, { replace: true });
+    }
+  }, [loading, threads, location.search, navigate]);
 
   const handleLoadMore = () => {
     const nextPage = page + 1;

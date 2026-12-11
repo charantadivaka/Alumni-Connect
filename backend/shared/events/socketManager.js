@@ -3,9 +3,11 @@
 const { Server } = require('socket.io');
 const { createAdapter } = require('@socket.io/redis-adapter');
 const jwt = require('jsonwebtoken');
+const mongoose = require('mongoose');
 const eventBus = require('./eventBus');
 const User = require('../../models/User');
 const Connection = require('../../models/Connection');
+const Message = require('../../models/Message');
 const { getRedisClient } = require('../../config/redis');
 const { jwt: jwtConfig, server: serverConfig } = require('../config');
 const { authorizeWebRTCCall, createCallRegistry } = require('./webrtcAuth');
@@ -158,7 +160,7 @@ const initSocketManager = (server) => {
                 .catch(() => {});
         });
 
-        socket.on('send_message', async ({ receiverId, text, senderName } = {}) => {
+        socket.on('send_message', async ({ receiverId, messageId, text, senderName } = {}) => {
             try {
                 if (!receiverId || typeof receiverId !== 'string') return;
                 const rl = await socketLimiter.consume('send_message', { userId: socket.userId, socketId: socket.id });
@@ -190,13 +192,44 @@ const initSocketManager = (server) => {
                     receiver.blockedUsers?.some(id => id.toString() === senderId);
                 if (isBlocked) return;
 
-                const payload = {
+                let payload = {
                     senderId,
                     receiverId,
                     text,
                     senderName: socket.userName || senderName,
                     timestamp: new Date().toISOString(),
                 };
+
+                if (messageId && mongoose.Types.ObjectId.isValid(messageId)) {
+                    const savedMsg = await Message.findOne({
+                        _id: messageId,
+                        sender: senderId,
+                        receiver: receiverId,
+                    })
+                        .populate('replyTo', 'text sender fileUrl fileType isDeleted')
+                        .lean();
+
+                    if (savedMsg) {
+                        const createdIso = savedMsg.createdAt
+                            ? new Date(savedMsg.createdAt).toISOString()
+                            : payload.timestamp;
+                        payload = {
+                            _id: savedMsg._id.toString(),
+                            messageId: savedMsg._id.toString(),
+                            senderId,
+                            receiverId,
+                            text: savedMsg.text || '',
+                            fileUrl: savedMsg.fileUrl || '',
+                            fileType: savedMsg.fileType || '',
+                            fileName: savedMsg.fileName || '',
+                            replyTo: savedMsg.replyTo || null,
+                            senderName: socket.userName || senderName,
+                            createdAt: createdIso,
+                            timestamp: createdIso,
+                        };
+                    }
+                }
+
                 io.to(receiverId).emit('receive_message', payload);
                 socket.emit('message_sent', payload);
                 recordSocketEvent('send_message', 'ok');
