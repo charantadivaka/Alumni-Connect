@@ -146,11 +146,30 @@ const saveMessage = async (senderId, receiverId, data) => {
         throw new ForbiddenError('Messaging restricted due to block.');
     }
 
+    let validReplyTo = null;
+    if (replyTo) {
+        if (!mongoose.Types.ObjectId.isValid(replyTo)) {
+            throw new BadRequestError('Invalid reply target message ID.');
+        }
+        const repliedMsg = await Message.findOne({
+            _id: replyTo,
+            $or: [
+                { sender: senderId, receiver: receiverId },
+                { sender: receiverId, receiver: senderId },
+            ],
+            deletedBy: { $ne: senderId },
+        }).select('_id');
+        if (!repliedMsg) {
+            throw new BadRequestError('Referenced reply message does not belong to this conversation.');
+        }
+        validReplyTo = repliedMsg._id;
+    }
+
     const msg = await Message.create({ 
         sender: senderId, 
         receiver: receiverId, 
         text: text ? String(text).trim() : '',
-        replyTo: replyTo || null,
+        replyTo: validReplyTo,
         fileUrl: fileUrl || '',
         fileType: fileType || '',
         fileName: fileName || ''

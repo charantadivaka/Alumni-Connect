@@ -93,4 +93,14 @@ const createAuthLimiter = () => rateLimit({
     store: new RedisRateLimitStore('rl:auth:'),
 });
 
-module.exports = { RedisRateLimitStore, createAuthLimiter };
+/** Create per-IP payment order rate limiter (10 req / 15 min) for public order creation. */
+const createPaymentLimiter = () => rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    message: { message: 'Too many payment initialization requests. Please try again later.' },
+    standardHeaders: true,
+    legacyHeaders: false,
+    store: new RedisRateLimitStore('rl:payment:'),
+});
+
+module.exports = { RedisRateLimitStore, createAuthLimiter, createPaymentLimiter };
