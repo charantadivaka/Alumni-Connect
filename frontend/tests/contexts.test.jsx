@@ -200,6 +200,13 @@ describe('SocketContext stability', () => {
     expect(socketCtx.isOnline('alumni-9')).toBe(true);
 
     act(() => {
+      mockSock.trigger('presence_delta', { userId: 'alumni-12', online: true });
+      mockSock.trigger('presence_delta', { userId: 'alumni-9', online: false });
+    });
+    expect(socketCtx.isOnline('alumni-12')).toBe(true);
+    expect(socketCtx.isOnline('alumni-9')).toBe(false);
+
+    act(() => {
       mockSock.triggerIo('reconnect');
     });
     expect(mockSock.emit).toHaveBeenCalledTimes(2);
@@ -222,6 +229,7 @@ describe('SocketContext stability', () => {
     expect(mockSock.disconnect).toHaveBeenCalledTimes(1);
     expect(mockSock.listenerCount('connect')).toBe(0);
     expect(mockSock.listenerCount('online_users')).toBe(0);
+    expect(mockSock.listenerCount('presence_delta')).toBe(0);
     expect(mockSock.listenerCount('connect_error')).toBe(0);
   });
 });

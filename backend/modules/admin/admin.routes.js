@@ -16,7 +16,7 @@ router.put('/users/:id/verify', adminController.verifyAlumni);
 router.put('/users/:id/suspend', adminController.toggleSuspend);
 router.get('/analytics', cacheMiddleware(600), adminController.getAnalytics);
 router.get('/analytics/charts', cacheMiddleware(300), adminController.getAnalyticsCharts);
-router.get('/growth', adminController.getUserGrowth);
+router.get('/growth', cacheMiddleware(300), adminController.getUserGrowth);
 router.get('/reports/jobs', adminController.getReportedJobs);
 router.get('/reports/events', adminController.getReportedEvents);
 router.get('/reports/forums', adminController.getReportedForums);

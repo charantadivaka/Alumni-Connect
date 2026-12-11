@@ -126,28 +126,28 @@ describe('WebRTC Authorization, Call Registry & Socket Rate Limiter', () => {
     });
 
     describe('createCallRegistry', () => {
-        it('binds caller and callee sockets, blocks duplicate accepts, and authorizes relays', () => {
+        it('binds caller and callee sockets, blocks duplicate accepts, and authorizes relays', async () => {
             const registry = createCallRegistry();
 
-            expect(registry.registerOutgoingCall({
+            expect(await registry.registerOutgoingCall({
                 callerSocketId: 'sock-a',
                 callerUserId: callerId,
                 calleeUserId: targetId,
             })).toBe(true);
 
             // Cannot start a second simultaneous call from the same socket
-            expect(registry.registerOutgoingCall({
+            expect(await registry.registerOutgoingCall({
                 callerSocketId: 'sock-a',
                 callerUserId: callerId,
                 calleeUserId: targetId,
             })).toBe(false);
 
             // ICE candidate during ringing routes to callee userId, not arbitrary users
-            expect(registry.resolveAuthorizedRelay({ socketId: 'sock-a', to: targetId })).toBe(targetId);
-            expect(registry.resolveAuthorizedRelay({ socketId: 'sock-a', to: 'stranger-id' })).toBeNull();
+            expect(await registry.resolveAuthorizedRelay({ socketId: 'sock-a', to: targetId })).toBe(targetId);
+            expect(await registry.resolveAuthorizedRelay({ socketId: 'sock-a', to: 'stranger-id' })).toBeNull();
 
             // Callee accepts on tab 1
-            const accepted = registry.acceptIncomingCall({
+            const accepted = await registry.acceptIncomingCall({
                 calleeSocketId: 'sock-b1',
                 calleeUserId: targetId,
                 callerSocketId: 'sock-a',
@@ -155,39 +155,39 @@ describe('WebRTC Authorization, Call Registry & Socket Rate Limiter', () => {
             expect(accepted).toEqual({ callerSocketId: 'sock-a', callerUserId: callerId });
 
             // Tab 2 cannot steal or re-accept the same call
-            expect(registry.acceptIncomingCall({
+            expect(await registry.acceptIncomingCall({
                 calleeSocketId: 'sock-b2',
                 calleeUserId: targetId,
                 callerSocketId: 'sock-a',
             })).toBeNull();
 
             // Active relay routes strictly to paired socket
-            expect(registry.resolveAuthorizedRelay({ socketId: 'sock-a', to: 'sock-b1' })).toBe('sock-b1');
-            expect(registry.resolveAuthorizedRelay({ socketId: 'sock-b1', to: 'sock-a' })).toBe('sock-a');
-            expect(registry.resolveAuthorizedRelay({ socketId: 'sock-b1', to: 'sock-x' })).toBeNull();
+            expect(await registry.resolveAuthorizedRelay({ socketId: 'sock-a', to: 'sock-b1' })).toBe('sock-b1');
+            expect(await registry.resolveAuthorizedRelay({ socketId: 'sock-b1', to: 'sock-a' })).toBe('sock-a');
+            expect(await registry.resolveAuthorizedRelay({ socketId: 'sock-b1', to: 'sock-x' })).toBeNull();
 
             // Disconnect cleans up both sides and returns peer to notify
-            expect(registry.cleanupOnDisconnect({ socketId: 'sock-a' })).toEqual({ notifyTarget: 'sock-b1' });
-            expect(registry.resolveAuthorizedRelay({ socketId: 'sock-b1', to: 'sock-a' })).toBeNull();
+            expect(await registry.cleanupOnDisconnect({ socketId: 'sock-a' })).toEqual({ notifyTarget: 'sock-b1' });
+            expect(await registry.resolveAuthorizedRelay({ socketId: 'sock-b1', to: 'sock-a' })).toBeNull();
         });
 
-        it('handles busy-rejection without disturbing another active call', () => {
+        it('handles busy-rejection without disturbing another active call', async () => {
             const registry = createCallRegistry();
             const thirdUser = new mongoose.Types.ObjectId().toString();
 
             // Active call between sock-b1 (targetId) and sock-c (thirdUser)
-            registry.registerOutgoingCall({ callerSocketId: 'sock-c', callerUserId: thirdUser, calleeUserId: targetId });
-            registry.acceptIncomingCall({ calleeSocketId: 'sock-b1', calleeUserId: targetId, callerSocketId: 'sock-c' });
+            await registry.registerOutgoingCall({ callerSocketId: 'sock-c', callerUserId: thirdUser, calleeUserId: targetId });
+            await registry.acceptIncomingCall({ calleeSocketId: 'sock-b1', calleeUserId: targetId, callerSocketId: 'sock-c' });
 
             // Incoming call from sock-a (callerId) to targetId
-            registry.registerOutgoingCall({ callerSocketId: 'sock-a', callerUserId: callerId, calleeUserId: targetId });
+            await registry.registerOutgoingCall({ callerSocketId: 'sock-a', callerUserId: callerId, calleeUserId: targetId });
 
             // Busy tab sock-b1 rejects sock-a
-            const rejected = registry.endOrRejectCall({ socketId: 'sock-b1', userId: targetId, to: 'sock-a' });
+            const rejected = await registry.endOrRejectCall({ socketId: 'sock-b1', userId: targetId, to: 'sock-a' });
             expect(rejected).toEqual({ notifyTarget: 'sock-a' });
 
             // Active call with sock-c remains intact
-            expect(registry.resolveAuthorizedRelay({ socketId: 'sock-b1', to: 'sock-c' })).toBe('sock-c');
+            expect(await registry.resolveAuthorizedRelay({ socketId: 'sock-b1', to: 'sock-c' })).toBe('sock-c');
         });
     });
 
@@ -304,7 +304,7 @@ describe('WebRTC Authorization, Call Registry & Socket Rate Limiter', () => {
                 expect.objectContaining({ from: callerId, callerSocket: 'sock-caller' })
             );
 
-            calleeSocket.listeners('answer_call')[0]({ to: 'sock-caller', signal: { type: 'answer' } });
+            await calleeSocket.listeners('answer_call')[0]({ to: 'sock-caller', signal: { type: 'answer' } });
             expect(roomEmits['sock-caller'].emit).toHaveBeenCalledWith(
                 'call_accepted',
                 expect.objectContaining({ answererSocket: 'sock-callee' })

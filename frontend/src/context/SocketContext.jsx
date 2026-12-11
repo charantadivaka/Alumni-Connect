@@ -46,7 +46,15 @@ export const SocketProvider = ({ children }) => {
 
     const handleOnlineUsers = (users) => {
       if (!isActive) return;
-      setOnlineUsers(users);
+      setOnlineUsers(Array.isArray(users) ? users : []);
+    };
+
+    const handlePresenceDelta = ({ userId: targetId, online } = {}) => {
+      if (!isActive || !targetId) return;
+      setOnlineUsers(prev => {
+        if (online) return prev.includes(targetId) ? prev : [...prev, targetId];
+        return prev.filter(id => id !== targetId);
+      });
     };
 
     const handleConnectError = async () => {
@@ -69,6 +77,7 @@ export const SocketProvider = ({ children }) => {
     newSocket.on('connect', handleConnect);
     newSocket.io?.on?.('reconnect', handleConnect);
     newSocket.on('online_users', handleOnlineUsers);
+    newSocket.on('presence_delta', handlePresenceDelta);
     newSocket.on('connect_error', handleConnectError);
 
     return () => {
@@ -76,6 +85,7 @@ export const SocketProvider = ({ children }) => {
       newSocket.off('connect', handleConnect);
       newSocket.io?.off?.('reconnect', handleConnect);
       newSocket.off('online_users', handleOnlineUsers);
+      newSocket.off('presence_delta', handlePresenceDelta);
       newSocket.off('connect_error', handleConnectError);
       newSocket.disconnect();
       setSocket(null);

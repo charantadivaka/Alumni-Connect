@@ -22,11 +22,15 @@ const createPresenceStore = () => {
     };
 
     const addLocal = (userId, socketId) => {
+        const existed = localOnlineUsers.has(userId) && localOnlineUsers.get(userId).size > 0;
         if (!localOnlineUsers.has(userId)) {
             localOnlineUsers.set(userId, new Set());
         }
         localOnlineUsers.get(userId).add(socketId);
-        return [...localOnlineUsers.keys()];
+        return {
+            becameOnline: !existed,
+            onlineUsers: [...localOnlineUsers.keys()],
+        };
     };
 
     const removeLocal = (userId, socketId) => {
@@ -45,7 +49,7 @@ const createPresenceStore = () => {
         };
     };
 
-    const addConnection = async (userId, socketId) => {
+    const markSocketOnline = async (userId, socketId) => {
         ownedSockets.set(socketId, userId);
         const rc = hasRedisSets();
         if (!rc) {
@@ -54,13 +58,23 @@ const createPresenceStore = () => {
 
         try {
             const key = userSocketsKey(userId);
+            const prevCount = typeof rc.scard === 'function' ? await rc.scard(key) : 0;
             await rc.sadd(key, socketId);
             await rc.expire(key, PRESENCE_TTL_SEC);
             await rc.sadd(ONLINE_USERS_KEY, userId);
-            return await rc.smembers(ONLINE_USERS_KEY);
+            const onlineUsers = await rc.smembers(ONLINE_USERS_KEY);
+            return {
+                becameOnline: prevCount === 0,
+                onlineUsers,
+            };
         } catch (_) {
             return addLocal(userId, socketId);
         }
+    };
+
+    const addConnection = async (userId, socketId) => {
+        const { onlineUsers } = await markSocketOnline(userId, socketId);
+        return onlineUsers;
     };
 
     const removeConnection = async (userId, socketId) => {
@@ -99,6 +113,26 @@ const createPresenceStore = () => {
         }
     };
 
+    /** Remove ghost online user IDs whose per-user socket sets expired/emptied after a crash. */
+    const pruneStaleOnlineUsers = async () => {
+        const rc = hasRedisSets();
+        if (!rc || typeof rc.scard !== 'function' || typeof rc.srem !== 'function') return [];
+        try {
+            const members = await rc.smembers(ONLINE_USERS_KEY);
+            const pruned = [];
+            for (const uid of members) {
+                const count = await rc.scard(userSocketsKey(uid));
+                if (count === 0) {
+                    await rc.srem(ONLINE_USERS_KEY, uid);
+                    pruned.push(uid);
+                }
+            }
+            return pruned;
+        } catch (_) {
+            return [];
+        }
+    };
+
     const cleanupOwnedConnections = async () => {
         const entries = [...ownedSockets.entries()];
         for (const [socketId, userId] of entries) {
@@ -108,8 +142,10 @@ const createPresenceStore = () => {
 
     return {
         addConnection,
+        markSocketOnline,
         removeConnection,
         getOnlineUsers,
+        pruneStaleOnlineUsers,
         cleanupOwnedConnections,
     };
 };

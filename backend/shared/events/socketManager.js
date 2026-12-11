@@ -74,6 +74,28 @@ const parseCookie = (cookieHeader, name) => {
     return null;
 };
 
+const isValidObjectId = (val) => typeof val === 'string' && mongoose.Types.ObjectId.isValid(val);
+
+const canUsersCommunicate = async (senderId, receiverId) => {
+    if (!isValidObjectId(receiverId)) return false;
+    const [connection, sender, receiver] = await Promise.all([
+        Connection.findOne({
+            $or: [
+                { sender: senderId, receiver: receiverId },
+                { sender: receiverId, receiver: senderId },
+            ],
+            status: 'Accepted',
+        }),
+        User.findById(senderId).select('blockedUsers'),
+        User.findById(receiverId).select('blockedUsers isSuspended'),
+    ]);
+    if (!connection || !receiver || receiver.isSuspended) return false;
+    const isBlocked =
+        sender?.blockedUsers?.some(id => id.toString() === receiverId) ||
+        receiver.blockedUsers?.some(id => id.toString() === senderId);
+    return !isBlocked;
+};
+
 const initSocketManager = (server) => {
     const io = new Server(server, {
         cors: {
@@ -116,9 +138,17 @@ const initSocketManager = (server) => {
             if (decoded.purpose && decoded.purpose !== 'socket') {
                 return next(new Error('Unauthorized: invalid token purpose'));
             }
-            const user = await User.findById(decoded.id).select('_id role name isSuspended passwordChangedAt');
+            const user = await User.findById(decoded.id).select('_id role name college isSuspended passwordChangedAt');
             if (!user || user.isSuspended) {
                 return next(new Error('Unauthorized: user invalid or suspended'));
+            }
+            if (user.role !== 'admin' && user.college) {
+                const College = require('../../models/College');
+                const college = await College.findById(user.college).select('isActive subscriptionStatus subscriptionExpiry').lean();
+                const expired = college?.subscriptionExpiry && new Date(college.subscriptionExpiry) < new Date();
+                if (!college || college.isActive === false || college.subscriptionStatus !== 'Active' || expired) {
+                    return next(new Error('Unauthorized: college subscription inactive'));
+                }
             }
             if (user.passwordChangedAt && decoded.iat) {
                 const changedAtSec = Math.floor(user.passwordChangedAt.getTime() / 1000);
@@ -137,9 +167,40 @@ const initSocketManager = (server) => {
     });
 
     // Listen to internal events from other modules
-    eventBus.on('send_notification', ({ userId, notification }) => {
+    const onNotification = ({ userId, notification }) => {
         io.to(userId.toString()).emit('new_notification', notification);
-    });
+    };
+    eventBus.on('send_notification', onNotification);
+
+    // Periodically prune ghost presence entries left by ungracefully terminated instances
+    const pruneTimer = setInterval(() => {
+        presenceStore.pruneStaleOnlineUsers().catch(() => {});
+    }, 5 * 60 * 1000);
+    if (pruneTimer.unref) pruneTimer.unref();
+
+    const cleanupResources = () => {
+        eventBus.off('send_notification', onNotification);
+        clearInterval(pruneTimer);
+    };
+    if (typeof io.close === 'function') {
+        const origClose = io.close.bind(io);
+        io.close = (cb) => {
+            cleanupResources();
+            return origClose(cb);
+        };
+    }
+
+    const handlePresenceConnect = (socket, userId) => {
+        socket.join(userId);
+        presenceStore.markSocketOnline(userId, socket.id)
+            .then(({ becameOnline, onlineUsers }) => {
+                socket.emit('online_users', onlineUsers);
+                if (becameOnline) {
+                    io.emit('presence_delta', { userId, online: true });
+                }
+            })
+            .catch(() => {});
+    };
 
     io.on('connection', (socket) => {
         const userId = socket.userId;
@@ -147,22 +208,16 @@ const initSocketManager = (server) => {
         console.log(`⚡ Socket connected: ${socket.id} (user ${userId})`);
 
         // Automatically bind the socket to the verified user's room & distributed presence
-        socket.join(userId);
-        presenceStore.addConnection(userId, socket.id)
-            .then((users) => io.emit('online_users', users))
-            .catch(() => {});
+        handlePresenceConnect(socket, userId);
 
         // Keep user_online for backward compatibility with frontend, but ignore client-supplied ID
         socket.on('user_online', () => {
-            socket.join(userId);
-            presenceStore.addConnection(userId, socket.id)
-                .then((users) => io.emit('online_users', users))
-                .catch(() => {});
+            handlePresenceConnect(socket, userId);
         });
 
         socket.on('send_message', async ({ receiverId, messageId, text, senderName } = {}) => {
             try {
-                if (!receiverId || typeof receiverId !== 'string') return;
+                if (!isValidObjectId(receiverId)) return;
                 const rl = await socketLimiter.consume('send_message', { userId: socket.userId, socketId: socket.id });
                 if (!rl.allowed) {
                     socket.emit('message_error', { code: 'RATE_LIMITED', message: 'Sending messages too fast. Please slow down.' });
@@ -170,27 +225,10 @@ const initSocketManager = (server) => {
                 }
                 const senderId = socket.userId;
 
-                const [connection, sender, receiver] = await Promise.all([
-                    Connection.findOne({
-                        $or: [
-                            { sender: senderId, receiver: receiverId },
-                            { sender: receiverId, receiver: senderId }
-                        ],
-                        status: 'Accepted'
-                    }),
-                    User.findById(senderId).select('blockedUsers'),
-                    User.findById(receiverId).select('blockedUsers isSuspended'),
-                ]);
-
-                if (!connection || !receiver || receiver.isSuspended) {
+                if (!(await canUsersCommunicate(senderId, receiverId))) {
                     console.log(`[Socket] Blocked send_message from ${senderId} to ${receiverId} - not connected or invalid receiver.`);
                     return;
                 }
-
-                const isBlocked =
-                    sender?.blockedUsers?.some(id => id.toString() === receiverId) ||
-                    receiver.blockedUsers?.some(id => id.toString() === senderId);
-                if (isBlocked) return;
 
                 let payload = {
                     senderId,
@@ -240,14 +278,18 @@ const initSocketManager = (server) => {
         });
 
         socket.on('typing', async ({ receiverId } = {}) => {
-            if (!receiverId) return;
+            if (!isValidObjectId(receiverId)) return;
             const rl = await socketLimiter.consume('typing', { userId: socket.userId, socketId: socket.id });
             if (!rl.allowed) return;
+            if (!(await canUsersCommunicate(socket.userId, receiverId))) return;
             io.to(receiverId.toString()).emit('user_typing', { senderId: socket.userId });
         });
 
-        socket.on('stop_typing', ({ receiverId } = {}) => {
-            if (!receiverId) return;
+        socket.on('stop_typing', async ({ receiverId } = {}) => {
+            if (!isValidObjectId(receiverId)) return;
+            const rl = await socketLimiter.consume('typing', { userId: socket.userId, socketId: socket.id });
+            if (!rl.allowed) return;
+            if (!(await canUsersCommunicate(socket.userId, receiverId))) return;
             io.to(receiverId.toString()).emit('user_stop_typing', { senderId: socket.userId });
         });
 
@@ -277,7 +319,7 @@ const initSocketManager = (server) => {
                     return;
                 }
 
-                const registered = callRegistry.registerOutgoingCall({
+                const registered = await callRegistry.registerOutgoingCall({
                     callerSocketId: socket.id,
                     callerUserId: socket.userId,
                     calleeUserId: userToCall,
@@ -304,9 +346,9 @@ const initSocketManager = (server) => {
             }
         });
 
-        socket.on('answer_call', ({ to, signal } = {}) => {
+        socket.on('answer_call', async ({ to, signal } = {}) => {
             if (!signal || typeof signal !== 'object') return;
-            const accepted = callRegistry.acceptIncomingCall({
+            const accepted = await callRegistry.acceptIncomingCall({
                 calleeSocketId: socket.id,
                 calleeUserId: socket.userId,
                 callerSocketId: to,
@@ -322,7 +364,7 @@ const initSocketManager = (server) => {
             if (!candidate) return;
             const rl = await socketLimiter.consume('ice_candidate', { userId: socket.userId, socketId: socket.id });
             if (!rl.allowed) return;
-            const target = callRegistry.resolveAuthorizedRelay({ socketId: socket.id, to });
+            const target = await callRegistry.resolveAuthorizedRelay({ socketId: socket.id, to });
             if (!target) return;
             io.to(target).emit('ice_candidate', { candidate });
         });
@@ -331,20 +373,20 @@ const initSocketManager = (server) => {
             if (!signal) return;
             const rl = await socketLimiter.consume('renegotiate_offer', { userId: socket.userId, socketId: socket.id });
             if (!rl.allowed) return;
-            const target = callRegistry.resolveAuthorizedRelay({ socketId: socket.id, to });
+            const target = await callRegistry.resolveAuthorizedRelay({ socketId: socket.id, to });
             if (!target) return;
             io.to(target).emit('renegotiate_offer', { signal });
         });
 
-        socket.on('renegotiate_answer', ({ to, signal } = {}) => {
+        socket.on('renegotiate_answer', async ({ to, signal } = {}) => {
             if (!signal) return;
-            const target = callRegistry.resolveAuthorizedRelay({ socketId: socket.id, to });
+            const target = await callRegistry.resolveAuthorizedRelay({ socketId: socket.id, to });
             if (!target) return;
             io.to(target).emit('renegotiate_answer', { signal });
         });
 
-        socket.on('end_call', ({ to } = {}) => {
-            const ended = callRegistry.endOrRejectCall({
+        socket.on('end_call', async ({ to } = {}) => {
+            const ended = await callRegistry.endOrRejectCall({
                 socketId: socket.id,
                 userId: socket.userId,
                 to,
@@ -353,16 +395,16 @@ const initSocketManager = (server) => {
             io.to(ended.notifyTarget).emit('call_ended');
         });
 
-        socket.on('recording_started', ({ to } = {}) => {
+        socket.on('recording_started', async ({ to } = {}) => {
             if (socket.userRole !== 'alumni') return;
-            const target = callRegistry.resolveAuthorizedRelay({ socketId: socket.id, to });
+            const target = await callRegistry.resolveAuthorizedRelay({ socketId: socket.id, to });
             if (!target) return;
             io.to(target).emit('recording_started');
         });
 
-        socket.on('recording_stopped', ({ to } = {}) => {
+        socket.on('recording_stopped', async ({ to } = {}) => {
             if (socket.userRole !== 'alumni') return;
-            const target = callRegistry.resolveAuthorizedRelay({ socketId: socket.id, to });
+            const target = await callRegistry.resolveAuthorizedRelay({ socketId: socket.id, to });
             if (!target) return;
             io.to(target).emit('recording_stopped');
         });
@@ -370,14 +412,15 @@ const initSocketManager = (server) => {
         socket.on('disconnect', () => {
             decSocketConnections();
             socketLimiter.clearSocket(socket.id);
-            const ended = callRegistry.cleanupOnDisconnect({ socketId: socket.id });
-            if (ended) {
-                io.to(ended.notifyTarget).emit('call_ended');
-            }
+            callRegistry.cleanupOnDisconnect({ socketId: socket.id })
+                .then((ended) => {
+                    if (ended) io.to(ended.notifyTarget).emit('call_ended');
+                })
+                .catch(() => {});
             presenceStore.removeConnection(userId, socket.id)
-                .then(({ wentOffline, onlineUsers }) => {
+                .then(({ wentOffline }) => {
                     if (wentOffline) {
-                        io.emit('online_users', onlineUsers);
+                        io.emit('presence_delta', { userId, online: false });
                         console.log(`❌ ${userId} offline`);
                     }
                 })
@@ -387,6 +430,7 @@ const initSocketManager = (server) => {
 
     io.presenceStore = presenceStore;
     io.emitOnlineUsers = emitOnlineUsers;
+    io.cleanupResources = cleanupResources;
     return io;
 };
 

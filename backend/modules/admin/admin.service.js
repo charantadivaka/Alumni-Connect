@@ -23,9 +23,12 @@ const { escapeRegex }       = require('../../shared/utils/escapeRegex');
 const { parsePagination }   = require('../../shared/utils/pagination');
 
 const ANALYTICS_CACHE_PATTERN = '__express__:*:/api/admin/analytics*';
+const GROWTH_CACHE_PATTERN    = '__express__:*:/api/admin/growth*';
 const MATCH_CACHE_PATTERN     = '__express__:*:/api/match*';
 const JOB_CACHE_PATTERN       = '__express__:*:/api/jobs*';
 const ACTIVE_REPORT_FILTER    = { reports: { $elemMatch: { status: { $in: ['Pending', 'Under Review'] } } } };
+
+const facetCount = (res, key) => res?.[0]?.[key]?.[0]?.n || 0;
 
 /** Get all users with advanced filters, sorting, and pagination. */
 const getAllUsers = async (query = {}) => {
@@ -187,54 +190,111 @@ const getAnalytics = async () => {
     const Connection = require('../../models/Connection');
     const Referral = require('../../models/Referral');
     
-    const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-    const in7Days = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-    
-    const startOfMonth = new Date();
+    const now = new Date();
+    const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+    const in7Days = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+    const in15Days = new Date(now.getTime() + 15 * 24 * 60 * 60 * 1000);
+
+    const startOfMonth = new Date(now);
     startOfMonth.setDate(1);
     startOfMonth.setHours(0, 0, 0, 0);
 
+    const countStage = [{ $count: 'n' }];
+
     const [
-        totalUsers, totalStudents, totalAlumni, totalJobs,
-        totalMentorships, totalMockInterviews, totalJobApplications,
-        totalStories, totalEvents, totalForums,
-        pendingVerifications, recentRegistrations,
-        totalColleges, reportedPosts, reportedUsers, jobsApproachingDeadline,
-        expiringColleges,
-        mentorshipsCompleted, connectionsCreated, activeMentorships,
-        mockInterviewsCompleted, jobsPostedThisMonth, referralsCompleted
+        userFacets,
+        jobFacets,
+        mentorshipFacets,
+        interviewFacets,
+        forumFacets,
+        collegeFacets,
+        totalJobApplications,
+        totalStories,
+        totalEvents,
+        connectionsCreated,
+        referralsCompleted,
     ] = await Promise.all([
-        User.countDocuments(),
-        User.countDocuments({ role: 'student' }),
-        User.countDocuments({ role: 'alumni' }),
-        Job.countDocuments({ status: 'Active' }),
-        Mentorship.countDocuments(),
-        MockInterview.countDocuments(),
+        User.aggregate([{
+            $facet: {
+                total: countStage,
+                students: [{ $match: { role: 'student' } }, ...countStage],
+                alumni: [{ $match: { role: 'alumni' } }, ...countStage],
+                pendingVerifications: [{ $match: { role: 'alumni', verificationStatus: 'Pending' } }, ...countStage],
+                recentRegistrations: [{ $match: { createdAt: { $gte: weekAgo } } }, ...countStage],
+                reportedUsers: [{ $match: ACTIVE_REPORT_FILTER }, ...countStage],
+            },
+        }]),
+        Job.aggregate([{
+            $facet: {
+                active: [{ $match: { status: 'Active' } }, ...countStage],
+                approachingDeadline: [{ $match: { status: 'Active', deadline: { $gte: now, $lte: in7Days } } }, ...countStage],
+                postedThisMonth: [{ $match: { createdAt: { $gte: startOfMonth } } }, ...countStage],
+            },
+        }]),
+        Mentorship.aggregate([{
+            $facet: {
+                total: countStage,
+                completed: [{ $match: { status: 'Completed' } }, ...countStage],
+                accepted: [{ $match: { status: 'Accepted' } }, ...countStage],
+            },
+        }]),
+        MockInterview.aggregate([{
+            $facet: {
+                total: countStage,
+                completed: [{ $match: { status: 'Completed' } }, ...countStage],
+            },
+        }]),
+        Forum.aggregate([{
+            $facet: {
+                total: countStage,
+                reported: [{ $match: ACTIVE_REPORT_FILTER }, ...countStage],
+            },
+        }]),
+        College.aggregate([{
+            $facet: {
+                total: countStage,
+                expiring: [{
+                    $match: {
+                        $or: [
+                            { subscriptionStatus: { $in: ['Expired', 'Payment Pending'] } },
+                            { subscriptionExpiry: { $gte: now, $lte: in15Days } },
+                        ],
+                    },
+                }, ...countStage],
+            },
+        }]),
         JobApplication.countDocuments(),
         Story.countDocuments({ isPublished: true }),
         Event.countDocuments({ isActive: true }),
-        Forum.countDocuments(),
-        User.countDocuments({ role: 'alumni', verificationStatus: 'Pending' }),
-        User.countDocuments({ createdAt: { $gte: weekAgo } }),
-        College.countDocuments(),
-        Forum.countDocuments(ACTIVE_REPORT_FILTER),
-        User.countDocuments(ACTIVE_REPORT_FILTER),
-        Job.countDocuments({ status: 'Active', deadline: { $gte: new Date(), $lte: in7Days } }),
-        College.countDocuments({
-            $or: [
-                { subscriptionStatus: { $in: ['Expired', 'Payment Pending'] } },
-                { subscriptionExpiry: { $gte: new Date(), $lte: new Date(Date.now() + 15 * 24 * 60 * 60 * 1000) } }
-            ]
-        }),
-        Mentorship.countDocuments({ status: 'Completed' }),
         Connection.countDocuments({ status: 'Accepted' }),
-        Mentorship.countDocuments({ status: 'Accepted' }),
-        MockInterview.countDocuments({ status: 'Completed' }),
-        Job.countDocuments({ createdAt: { $gte: startOfMonth } }),
-        Referral.countDocuments({ status: 'Submitted' })
+        Referral.countDocuments({ status: 'Submitted' }),
     ]);
-    
-    const averageApplicationsPerJob = totalJobs > 0 ? (totalJobApplications / totalJobs).toFixed(1) : 0;
+
+    const totalUsers = facetCount(userFacets, 'total');
+    const totalStudents = facetCount(userFacets, 'students');
+    const totalAlumni = facetCount(userFacets, 'alumni');
+    const pendingVerifications = facetCount(userFacets, 'pendingVerifications');
+    const recentRegistrations = facetCount(userFacets, 'recentRegistrations');
+    const reportedUsers = facetCount(userFacets, 'reportedUsers');
+
+    const totalJobs = facetCount(jobFacets, 'active');
+    const jobsApproachingDeadline = facetCount(jobFacets, 'approachingDeadline');
+    const jobsPostedThisMonth = facetCount(jobFacets, 'postedThisMonth');
+
+    const totalMentorships = facetCount(mentorshipFacets, 'total');
+    const mentorshipsCompleted = facetCount(mentorshipFacets, 'completed');
+    const activeMentorships = facetCount(mentorshipFacets, 'accepted');
+
+    const totalMockInterviews = facetCount(interviewFacets, 'total');
+    const mockInterviewsCompleted = facetCount(interviewFacets, 'completed');
+
+    const totalForums = facetCount(forumFacets, 'total');
+    const reportedPosts = facetCount(forumFacets, 'reported');
+
+    const totalColleges = facetCount(collegeFacets, 'total');
+    const expiringColleges = facetCount(collegeFacets, 'expiring');
+
+    const averageApplicationsPerJob = totalJobs > 0 ? Number((totalJobApplications / totalJobs).toFixed(1)) : 0;
 
     return {
         totalUsers, totalStudents, totalAlumni, totalJobs,
@@ -485,6 +545,7 @@ const resolveReport = async (type, targetId, reportId, action, adminUser, ip) =>
 
     await Promise.all([
         invalidatePattern(ANALYTICS_CACHE_PATTERN),
+        invalidatePattern(GROWTH_CACHE_PATTERN),
         invalidatePattern(MATCH_CACHE_PATTERN),
         invalidatePattern(JOB_CACHE_PATTERN),
         AuditLog.create({
