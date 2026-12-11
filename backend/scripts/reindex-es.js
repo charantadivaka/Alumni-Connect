@@ -49,7 +49,7 @@ const reindexAll = async ({
     };
 
     const userCursor = UserModel.find({ role: { $ne: 'admin' } })
-        .select('name company designation industry skills careerInterests department role college verificationStatus isSuspended mentorshipAvailability rating')
+        .select('name company designation industry skills careerInterests department role college verificationStatus isSuspended mentorshipAvailability graduationYear rating')
         .lean()
         .cursor();
 

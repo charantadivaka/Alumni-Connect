@@ -112,6 +112,7 @@ describe('BullMQ Elasticsearch Sync Unit Suite', () => {
             verificationStatus: 'Verified',
             isSuspended: false,
             mentorshipAvailability: 'Available',
+            graduationYear: 2018,
             rating: 4.9,
         });
         expect(userDoc).toMatchObject({
@@ -121,6 +122,7 @@ describe('BullMQ Elasticsearch Sync Unit Suite', () => {
             verificationStatus: 'Verified',
             isSuspended: false,
             mentorshipAvailability: 'Available',
+            graduationYear: 2018,
             rating: 4.9,
         });
 

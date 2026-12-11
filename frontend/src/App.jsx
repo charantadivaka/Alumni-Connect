@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useParams } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
 import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { Spinner } from './components/ui';
@@ -6,7 +6,7 @@ import { VideoCallProvider } from './context/VideoCallContext';
 import VideoCallModal from './components/ui/VideoCallModal';
 
 // Auth guards
-import { RoleGuard } from './components/auth/ProtectedRoute';
+import { ProtectedRoute, RoleGuard } from './components/auth/ProtectedRoute';
 
 // Public pages
 const Landing         = lazy(() => import('./pages/Home/Landing'));
@@ -98,6 +98,17 @@ const ThemeToggle = () => {
   );
 };
 
+const NetworkRedirect = () => {
+  const { user } = useAuth();
+  if (!user) return <Navigate to="/login" replace />;
+  return <Navigate to={`/${user.role === 'admin' ? 'admin/users' : `${user.role}/network`}`} replace />;
+};
+
+const AlumniApplicationsRedirect = () => {
+  const { jobId } = useParams();
+  return <Navigate to={jobId ? `/alumni/jobs-hub/applications?jobId=${encodeURIComponent(jobId)}` : '/alumni/jobs-hub/applications'} replace />;
+};
+
 const App = () => {
   const { user } = useAuth();
 
@@ -134,16 +145,17 @@ const App = () => {
           <Route path="/student/student/:id" element={<RoleGuard role="student"><StudentPublicProfile /></RoleGuard>} />
 
           {/* Legacy redirects for old direct routes */}
-          <Route path="/student/jobs"        element={<Navigate to="/student/jobs-hub" replace />} />
-          <Route path="/student/applications" element={<Navigate to="/student/jobs-hub" replace />} />
-          <Route path="/student/mentorship"  element={<Navigate to="/student/jobs-hub" replace />} />
-          <Route path="/student/interviews"  element={<Navigate to="/student/jobs-hub" replace />} />
-          <Route path="/student/referrals"   element={<Navigate to="/student/jobs-hub" replace />} />
-          <Route path="/student/resumes"     element={<Navigate to="/student/jobs-hub" replace />} />
-          <Route path="/student/events"      element={<Navigate to="/student/community" replace />} />
-          <Route path="/student/forum"       element={<Navigate to="/student/community" replace />} />
-          <Route path="/student/stories"     element={<Navigate to="/student/community" replace />} />
-          <Route path="/student/browse"      element={<Navigate to="/student/network" replace />} />
+          <Route path="/network"              element={<ProtectedRoute><NetworkRedirect /></ProtectedRoute>} />
+          <Route path="/student/jobs"         element={<Navigate to="/student/jobs-hub/jobs" replace />} />
+          <Route path="/student/applications" element={<Navigate to="/student/jobs-hub/applications" replace />} />
+          <Route path="/student/mentorship"   element={<Navigate to="/student/jobs-hub/mentorship" replace />} />
+          <Route path="/student/interviews"   element={<Navigate to="/student/jobs-hub/interviews" replace />} />
+          <Route path="/student/referrals"    element={<Navigate to="/student/jobs-hub/referrals" replace />} />
+          <Route path="/student/resumes"      element={<Navigate to="/student/jobs-hub/resumes" replace />} />
+          <Route path="/student/events"       element={<Navigate to="/student/community?tab=events" replace />} />
+          <Route path="/student/forum"        element={<Navigate to="/student/community?tab=forum" replace />} />
+          <Route path="/student/stories"      element={<Navigate to="/student/community?tab=stories" replace />} />
+          <Route path="/student/browse"       element={<Navigate to="/student/network" replace />} />
 
           {/* ── Alumni ── */}
           <Route path="/alumni/dashboard"    element={<RoleGuard role="alumni"><AlumniDashboard /></RoleGuard>} />
@@ -158,14 +170,15 @@ const App = () => {
           <Route path="/alumni/messages"     element={<RoleGuard role="alumni"><AlumniMessages /></RoleGuard>} />
 
           {/* Legacy Redirects for Alumni */}
-          <Route path="/alumni/jobs"         element={<Navigate to="/alumni/jobs-hub" replace />} />
-          <Route path="/alumni/applications" element={<Navigate to="/alumni/jobs-hub" replace />} />
-          <Route path="/alumni/mentorship"   element={<Navigate to="/alumni/jobs-hub" replace />} />
-          <Route path="/alumni/slots"        element={<Navigate to="/alumni/jobs-hub" replace />} />
-          <Route path="/alumni/interviews"   element={<Navigate to="/alumni/jobs-hub" replace />} />
-          <Route path="/alumni/referrals"    element={<Navigate to="/alumni/jobs-hub" replace />} />
-          <Route path="/alumni/events"       element={<Navigate to="/alumni/community" replace />} />
-          <Route path="/alumni/stories"      element={<Navigate to="/alumni/community" replace />} />
+          <Route path="/alumni/jobs"                element={<Navigate to="/alumni/jobs-hub/manage-jobs" replace />} />
+          <Route path="/alumni/applications"        element={<Navigate to="/alumni/jobs-hub/applications" replace />} />
+          <Route path="/alumni/applications/:jobId" element={<RoleGuard role="alumni"><AlumniApplicationsRedirect /></RoleGuard>} />
+          <Route path="/alumni/mentorship"          element={<Navigate to="/alumni/jobs-hub/mentorship" replace />} />
+          <Route path="/alumni/slots"               element={<Navigate to="/alumni/jobs-hub/slots" replace />} />
+          <Route path="/alumni/interviews"          element={<Navigate to="/alumni/jobs-hub/interviews" replace />} />
+          <Route path="/alumni/referrals"           element={<Navigate to="/alumni/jobs-hub/referrals" replace />} />
+          <Route path="/alumni/events"              element={<Navigate to="/alumni/community?tab=events" replace />} />
+          <Route path="/alumni/stories"             element={<Navigate to="/alumni/community?tab=stories" replace />} />
 
           {/* ── Admin ── */}
           <Route path="/admin/dashboard"     element={<RoleGuard role="admin"><AdminDashboard /></RoleGuard>} />

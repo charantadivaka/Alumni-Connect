@@ -48,7 +48,8 @@ const PersonCard = ({ person, connectionId, onRemove, role }) => {
           ) : (
             <>
               <div style={{ fontSize: '0.8rem', color: 'var(--clr-text-muted)' }}>{person?.department}</div>
-              {person?.year && <div style={{ fontSize: '0.75rem', color: 'var(--clr-text-faint)' }}>Year {person.year}</div>}
+              {person?.currentYear && <div style={{ fontSize: '0.75rem', color: 'var(--clr-text-faint)' }}>Year {person.currentYear}</div>}
+              {person?.collegeRollNumber && <div style={{ fontSize: '0.72rem', color: 'var(--clr-text-faint)' }}>Roll: {person.collegeRollNumber}</div>}
             </>
           )}
           <span className={`badge ${role === 'alumni' ? 'badge-primary' : 'badge-success'}`} style={{ fontSize: '0.68rem', marginTop: 4 }}>

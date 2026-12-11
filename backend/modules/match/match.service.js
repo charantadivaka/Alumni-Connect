@@ -20,14 +20,21 @@ const MATCH_SELECT_FIELDS =
     'name profilePicture company designation industry skills careerInterests department location mentorshipAvailability graduationYear badges bio college yearsOfExperience mentorshipsCount studentsHelped rating createdAt';
 
 const DIRECTORY_SELECT_FIELDS =
-    'name profilePicture company designation industry skills location mentorshipAvailability graduationYear badges bio department college';
+    'name profilePicture company designation industry skills location mentorshipAvailability graduationYear badges bio department college yearsOfExperience mentorshipsCount studentsHelped rating createdAt';
+
+const DIRECTORY_SORT_MAP = {
+    mostActive: { studentsHelped: -1, createdAt: -1 },
+    mostMentored: { mentorshipsCount: -1, createdAt: -1 },
+    recentlyJoined: { createdAt: -1 },
+    bestMatch: { rating: -1, mentorshipsCount: -1, createdAt: -1 },
+};
 
 /**
  * Build college-scoped Elasticsearch filter clauses and optional weighted scoring
  * functions matching the student-alumni scoring weights.
  */
 const buildEsQuery = ({ collegeId, excludeUserId, query = {}, student = null }) => {
-    const { industry, availability, skill, search } = query;
+    const { industry, availability, skill, search, graduationYear } = query;
 
     const filterClauses = [
         { term: { role: 'alumni' } },
@@ -46,6 +53,10 @@ const buildEsQuery = ({ collegeId, excludeUserId, query = {}, student = null }) 
     }
     if (skill) {
         filterClauses.push({ term: { skills: { value: skill, case_insensitive: true } } });
+    }
+    const parsedGradYear = parseInt(graduationYear, 10);
+    if (graduationYear !== undefined && graduationYear !== '' && !Number.isNaN(parsedGradYear)) {
+        filterClauses.push({ term: { graduationYear: parsedGradYear } });
     }
 
     const boolQuery = {
@@ -158,11 +169,15 @@ const searchAlumniInES = async ({ collegeId, excludeUserId, query, student = nul
 };
 
 function applyMongoFilters(filter, query) {
-    const { industry, availability, skill, search } = query;
+    const { industry, availability, skill, search, graduationYear } = query;
 
     if (industry) filter.industry = { $regex: escapeRegex(industry), $options: 'i' };
     if (availability === 'true') filter.mentorshipAvailability = 'Available';
     if (skill) filter.skills = { $in: [new RegExp(escapeRegex(skill), 'i')] };
+    const parsedGradYear = parseInt(graduationYear, 10);
+    if (graduationYear !== undefined && graduationYear !== '' && !Number.isNaN(parsedGradYear)) {
+        filter.graduationYear = parsedGradYear;
+    }
 
     if (search && String(search).trim()) {
         const terms = String(search).trim().split(/\s+/).map(escapeRegex);
@@ -189,7 +204,7 @@ const getMatches = async (studentUser, query = {}) => {
         return { alumni: [], noCollege: true, collegeName: '', total: 0, totalPages: 1 };
     }
 
-    const { limit, skip } = parsePagination(query, 50, 100);
+    const { page, limit, skip } = parsePagination(query, 50, 100);
 
     // 1. Prefer college-scoped Elasticsearch weighted search + native pagination
     const esResult = await searchAlumniInES({
@@ -207,6 +222,7 @@ const getMatches = async (studentUser, query = {}) => {
                 alumni: [],
                 noCollege: false,
                 collegeName: student.college.name,
+                page,
                 total: esResult.total,
                 totalPages: Math.max(1, Math.ceil(esResult.total / limit)),
             };
@@ -227,6 +243,7 @@ const getMatches = async (studentUser, query = {}) => {
             alumni: orderedAlumni,
             noCollege: false,
             collegeName: student.college.name,
+            page,
             total: esResult.total,
             totalPages: Math.max(1, Math.ceil(esResult.total / limit)),
         };
@@ -252,6 +269,7 @@ const getMatches = async (studentUser, query = {}) => {
         alumni,
         noCollege: false,
         collegeName: student.college.name,
+        page,
         total,
         totalPages: Math.max(1, Math.ceil(total / limit)),
     };
@@ -265,7 +283,7 @@ const getDirectory = async (requesterUser, query = {}) => {
         return { alumni: [], noCollege: true, total: 0, totalPages: 1 };
     }
 
-    const { limit, skip } = parsePagination(query, 50, 100);
+    const { page, limit, skip } = parsePagination(query, 50, 100);
     const collegeId = requester.college ? requester.college._id : null;
 
     if (query.search && String(query.search).trim()) {
@@ -283,6 +301,7 @@ const getDirectory = async (requesterUser, query = {}) => {
                 return {
                     alumni: [],
                     noCollege: false,
+                    page,
                     total: esResult.total,
                     totalPages: Math.max(1, Math.ceil(esResult.total / limit)),
                 };
@@ -301,6 +320,7 @@ const getDirectory = async (requesterUser, query = {}) => {
             return {
                 alumni: orderedAlumni,
                 noCollege: false,
+                page,
                 total: esResult.total,
                 totalPages: Math.max(1, Math.ceil(esResult.total / limit)),
             };
@@ -319,17 +339,19 @@ const getDirectory = async (requesterUser, query = {}) => {
     }
 
     applyMongoFilters(filter, query);
+    const mongoSort = DIRECTORY_SORT_MAP[query.sort] || DIRECTORY_SORT_MAP.bestMatch;
 
     const [total, alumni] = await Promise.all([
         User.countDocuments(filter),
         User.find(filter)
             .populate('college', 'name')
             .select(DIRECTORY_SELECT_FIELDS)
+            .sort(mongoSort)
             .skip(skip)
             .limit(limit),
     ]);
 
-    return { alumni, noCollege: false, total, totalPages: Math.max(1, Math.ceil(total / limit)) };
+    return { alumni, noCollege: false, page, total, totalPages: Math.max(1, Math.ceil(total / limit)) };
 };
 
 /** Get single alumni profile (excludes sensitive internal fields). */

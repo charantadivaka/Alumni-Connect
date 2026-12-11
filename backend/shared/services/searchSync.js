@@ -131,6 +131,7 @@ const buildUserSearchDoc = (doc) => ({
     verificationStatus: doc.verificationStatus || 'Pending',
     isSuspended: Boolean(doc.isSuspended),
     mentorshipAvailability: doc.mentorshipAvailability || 'Available',
+    graduationYear: Number.isFinite(Number(doc.graduationYear)) ? Number(doc.graduationYear) : null,
     rating: typeof doc.rating === 'number' ? doc.rating : 0,
 });
 

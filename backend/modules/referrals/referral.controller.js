@@ -10,7 +10,7 @@ const requestReferral = async (req, res, next) => {
         const { sendNotification } = require('../../shared/services/notificationService');
         await sendNotification(alumniId, 'referral_request',
             `${req.user.name} is requesting a referral at ${req.body.company} for ${req.body.jobTitle}`,
-            '/alumni/referrals'
+            '/alumni/jobs-hub/referrals'
         );
         
         sendSuccess(res, referral, 'Referral requested', 201);
@@ -36,7 +36,7 @@ const respondReferral = async (req, res, next) => {
         const { sendNotification } = require('../../shared/services/notificationService');
         await sendNotification(studentId, 'referral_update',
             `Your referral request for ${referral.jobTitle} at ${referral.company} is now: ${status}`,
-            '/student/referrals'
+            '/student/jobs-hub/referrals'
         );
         
         sendSuccess(res, referral, `Referral marked as ${status}`);

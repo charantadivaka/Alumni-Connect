@@ -10,7 +10,7 @@ const bookInterview = async (req, res, next) => {
         const { sendNotification } = require('../../shared/services/notificationService');
         await sendNotification(alumniId, 'interview_request',
             `${req.user.name} booked a ${req.body.interviewType} mock interview with you`,
-            '/alumni/interviews'
+            '/alumni/jobs-hub/interviews'
         );
         
         sendSuccess(res, interview, 'Interview booked successfully', 201);
@@ -36,7 +36,7 @@ const respondInterview = async (req, res, next) => {
         const { sendNotification } = require('../../shared/services/notificationService');
         await sendNotification(studentId, 'interview_response',
             `Your mock interview request was ${status.toLowerCase()}`,
-            '/student/interviews'
+            '/student/jobs-hub/interviews'
         );
         
         sendSuccess(res, interview, `Interview request ${status.toLowerCase()}`);
@@ -52,7 +52,7 @@ const submitFeedback = async (req, res, next) => {
         const { sendNotification } = require('../../shared/services/notificationService');
         await sendNotification(studentId, 'interview_feedback',
             'Your mock interview feedback is ready!',
-            '/student/interviews'
+            '/student/jobs-hub/interviews'
         );
         
         sendSuccess(res, interview, 'Feedback submitted successfully');

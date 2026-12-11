@@ -12,7 +12,7 @@ const applyForJob = async (req, res, next) => {
             const { sendNotification } = require('../../shared/services/notificationService');
             await sendNotification(job.postedBy._id, 'job_application',
                 `${req.user.name} applied for your job: ${job.title}`,
-                `/alumni/applications/${job._id}`
+                `/alumni/jobs-hub/applications?jobId=${job._id}`
             );
         }
         
@@ -59,7 +59,7 @@ const updateApplicationStage = async (req, res, next) => {
         const { sendNotification } = require('../../shared/services/notificationService');
         await sendNotification(applicantId, 'application_update',
             `Your application for ${jobTitle} has moved to: ${stage}`,
-            '/student/applications'
+            '/student/jobs-hub/applications'
         );
         
         sendSuccess(res, application, 'Application stage updated');

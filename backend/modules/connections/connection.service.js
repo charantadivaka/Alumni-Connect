@@ -10,6 +10,8 @@
 const Connection = require('../../models/Connection');
 const User = require('../../models/User');
 const College = require('../../models/College');
+const { escapeRegex } = require('../../shared/utils/escapeRegex');
+const { parsePagination } = require('../../shared/utils/pagination');
 
 /**
  * Send a connection request.
@@ -42,8 +44,8 @@ const getMyConnections = async (userId) => {
     return Connection.find({
         $or: [{ sender: userId }, { receiver: userId }],
     })
-        .populate('sender',   'name role company designation profilePicture bio skills department currentYear collegeRollNumber graduationYear')
-        .populate('receiver', 'name role company designation profilePicture bio skills department currentYear collegeRollNumber graduationYear');
+        .populate('sender',   'name role company designation profilePicture bio skills department currentYear collegeRollNumber graduationYear yearsOfExperience')
+        .populate('receiver', 'name role company designation profilePicture bio skills department currentYear collegeRollNumber graduationYear yearsOfExperience');
 };
 
 /**
@@ -85,26 +87,56 @@ const removeConnection = async (connectionId, userId) => {
 };
 
 /**
- * Get students from the same college (for Network → Students tab).
- * Returns { students, collegeName, noCollege }.
+ * Get paginated students from the same college (for Network → Students tab).
+ * Supports search, skill, currentYear, page, limit filters.
+ * Returns { students, collegeName, noCollege, page, total, totalPages }.
  */
-const getStudentsDirectory = async (requestingUser) => {
+const getStudentsDirectory = async (requestingUser, query = {}) => {
     const me = await User.findById(requestingUser._id).select('college');
 
     if (!me || !me.college) {
-        return { noCollege: true, students: [], collegeName: '' };
+        return { noCollege: true, students: [], collegeName: '', page: 1, total: 0, totalPages: 1 };
     }
 
-    const [students, col] = await Promise.all([
-        User.find({
-            role:    'student',
-            college: me.college,
-            _id:     { $ne: requestingUser._id },
-        }).select('name email department currentYear collegeRollNumber bio skills profilePicture college'),
+    const { page, limit, skip } = parsePagination(query, 24, 100);
+    const filter = {
+        role:        'student',
+        college:     me.college,
+        isSuspended: { $ne: true },
+        _id:         { $ne: requestingUser._id },
+    };
+
+    const { search, skill, currentYear } = query;
+    if (search && String(search).trim()) {
+        const re = { $regex: escapeRegex(String(search).trim()), $options: 'i' };
+        filter.$or = [{ name: re }, { department: re }];
+    }
+    if (skill && String(skill).trim()) {
+        filter.skills = { $in: [new RegExp(escapeRegex(String(skill).trim()), 'i')] };
+    }
+    const parsedYear = parseInt(currentYear, 10);
+    if (currentYear !== undefined && currentYear !== '' && !Number.isNaN(parsedYear)) {
+        filter.currentYear = parsedYear;
+    }
+
+    const [total, students, col] = await Promise.all([
+        User.countDocuments(filter),
+        User.find(filter)
+            .select('name department currentYear collegeRollNumber bio skills profilePicture college')
+            .sort({ currentYear: 1, name: 1 })
+            .skip(skip)
+            .limit(limit),
         College.findById(me.college).select('name'),
     ]);
 
-    return { students, collegeName: col?.name || '', noCollege: false };
+    return {
+        students,
+        collegeName: col?.name || '',
+        noCollege: false,
+        page,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+    };
 };
 
 module.exports = {

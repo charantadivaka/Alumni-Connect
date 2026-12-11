@@ -26,7 +26,7 @@ describe('College-Scoped ES Alumni Search & Weighted Scoring Unit Suite', () => 
         mockState.esClient = null;
     });
 
-    it('buildEsQuery scopes by college, Verified status, non-suspended, and weighted function_score', () => {
+    it('buildEsQuery scopes by college, Verified status, non-suspended, graduationYear, and weighted function_score', () => {
         const student = {
             _id: 'stu_1',
             skills: ['React', 'Node.js'],
@@ -37,7 +37,7 @@ describe('College-Scoped ES Alumni Search & Weighted Scoring Unit Suite', () => 
         const query = matchService.buildEsQuery({
             collegeId: 'col_42',
             excludeUserId: 'stu_1',
-            query: { search: 'Staff', industry: 'FinTech', availability: 'true', skill: 'React' },
+            query: { search: 'Staff', industry: 'FinTech', availability: 'true', skill: 'React', graduationYear: '2020' },
             student,
         });
 
@@ -50,6 +50,7 @@ describe('College-Scoped ES Alumni Search & Weighted Scoring Unit Suite', () => 
                 { term: { industry: { value: 'FinTech', case_insensitive: true } } },
                 { term: { mentorshipAvailability: 'Available' } },
                 { term: { skills: { value: 'React', case_insensitive: true } } },
+                { term: { graduationYear: 2020 } },
             ])
         );
         expect(query.function_score.query.bool.must_not).toEqual([{ ids: { values: ['stu_1'] } }]);
@@ -122,7 +123,7 @@ describe('College-Scoped ES Alumni Search & Weighted Scoring Unit Suite', () => 
         expect(res.alumni[0].matchScore).toBe(10); // 3 (skill) + 5 (industry) + 2 (avail)
     });
 
-    it('getDirectory falls back cleanly to MongoDB if ES errors', async () => {
+    it('getDirectory falls back cleanly to MongoDB with sorting, graduationYear filter, and full fields if ES errors', async () => {
         const requesterDoc = {
             _id: 'stu_1',
             role: 'student',
@@ -136,20 +137,28 @@ describe('College-Scoped ES Alumni Search & Weighted Scoring Unit Suite', () => 
             search: jest.fn().mockRejectedValue(new Error('ES timeout')),
         };
 
+        const limitMock = jest.fn().mockResolvedValue([{ _id: 'alum_fallback', name: 'Fallback Alumni' }]);
+        const skipMock = jest.fn().mockReturnValue({ limit: limitMock });
+        const sortMock = jest.fn().mockReturnValue({ skip: skipMock });
+        const selectMock = jest.fn().mockReturnValue({ sort: sortMock });
+
         User.countDocuments.mockResolvedValue(1);
         User.find.mockReturnValue({
             populate: jest.fn().mockReturnValue({
-                select: jest.fn().mockReturnValue({
-                    skip: jest.fn().mockReturnValue({
-                        limit: jest.fn().mockResolvedValue([{ _id: 'alum_fallback', name: 'Fallback Alumni' }]),
-                    }),
-                }),
+                select: selectMock,
             }),
         });
 
-        const res = await matchService.getDirectory({ _id: 'stu_1' }, { search: 'Fallback', page: '1', limit: '10' });
+        const res = await matchService.getDirectory(
+            { _id: 'stu_1' },
+            { search: 'Fallback', graduationYear: '2019', sort: 'mostMentored', page: '1', limit: '10' }
+        );
         expect(res.total).toBe(1);
         expect(res.alumni[0]._id).toBe('alum_fallback');
+        expect(User.find).toHaveBeenCalledWith(expect.objectContaining({ graduationYear: 2019 }));
+        expect(selectMock).toHaveBeenCalledWith(expect.stringContaining('yearsOfExperience'));
+        expect(selectMock).toHaveBeenCalledWith(expect.stringContaining('createdAt'));
+        expect(sortMock).toHaveBeenCalledWith({ mentorshipsCount: -1, createdAt: -1 });
     });
 
     it('getMatches falls back to MongoDB $facet aggregation when ES is disabled and paginates beyond 500', async () => {

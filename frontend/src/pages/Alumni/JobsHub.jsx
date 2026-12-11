@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useState, useEffect } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Sidebar } from '../../components/layout/Sidebar';
 import ManageJobs from './ManageJobs';
 import ManageApplications from './ManageApplications';
@@ -35,11 +35,24 @@ const InnerSidebar = ({ active, onChange }) => (
 
 const AlumniJobsHub = () => {
   const location = useLocation();
+  const navigate = useNavigate();
   const pathLast = location.pathname.split('/').pop();
   const validKeys = SECTIONS.map(s => s.key);
   const [active, setActive] = useState(
     validKeys.includes(pathLast) ? pathLast : 'manage-jobs'
   );
+
+  useEffect(() => {
+    const seg = location.pathname.split('/').pop();
+    if (SECTIONS.some(s => s.key === seg)) {
+      setActive(seg);
+    }
+  }, [location.pathname]);
+
+  const handleTabChange = (key) => {
+    setActive(key);
+    navigate(`/alumni/jobs-hub/${key}`);
+  };
 
   const ActiveComponent = SECTIONS.find(s => s.key === active)?.Component || ManageJobs;
 
@@ -47,7 +60,7 @@ const AlumniJobsHub = () => {
     <div className="hub-layout">
       <Sidebar />
       <div className="hub-body">
-        <InnerSidebar active={active} onChange={setActive} />
+        <InnerSidebar active={active} onChange={handleTabChange} />
         <div className="hub-content hub-content-wrapper">
           <style>{`
             .hub-content-wrapper .dashboard-layout { display: block !important; }

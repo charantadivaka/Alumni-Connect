@@ -1,15 +1,20 @@
 import { useEffect, useState, useMemo, useCallback } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useDebounce } from '../../hooks/useDebounce';
 import { Sidebar } from '../../components/layout/Sidebar';
 import { matchService } from '../../services/matchService';
 import { connectionService } from '../../services/otherServices';
 import { useAuth } from '../../context/AuthContext';
-import { api } from '../../services/api';
 import '../../styles/Student/Network.css';
 
 /* ── helpers ─────────────────────────────────────────────────────────── */
 const INDUSTRIES = ['', 'Technology', 'Finance', 'Healthcare', 'Education', 'Consulting', 'E-commerce'];
+const CURRENT_CAL_YEAR = new Date().getFullYear();
+const GRADUATION_YEARS = Array.from({ length: CURRENT_CAL_YEAR + 4 - 1975 + 1 }, (_, i) => CURRENT_CAL_YEAR + 4 - i);
+const STUDENT_YEARS = [1, 2, 3, 4, 5];
+const PAGE_LIMIT = 24;
+
+const getId = (val) => (val && typeof val === 'object' ? val._id : val);
 
 const getAvailabilityStatus = (status) => {
   if (status === 'Available') return { text: 'Available for Mentorship', color: 'var(--clr-success)', symbol: '🟢' };
@@ -27,13 +32,22 @@ const AlumniTab = () => {
   const [loading, setLoading]         = useState(true);
   const [collegeName, setCollegeName] = useState('');
   const [noCollege, setNoCollege]     = useState(false);
-  const [filters, setFilters]         = useState({ search: '', industry: '', availability: '', skill: '' });
+  const [filters, setFilters]         = useState({ search: '', industry: '', availability: '', skill: '', graduationYear: '' });
   const [sortOption, setSortOption]   = useState('bestMatch');
+  const [page, setPage]               = useState(1);
+  const [totalPages, setTotalPages]   = useState(1);
+  const [total, setTotal]             = useState(0);
 
   const debouncedSearch       = useDebounce(filters.search, 500);
   const debouncedIndustry     = filters.industry;
   const debouncedAvailability = filters.availability;
-  const debouncedSkill        = filters.skill;
+  const debouncedSkill        = useDebounce(filters.skill, 500);
+  const debouncedGradYear     = filters.graduationYear;
+
+  const updateFilter = (key, value) => {
+    setFilters(p => ({ ...p, [key]: value }));
+    setPage(1);
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -42,6 +56,10 @@ const AlumniTab = () => {
       industry: debouncedIndustry,
       availability: debouncedAvailability,
       skill: debouncedSkill,
+      graduationYear: debouncedGradYear,
+      sort: sortOption,
+      page,
+      limit: PAGE_LIMIT,
     };
     try {
       const matchPromise = user.role === 'alumni'
@@ -58,17 +76,24 @@ const AlumniTab = () => {
         setAlumni(result.alumni || []);
         setCollegeName(result.collegeName || '');
         setNoCollege(result.noCollege || false);
+        setTotal(result.total ?? (result.alumni || []).length);
+        setTotalPages(Math.max(1, result.totalPages || 1));
       } else {
-        setAlumni(Array.isArray(result) ? result : []);
+        const list = Array.isArray(result) ? result : [];
+        setAlumni(list);
+        setTotal(list.length);
+        setTotalPages(1);
       }
       setConnections(conns);
     } catch (err) {
       console.error('[Network] Failed to load alumni:', err);
       setAlumni([]);
+      setTotal(0);
+      setTotalPages(1);
     } finally {
       setLoading(false);
     }
-  }, [debouncedSearch, debouncedIndustry, debouncedAvailability, debouncedSkill, user.role]);
+  }, [debouncedSearch, debouncedIndustry, debouncedAvailability, debouncedSkill, debouncedGradYear, sortOption, page, user.role]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -91,10 +116,23 @@ const AlumniTab = () => {
 
   const handleConnect = async (id) => {
     try {
-      await connectionService.request(id);
-      setConnections(prev => [...prev, { sender: { _id: user._id }, receiver: { _id: id }, status: 'Pending' }]);
+      const created = await connectionService.request(id);
+      setConnections(prev => [...prev, created || { sender: { _id: user._id }, receiver: { _id: id }, status: 'Pending' }]);
     } catch (err) {
       alert(err.message || 'Failed to send request.');
+    }
+  };
+
+  const handleRespond = async (connId, action) => {
+    try {
+      await connectionService.respond(connId, { status: action });
+      if (action === 'Accepted') {
+        setConnections(prev => prev.map(c => c._id === connId ? { ...c, status: 'Accepted' } : c));
+      } else {
+        setConnections(prev => prev.filter(c => c._id !== connId));
+      }
+    } catch (err) {
+      alert(err.message || 'Failed to respond.');
     }
   };
 
@@ -131,32 +169,39 @@ const AlumniTab = () => {
       {/* Filters */}
       {!noCollege && (
         <div className="card" style={{ marginBottom: 'var(--sp-lg)', display: 'flex', gap: 'var(--sp-md)', flexWrap: 'wrap', alignItems: 'flex-end' }}>
-          <div className="form-group" style={{ flex: '1 1 200px' }}>
+          <div className="form-group" style={{ flex: '1 1 180px' }}>
             <label className="form-label">Search</label>
             <input className="form-input" placeholder="Name, company, role…" value={filters.search}
-              onChange={e => setFilters(p => ({ ...p, search: e.target.value }))} />
+              onChange={e => updateFilter('search', e.target.value)} />
           </div>
           <div className="form-group" style={{ flex: '1 1 140px' }}>
             <label className="form-label">Industry</label>
-            <select className="form-input" value={filters.industry} onChange={e => setFilters(p => ({ ...p, industry: e.target.value }))}>
+            <select className="form-input" value={filters.industry} onChange={e => updateFilter('industry', e.target.value)}>
               {INDUSTRIES.map(i => <option key={i} value={i}>{i || 'All Industries'}</option>)}
             </select>
           </div>
-          <div className="form-group" style={{ flex: '1 1 120px' }}>
+          <div className="form-group" style={{ flex: '1 1 130px' }}>
+            <label className="form-label">Pass-Out Year</label>
+            <select className="form-input" value={filters.graduationYear} onChange={e => updateFilter('graduationYear', e.target.value)}>
+              <option value="">All Years</option>
+              {GRADUATION_YEARS.map(yr => <option key={yr} value={yr}>{yr}</option>)}
+            </select>
+          </div>
+          <div className="form-group" style={{ flex: '1 1 130px' }}>
             <label className="form-label">Availability</label>
-            <select className="form-input" value={filters.availability} onChange={e => setFilters(p => ({ ...p, availability: e.target.value }))}>
+            <select className="form-input" value={filters.availability} onChange={e => updateFilter('availability', e.target.value)}>
               <option value="">All</option>
               <option value="true">Available for Mentorship</option>
             </select>
           </div>
-          <div className="form-group" style={{ flex: '1 1 140px' }}>
+          <div className="form-group" style={{ flex: '1 1 120px' }}>
             <label className="form-label">Skill</label>
             <input className="form-input" placeholder="e.g. React" value={filters.skill}
-              onChange={e => setFilters(p => ({ ...p, skill: e.target.value }))} />
+              onChange={e => updateFilter('skill', e.target.value)} />
           </div>
-          <div className="form-group" style={{ flex: '1 1 140px' }}>
+          <div className="form-group" style={{ flex: '1 1 130px' }}>
             <label className="form-label">Sort By</label>
-            <select className="form-input" value={sortOption} onChange={e => setSortOption(e.target.value)}>
+            <select className="form-input" value={sortOption} onChange={e => { setSortOption(e.target.value); setPage(1); }}>
               <option value="bestMatch">Best Match</option>
               <option value="mostActive">Most Active</option>
               <option value="mostMentored">Most Mentored</option>
@@ -181,10 +226,11 @@ const AlumniTab = () => {
             const isTopMentor = maxMentorships > 0 && a.mentorshipsCount === maxMentorships;
             const avail = getAvailabilityStatus(a.mentorshipAvailability || 'Available');
             const conn = connections.find(c =>
-              (c.sender?._id === user._id && c.receiver?._id === a._id) ||
-              (c.receiver?._id === user._id && c.sender?._id === a._id)
+              (getId(c.sender) === user._id && getId(c.receiver) === a._id) ||
+              (getId(c.receiver) === user._id && getId(c.sender) === a._id)
             );
             const connStatus = conn ? conn.status : 'None';
+            const isIncomingPending = connStatus === 'Pending' && getId(conn.receiver) === user._id;
 
             return (
               <div key={a._id} className="card slide-up" style={{ display: 'flex', flexDirection: 'column', height: '100%', padding: '24px 20px', position: 'relative' }}>
@@ -233,7 +279,13 @@ const AlumniTab = () => {
                 <div style={{ display: 'flex', gap: 10, marginTop: 'auto' }}>
                   <Link to={`/${user.role}/alumni/${a._id}`} className="btn btn-outline btn-sm" style={{ flex: 1, textAlign: 'center' }}>Profile</Link>
                   {connStatus === 'None'     && <button className="btn btn-primary btn-sm" style={{ flex: 1 }} onClick={() => handleConnect(a._id)}>Connect</button>}
-                  {connStatus === 'Pending'  && <button className="btn btn-primary btn-sm" style={{ flex: 1, opacity: 0.7 }} disabled>Request Sent</button>}
+                  {isIncomingPending && (
+                    <div style={{ flex: 1, display: 'flex', gap: 6 }}>
+                      <button className="btn btn-primary btn-sm" style={{ flex: 1 }} onClick={() => handleRespond(conn._id, 'Accepted')}>Accept</button>
+                      <button className="btn btn-ghost btn-sm" style={{ color: 'var(--clr-danger)' }} onClick={() => handleRespond(conn._id, 'Rejected')}>Decline</button>
+                    </div>
+                  )}
+                  {connStatus === 'Pending' && !isIncomingPending && <button className="btn btn-primary btn-sm" style={{ flex: 1, opacity: 0.7 }} disabled>Request Sent</button>}
                   {connStatus === 'Accepted' && (
                     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
                       <span className="badge badge-success" style={{ width: '100%', justifyContent: 'center', fontSize: '0.8rem' }}>✓ Connected</span>
@@ -253,6 +305,20 @@ const AlumniTab = () => {
           })}
         </div>
       )}
+
+      {!loading && !noCollege && sortedAlumni.length > 0 && (
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 'var(--sp-lg)', flexWrap: 'wrap', gap: 12 }}>
+          <span style={{ fontSize: '0.85rem', color: 'var(--clr-text-muted)' }}>
+            Showing page {page} of {totalPages} ({total} {total === 1 ? 'alumnus' : 'alumni'} in {collegeName || 'your college'})
+          </span>
+          {totalPages > 1 && (
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button className="btn btn-outline btn-sm" disabled={page <= 1} onClick={() => setPage(p => Math.max(1, p - 1))}>← Previous</button>
+              <button className="btn btn-outline btn-sm" disabled={page >= totalPages} onClick={() => setPage(p => Math.min(totalPages, p + 1))}>Next →</button>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 };
@@ -267,35 +333,66 @@ const StudentsTab = () => {
   const [loading, setLoading]         = useState(true);
   const [search, setSearch]           = useState('');
   const [skillFilter, setSkillFilter] = useState('');
+  const [yearFilter, setYearFilter]   = useState('');
+  const [page, setPage]               = useState(1);
+  const [totalPages, setTotalPages]   = useState(1);
+  const [total, setTotal]             = useState(0);
   const [noCollege, setNoCollege]     = useState(false);
   const [collegeName, setCollegeName] = useState('');
 
-  useEffect(() => {
-    const fetchData = async () => {
-      try {
-        const [studentsRes, conns] = await Promise.all([
-          api.get('/connections/students'),
-          connectionService.getMy(),
-        ]);
-        setStudents(studentsRes.students || studentsRes || []);
-        setCollegeName(studentsRes.collegeName || '');
-        setNoCollege(studentsRes.noCollege || false);
-        setConnections(conns);
-      } catch {
-        setStudents([]);
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchData();
-  }, []);
+  const debouncedSearch = useDebounce(search, 350);
+  const debouncedSkill  = useDebounce(skillFilter, 350);
+
+  const loadStudents = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [studentsRes, conns] = await Promise.all([
+        connectionService.getStudents({
+          search: debouncedSearch,
+          skill: debouncedSkill,
+          currentYear: yearFilter,
+          page,
+          limit: PAGE_LIMIT,
+        }),
+        connectionService.getMy().catch(() => []),
+      ]);
+      const list = studentsRes.students || (Array.isArray(studentsRes) ? studentsRes : []);
+      setStudents(list);
+      setCollegeName(studentsRes.collegeName || '');
+      setNoCollege(studentsRes.noCollege || false);
+      setTotal(studentsRes.total ?? list.length);
+      setTotalPages(Math.max(1, studentsRes.totalPages || 1));
+      setConnections(conns);
+    } catch {
+      setStudents([]);
+      setTotal(0);
+      setTotalPages(1);
+    } finally {
+      setLoading(false);
+    }
+  }, [debouncedSearch, debouncedSkill, yearFilter, page]);
+
+  useEffect(() => { loadStudents(); }, [loadStudents]);
 
   const handleConnect = async (id) => {
     try {
-      await connectionService.request(id);
-      setConnections(prev => [...prev, { sender: { _id: user._id }, receiver: { _id: id }, status: 'Pending' }]);
+      const created = await connectionService.request(id);
+      setConnections(prev => [...prev, created || { sender: { _id: user._id }, receiver: { _id: id }, status: 'Pending' }]);
     } catch (err) {
       alert(err.message || 'Failed to send request.');
+    }
+  };
+
+  const handleRespond = async (connId, action) => {
+    try {
+      await connectionService.respond(connId, { status: action });
+      if (action === 'Accepted') {
+        setConnections(prev => prev.map(c => c._id === connId ? { ...c, status: 'Accepted' } : c));
+      } else {
+        setConnections(prev => prev.filter(c => c._id !== connId));
+      }
+    } catch (err) {
+      alert(err.message || 'Failed to respond.');
     }
   };
 
@@ -308,23 +405,6 @@ const StudentsTab = () => {
       alert(err.message || 'Failed to remove connection.');
     }
   };
-
-  const debouncedSearch = useDebounce(search, 300);
-  const debouncedSkill  = useDebounce(skillFilter, 300);
-
-  const filtered = students.filter(s => {
-    let match = true;
-    if (debouncedSearch) {
-      const q = debouncedSearch.toLowerCase();
-      match = match && (s.name?.toLowerCase().includes(q) || s.department?.toLowerCase().includes(q));
-    }
-    if (debouncedSkill) {
-      const sq = debouncedSkill.toLowerCase();
-      const hasSkill = s.skills && s.skills.some(skill => skill.toLowerCase().includes(sq));
-      match = match && hasSkill;
-    }
-    return match;
-  });
 
   if (loading) return <div className="loading-center"><div className="spinner" /></div>;
 
@@ -355,8 +435,19 @@ const StudentsTab = () => {
             className="form-input"
             placeholder="Name or department…"
             value={search}
-            onChange={e => setSearch(e.target.value)}
+            onChange={e => { setSearch(e.target.value); setPage(1); }}
           />
+        </div>
+        <div className="form-group" style={{ flex: '1 1 130px' }}>
+          <label className="form-label">Current Year</label>
+          <select
+            className="form-input"
+            value={yearFilter}
+            onChange={e => { setYearFilter(e.target.value); setPage(1); }}
+          >
+            <option value="">All Years</option>
+            {STUDENT_YEARS.map(y => <option key={y} value={y}>Year {y}</option>)}
+          </select>
         </div>
         <div className="form-group" style={{ flex: '1 1 140px' }}>
           <label className="form-label">Skill</label>
@@ -364,12 +455,12 @@ const StudentsTab = () => {
             className="form-input"
             placeholder="e.g. React"
             value={skillFilter}
-            onChange={e => setSkillFilter(e.target.value)}
+            onChange={e => { setSkillFilter(e.target.value); setPage(1); }}
           />
         </div>
       </div>
 
-      {filtered.length === 0 ? (
+      {students.length === 0 ? (
         <div className="empty-state card">
           <div className="empty-icon">🎓</div>
           <h3>No students found</h3>
@@ -377,13 +468,14 @@ const StudentsTab = () => {
         </div>
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 'var(--sp-lg)' }}>
-          {filtered.map(s => {
+          {students.map(s => {
             if (s._id === user?._id) return null; // skip self
             const conn = connections.find(c =>
-              (c.sender?._id === user._id && c.receiver?._id === s._id) ||
-              (c.receiver?._id === user._id && c.sender?._id === s._id)
+              (getId(c.sender) === user._id && getId(c.receiver) === s._id) ||
+              (getId(c.receiver) === user._id && getId(c.sender) === s._id)
             );
             const connStatus = conn ? conn.status : 'None';
+            const isIncomingPending = connStatus === 'Pending' && getId(conn.receiver) === user._id;
 
             return (
               <div key={s._id} className="card slide-up" style={{ display: 'flex', flexDirection: 'column', padding: '20px', gap: 12 }}>
@@ -397,8 +489,8 @@ const StudentsTab = () => {
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <div style={{ fontWeight: 700, fontSize: '1rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.name}</div>
                     <div style={{ fontSize: '0.8rem', color: 'var(--clr-text-muted)' }}>{s.department}</div>
-                    {s.year && <div style={{ fontSize: '0.75rem', color: 'var(--clr-text-faint)' }}>Year {s.year}</div>}
-                    {s.rollNo && <div style={{ fontSize: '0.7rem', color: 'var(--clr-text-faint)' }}>Roll: {s.rollNo}</div>}
+                    {s.currentYear && <div style={{ fontSize: '0.75rem', color: 'var(--clr-text-faint)' }}>Year {s.currentYear}</div>}
+                    {s.collegeRollNumber && <div style={{ fontSize: '0.7rem', color: 'var(--clr-text-faint)' }}>Roll: {s.collegeRollNumber}</div>}
                   </div>
                 </div>
 
@@ -426,7 +518,13 @@ const StudentsTab = () => {
                     style={{ flex: 1, textAlign: 'center' }}
                   >Profile</Link>
                   {connStatus === 'None'     && <button className="btn btn-primary btn-sm" style={{ flex: 1 }} onClick={() => handleConnect(s._id)}>Connect</button>}
-                  {connStatus === 'Pending'  && <button className="btn btn-primary btn-sm" style={{ flex: 1, opacity: 0.7 }} disabled>Request Sent</button>}
+                  {isIncomingPending && (
+                    <div style={{ flex: 1, display: 'flex', gap: 6 }}>
+                      <button className="btn btn-primary btn-sm" style={{ flex: 1 }} onClick={() => handleRespond(conn._id, 'Accepted')}>Accept</button>
+                      <button className="btn btn-ghost btn-sm" style={{ color: 'var(--clr-danger)' }} onClick={() => handleRespond(conn._id, 'Rejected')}>Decline</button>
+                    </div>
+                  )}
+                  {connStatus === 'Pending' && !isIncomingPending && <button className="btn btn-primary btn-sm" style={{ flex: 1, opacity: 0.7 }} disabled>Request Sent</button>}
                   {connStatus === 'Accepted' && (
                     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
                       <span className="badge badge-success" style={{ width: '100%', justifyContent: 'center', fontSize: '0.8rem', padding: '8px' }}>✓ Connected</span>
@@ -446,6 +544,20 @@ const StudentsTab = () => {
           })}
         </div>
       )}
+
+      {!loading && !noCollege && students.length > 0 && (
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 'var(--sp-lg)', flexWrap: 'wrap', gap: 12 }}>
+          <span style={{ fontSize: '0.85rem', color: 'var(--clr-text-muted)' }}>
+            Showing page {page} of {totalPages} ({total} {total === 1 ? 'student' : 'students'} in {collegeName || 'your college'})
+          </span>
+          {totalPages > 1 && (
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button className="btn btn-outline btn-sm" disabled={page <= 1} onClick={() => setPage(p => Math.max(1, p - 1))}>← Previous</button>
+              <button className="btn btn-outline btn-sm" disabled={page >= totalPages} onClick={() => setPage(p => Math.min(totalPages, p + 1))}>Next →</button>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 };
@@ -454,7 +566,18 @@ const StudentsTab = () => {
    Main Network page
 ──────────────────────────────────────────────────────────────────────── */
 const Network = () => {
-  const [activeTab, setActiveTab] = useState('alumni');
+  const location = useLocation();
+  const [activeTab, setActiveTab] = useState(() => {
+    const tab = new URLSearchParams(location.search).get('tab');
+    return tab === 'students' ? 'students' : 'alumni';
+  });
+
+  useEffect(() => {
+    const tab = new URLSearchParams(location.search).get('tab');
+    if (tab === 'students' || tab === 'alumni') {
+      setActiveTab(tab);
+    }
+  }, [location.search]);
 
   const tabs = [
     { key: 'alumni',   label: '🎓 Alumni',   desc: 'Find verified alumni from your college' },

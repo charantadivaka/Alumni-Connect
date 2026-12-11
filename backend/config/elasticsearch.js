@@ -31,6 +31,7 @@ const USERS_MAPPING = {
         verificationStatus: { type: 'keyword' },
         isSuspended: { type: 'boolean' },
         mentorshipAvailability: { type: 'keyword' },
+        graduationYear: { type: 'integer' },
         rating: { type: 'float' },
     },
 };

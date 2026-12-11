@@ -1,5 +1,13 @@
 import { api } from './api';
 
+const buildQuery = (params) => {
+  const q = Object.entries(params)
+    .filter(([, v]) => v !== undefined && v !== '' && v !== null)
+    .map(([k, v]) => `${k}=${encodeURIComponent(v)}`)
+    .join('&');
+  return q ? `?${q}` : '';
+};
+
 export const resumeService = {
   getUploadSignature: () => api.get('/resumes/upload-signature'),
   upload:     (data)  => api.post('/resumes', data),
@@ -23,7 +31,7 @@ export const bookmarkService = {
 export const connectionService = {
   request:     (userId)       => api.post(`/connections/request/${userId}`),
   getMy:       ()             => api.get('/connections/my'),
-  getStudents: ()             => api.get('/connections/students'),
+  getStudents: (filters = {}) => api.get(`/connections/students${buildQuery(filters)}`),
   respond:     (id, data)     => api.put(`/connections/respond/${id}`, data),
   remove:      (id)           => api.delete(`/connections/${id}`),
 };

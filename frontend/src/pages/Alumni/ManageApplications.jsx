@@ -1,9 +1,12 @@
 import { useState, useEffect, useMemo } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Sidebar } from '../../components/layout/Sidebar';
 import { applicationService } from '../../services/jobService';
 import '../../styles/Alumni/ManageApplications.css';
 
 const ManageApplications = () => {
+  const location = useLocation();
+  const navigate = useNavigate();
   const [applications, setApplications] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -11,6 +14,11 @@ const ManageApplications = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('All'); // 'All' or specific stage
   const [sortOrder, setSortOrder] = useState('desc'); // desc = newest first
+  const [jobIdFilter, setJobIdFilter] = useState(() => new URLSearchParams(location.search).get('jobId') || '');
+
+  useEffect(() => {
+    setJobIdFilter(new URLSearchParams(location.search).get('jobId') || '');
+  }, [location.search]);
   
   // Selected Application for viewing details
   const [selectedApp, setSelectedApp] = useState(null);
@@ -62,6 +70,11 @@ const ManageApplications = () => {
       });
     }
 
+    // Filter by specific Job ID (from deep-linked notification)
+    if (jobIdFilter) {
+      result = result.filter(app => (app.job?._id || app.job) === jobIdFilter);
+    }
+
     // Filter by Status (Stage)
     if (statusFilter !== 'All') {
       result = result.filter(app => app.stage === statusFilter);
@@ -75,7 +88,7 @@ const ManageApplications = () => {
     });
 
     return result;
-  }, [applications, searchQuery, statusFilter, sortOrder]);
+  }, [applications, searchQuery, statusFilter, sortOrder, jobIdFilter]);
 
   return (
     <div className="dashboard-layout">
@@ -89,6 +102,22 @@ const ManageApplications = () => {
         </div>
 
         {error && <div className="card" style={{ color: 'var(--clr-danger)', marginBottom: 'var(--sp-md)' }}>{error}</div>}
+
+        {jobIdFilter && (
+          <div className="card" style={{ marginBottom: '15px', padding: '10px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+            <span className="text-sm">Showing applications for the selected job notification.</span>
+            <button
+              type="button"
+              className="btn btn-outline btn-xs"
+              onClick={() => {
+                setJobIdFilter('');
+                navigate('/alumni/jobs-hub/applications', { replace: true });
+              }}
+            >
+              Show All Jobs
+            </button>
+          </div>
+        )}
 
         <div className="card" style={{ marginBottom: '20px', display: 'flex', gap: '15px', flexWrap: 'wrap', alignItems: 'center' }}>
           <div style={{ flex: 1, minWidth: '200px' }}>
