@@ -262,15 +262,35 @@ const deleteAccount = async (userId) => {
     const RefreshToken  = require('../../models/RefreshToken');
     const { destroyCloudinaryResumeAsset } = require('../resumes/resume.service');
 
-    const [mentorshipDocs, interviewDocs, userResumes, targetUser, userJobs] = await Promise.all([
+    const mongoose      = require('mongoose');
+    const [mentorshipDocs, interviewDocs, userResumes, targetUser, userJobs, userEvents, userStories, userForums] = await Promise.all([
         Mentorship.find({ student: userId, slot: { $ne: null } }).select('slot').lean(),
         MockInterview.find({ student: userId, slot: { $ne: null } }).select('slot').lean(),
         Resume.find({ student: userId }).select('fileData cloudinaryPublicId').lean(),
         User.findById(userId).select('profilePicture').lean(),
         Job.find({ postedBy: userId }).select('_id').lean(),
+        Event.find({ createdBy: userId }).select('_id').lean(),
+        Story.find({ author: userId }).select('_id').lean(),
+        Forum.find({ author: userId }).select('_id').lean(),
     ]);
 
     const userJobIds = (userJobs || []).map(j => j._id);
+    const userEventIds = (userEvents || []).map(e => e._id);
+    const userStoryIds = (userStories || []).map(s => s._id);
+    const userForumIds = (userForums || []).map(f => f._id);
+    const userIdMatch = mongoose.Types.ObjectId.isValid(userId)
+        ? new mongoose.Types.ObjectId(userId)
+        : userId;
+
+    const bookmarkOr = [
+        { user: userId },
+        { refId: userId, refModel: 'User' },
+    ];
+    if (userJobIds.length > 0) bookmarkOr.push({ refId: { $in: userJobIds }, refModel: 'Job' });
+    if (userEventIds.length > 0) bookmarkOr.push({ refId: { $in: userEventIds }, refModel: 'Event' });
+    if (userStoryIds.length > 0) bookmarkOr.push({ refId: { $in: userStoryIds }, refModel: 'Story' });
+    if (userForumIds.length > 0) bookmarkOr.push({ refId: { $in: userForumIds }, refModel: 'Forum' });
+
     const bookedSlotIds = [
         ...(mentorshipDocs || []).map(m => m.slot),
         ...(interviewDocs || []).map(i => i.slot),
@@ -311,17 +331,32 @@ const deleteAccount = async (userId) => {
         MentorSlot.deleteMany({ alumni: userId }),
         Resume.deleteMany({ student: userId }),
         Referral.deleteMany({ $or: [{ student: userId }, { alumni: userId }] }),
-        Bookmark.deleteMany({ $or: [{ user: userId }, { refId: { $in: userJobIds }, refModel: 'Job' }] }),
+        Bookmark.deleteMany({ $or: bookmarkOr }),
         PasswordReset.deleteMany({ userId }),
         RefreshToken.deleteMany({ userId }),
-        // Remove stale userId references from peer documents
+        // Remove stale userId references & keep denormalized engagement counters accurate
         User.updateMany({ blockedUsers: userId }, { $pull: { blockedUsers: userId } }),
         Event.updateMany({ rsvps: userId }, { $pull: { rsvps: userId } }),
+        Forum.updateMany({ upvotes: userId }, { $pull: { upvotes: userId }, $inc: { upvoteCount: -1 } }),
+        Forum.updateMany({ followers: userId }, { $pull: { followers: userId } }),
         Forum.updateMany(
-            { $or: [{ upvotes: userId }, { followers: userId }] },
-            { $pull: { upvotes: userId, followers: userId } }
+            { 'replies.author': userId },
+            [
+                {
+                    $set: {
+                        replies: {
+                            $filter: {
+                                input: '$replies',
+                                as: 'r',
+                                cond: { $ne: ['$$r.author', userIdMatch] },
+                            },
+                        },
+                    },
+                },
+                { $set: { replyCount: { $size: '$replies' } } },
+            ]
         ),
-        Story.updateMany({ likes: userId }, { $pull: { likes: userId } }),
+        Story.updateMany({ likes: userId }, { $pull: { likes: userId }, $inc: { likeCount: -1 } }),
     ];
 
     if (bookedSlotIds.length > 0) {

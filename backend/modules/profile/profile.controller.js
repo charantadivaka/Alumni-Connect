@@ -3,6 +3,7 @@
 const profileService = require('./profile.service');
 const { sendSuccess } = require('../../shared/utils/response');
 const { server: serverConfig } = require('../../shared/config');
+const { clearCsrfCookie } = require('../../shared/middleware/csrfProtection');
 
 const getMyProfile = async (req, res, next) => {
     try {
@@ -53,6 +54,7 @@ const deleteAccount = async (req, res, next) => {
         };
         res.cookie('jwt', '', clearOpts);
         res.cookie('refreshToken', '', { ...clearOpts, path: '/api/auth' });
+        clearCsrfCookie(res);
         sendSuccess(res, null, 'Account deleted successfully');
     } catch (err) {
         next(err);

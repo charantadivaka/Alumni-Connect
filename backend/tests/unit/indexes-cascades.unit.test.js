@@ -111,6 +111,9 @@ describe('Task 3.3 — Model Indexes & Cascade Cleanup Unit Suite (MED-06, MED-0
             profilePicture: 'https://res.cloudinary.com/demo-cloud/image/upload/v1/alumniconnect/profiles/avatar1.png',
         }));
         Job.find.mockReturnValue(chainSelectLean([{ _id: 'job_1' }]));
+        Event.find.mockReturnValue(chainSelectLean([{ _id: 'evt_1' }]));
+        Story.find.mockReturnValue(chainSelectLean([{ _id: 'sto_1' }]));
+        Forum.find.mockReturnValue(chainSelectLean([{ _id: 'frm_1' }]));
 
         await profileService.deleteAccount('u1');
 
@@ -122,8 +125,42 @@ describe('Task 3.3 — Model Indexes & Cascade Cleanup Unit Suite (MED-06, MED-0
         expect(mockDestroy).toHaveBeenCalledWith('alumniconnect/resumes/u1/cv', { resource_type: 'raw' });
         expect(User.updateMany).toHaveBeenCalledWith({ blockedUsers: 'u1' }, { $pull: { blockedUsers: 'u1' } });
         expect(Event.updateMany).toHaveBeenCalledWith({ rsvps: 'u1' }, { $pull: { rsvps: 'u1' } });
-        expect(Story.updateMany).toHaveBeenCalledWith({ likes: 'u1' }, { $pull: { likes: 'u1' } });
+        expect(Story.updateMany).toHaveBeenCalledWith({ likes: 'u1' }, { $pull: { likes: 'u1' }, $inc: { likeCount: -1 } });
+        expect(Forum.updateMany).toHaveBeenCalledWith({ upvotes: 'u1' }, { $pull: { upvotes: 'u1' }, $inc: { upvoteCount: -1 } });
+        expect(Forum.updateMany).toHaveBeenCalledWith(
+            { 'replies.author': 'u1' },
+            expect.any(Array)
+        );
+        expect(require('../../models/Bookmark').deleteMany).toHaveBeenCalledWith({
+            $or: expect.arrayContaining([
+                { user: 'u1' },
+                { refId: 'u1', refModel: 'User' },
+                { refId: { $in: ['job_1'] }, refModel: 'Job' },
+                { refId: { $in: ['evt_1'] }, refModel: 'Event' },
+                { refId: { $in: ['sto_1'] }, refModel: 'Story' },
+                { refId: { $in: ['frm_1'] }, refModel: 'Forum' },
+            ]),
+        });
         expect(removeFromElasticsearch).toHaveBeenCalledWith('users', 'u1');
+    });
+
+    it('M-04: profileController.deleteAccount clears CSRF cookie along with auth cookies', async () => {
+        const profileController = require('../../modules/profile/profile.controller');
+        jest.spyOn(profileService, 'deleteAccount').mockResolvedValueOnce(undefined);
+
+        const cookiesSet = [];
+        const req = { user: { _id: 'u1' } };
+        const res = {
+            cookie: jest.fn((name, val, opts) => cookiesSet.push({ name, val, opts })),
+            status: jest.fn().mockReturnThis(),
+            json: jest.fn(),
+        };
+        const next = jest.fn();
+
+        await profileController.deleteAccount(req, res, next);
+
+        expect(next).not.toHaveBeenCalled();
+        expect(cookiesSet.map((c) => c.name)).toEqual(expect.arrayContaining(['jwt', 'refreshToken', 'csrfToken']));
     });
 
     it('MED-07: deleteCollege blocks deleting colleges with linked users or community content, allows empty ones', async () => {
