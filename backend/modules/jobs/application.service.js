@@ -12,12 +12,14 @@ const Job = require('../../models/Job');
 const Resume = require('../../models/Resume');
 const { sendJobApplicationEmail } = require('../../utils/emailService');
 const { parsePagination } = require('../../shared/utils/pagination');
+const { RESUME_MIMES, validateOptionalAsset } = require('../../shared/utils/fileValidation');
 
+const MAX_CV_BYTES = Math.floor(3.5 * 1024 * 1024);
 const VALID_STAGES = ['Applied', 'Under Review', 'Interview', 'Offer', 'Rejected'];
 
 /**
  * Apply for a job.
- * Validates job existence, activity, resume ownership, and no-duplicate application.
+ * Validates job existence, activity, deadline, CV file, resume ownership, and no-duplicate application.
  * Returns { application, job } so the caller can trigger notifications.
  */
 const applyForJob = async (data, applicantUser) => {
@@ -26,9 +28,20 @@ const applyForJob = async (data, applicantUser) => {
         rollNo, name, branch, email, mobileNo, cgpa, majorProjects, cvFile, cvFileName,
     } = data;
 
+    if (cvFile) {
+        validateOptionalAsset(cvFile, {
+            allowedMimes: RESUME_MIMES,
+            maxBytes: MAX_CV_BYTES,
+            label: 'CV',
+        });
+    }
+
     const job = await Job.findById(jobId).populate('postedBy', 'name email');
     if (!job || job.status !== 'Active') {
         throw Object.assign(new Error('Job not found or closed'), { statusCode: 404 });
+    }
+    if (job.deadline && new Date(job.deadline).getTime() < Date.now()) {
+        throw Object.assign(new Error('Application deadline for this job has passed.'), { statusCode: 400 });
     }
 
     if (resumeId) {
@@ -53,7 +66,7 @@ const applyForJob = async (data, applicantUser) => {
         branch:   branch    || '',
         email:    email     || '',
         mobileNo: mobileNo  || '',
-        cgpa:     cgpa      || '',
+        cgpa:     cgpa !== undefined && cgpa !== null ? String(cgpa) : '',
         majorProjects: majorProjects || '',
         cvFile:      cvFile      || '',
         cvFileName:  cvFileName  || '',

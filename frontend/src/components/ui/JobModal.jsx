@@ -2,10 +2,19 @@ import { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { applicationService } from '../../services/jobService';
 
+const MAX_CV_BYTES = 3.5 * 1024 * 1024;
+const ALLOWED_CV_MIMES = new Set([
+  'application/pdf',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+]);
+const ALLOWED_CV_EXT_RE = /\.(pdf|doc|docx)$/i;
+
 export const JobModal = ({ selectedJob, closeModal, readOnly = false }) => {
   const { user } = useAuth();
   const [isApplyMode, setIsApplyMode] = useState(false);
   const [applying, setApplying] = useState(false);
+  const [cvError, setCvError] = useState('');
 
   useEffect(() => {
     const onKeyDown = (e) => {
@@ -34,7 +43,26 @@ export const JobModal = ({ selectedJob, closeModal, readOnly = false }) => {
 
   const handleFileUpload = (e) => {
     const file = e.target.files[0];
+    setCvError('');
     if (!file) return;
+
+    const hasValidType = file.type
+      ? ALLOWED_CV_MIMES.has(file.type)
+      : ALLOWED_CV_EXT_RE.test(file.name || '');
+
+    if (!hasValidType) {
+      setCvError('Unsupported file type. Please upload a PDF, DOC, or DOCX file.');
+      setForm(prev => ({ ...prev, cvFile: '', cvFileName: '' }));
+      e.target.value = '';
+      return;
+    }
+
+    if (file.size > MAX_CV_BYTES) {
+      setCvError('CV file must be 3.5 MB or smaller.');
+      setForm(prev => ({ ...prev, cvFile: '', cvFileName: '' }));
+      e.target.value = '';
+      return;
+    }
 
     const reader = new FileReader();
     reader.onload = (event) => {
@@ -275,6 +303,11 @@ export const JobModal = ({ selectedJob, closeModal, readOnly = false }) => {
                     width: '100%', color: 'var(--clr-text-muted)'
                   }}
                 />
+                {cvError && (
+                  <span className="text-sm" role="alert" style={{ color: 'var(--clr-danger)', display: 'block', marginTop: '5px' }}>
+                    {cvError}
+                  </span>
+                )}
                 {form.cvFileName && (
                   <span className="text-sm" style={{ color: 'var(--clr-success)', display: 'block', marginTop: '5px' }}>
                     ✓ CV Attached: {form.cvFileName}

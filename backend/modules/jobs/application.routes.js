@@ -4,11 +4,12 @@ const express = require('express');
 const router = express.Router();
 const applicationController = require('./application.controller');
 const { protect, roleCheck } = require('../../middleware/authMiddleware');
+const validate = require('../../middleware/validate');
 
 router.use(protect);
 
 // Student routes
-router.post('/apply', roleCheck(['student']), applicationController.applyForJob);
+router.post('/apply', roleCheck(['student']), validate.validateApplyJob, applicationController.applyForJob);
 router.get('/my', roleCheck(['student']), applicationController.getMyApplications);
 router.put('/:id/withdraw', roleCheck(['student']), applicationController.withdrawApplication);
 

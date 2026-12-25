@@ -162,4 +162,53 @@ describe('Task 2.2 Jobs & Applications Reliability Unit Suite (HIGH-12)', () => 
             statusCode: 404,
         });
     });
+
+    it('H-03: applyForJob rejects spoofed cvFile magic bytes, rejects past deadlines, and validates schema', async () => {
+        const spoofedCv = `data:application/pdf;base64,${Buffer.from('<script>alert(1)</script>').toString('base64')}`;
+        await expect(
+            applicationService.applyForJob({ jobId: '507f1f77bcf86cd799439011', cvFile: spoofedCv }, { _id: 'stu1', name: 'S1' })
+        ).rejects.toMatchObject({ statusCode: 400 });
+
+        Job.findById.mockReturnValue({
+            populate: jest.fn().mockResolvedValue({
+                _id: '507f1f77bcf86cd799439011',
+                title: 'Expired Role',
+                status: 'Active',
+                deadline: new Date(Date.now() - 60_000),
+                postedBy: null,
+            }),
+        });
+        await expect(
+            applicationService.applyForJob({ jobId: '507f1f77bcf86cd799439011' }, { _id: 'stu1', name: 'S1' })
+        ).rejects.toMatchObject({ statusCode: 400, message: expect.stringMatching(/deadline/i) });
+
+        // Valid PDF header + future deadline succeeds
+        const validPdf = `data:application/pdf;base64,${Buffer.from('%PDF-1.4\n1 0 obj').toString('base64')}`;
+        Job.findById.mockReturnValue({
+            populate: jest.fn().mockResolvedValue({
+                _id: '507f1f77bcf86cd799439011',
+                title: 'Open Role',
+                status: 'Active',
+                deadline: new Date(Date.now() + 86_400_000),
+                postedBy: null,
+            }),
+        });
+        JobApplication.findOne.mockResolvedValue(null);
+        JobApplication.create.mockResolvedValue({ _id: 'app_ok', cgpa: '8.5' });
+
+        const { application } = await applicationService.applyForJob(
+            { jobId: '507f1f77bcf86cd799439011', cvFile: validPdf, cgpa: 8.5 },
+            { _id: 'stu1', name: 'S1' }
+        );
+        expect(application._id).toBe('app_ok');
+
+        // Route attaches validateApplyJob Zod middleware (rejects invalid jobId with 400)
+        const { validateApplyJob } = require('../../middleware/validate');
+        const req = { body: { jobId: 'not-an-id' }, query: {}, params: {} };
+        const res = { status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis() };
+        const next = jest.fn();
+        validateApplyJob(req, res, next);
+        expect(res.status).toHaveBeenCalledWith(400);
+        expect(next).not.toHaveBeenCalled();
+    });
 });

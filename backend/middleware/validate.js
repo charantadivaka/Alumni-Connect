@@ -170,6 +170,23 @@ const validateUpdateJob = validateZod(z.object({
     body: z.object(jobBodyFields).partial(),
 }));
 
+const validateApplyJob = validateZod(z.object({
+    body: z.object({
+        jobId: objectIdSchema,
+        resumeId: z.union([objectIdSchema, z.literal(''), z.null()]).optional(),
+        coverNote: z.string().max(2000).optional(),
+        rollNo: z.string().max(100).optional(),
+        name: z.string().max(150).optional(),
+        branch: z.string().max(150).optional(),
+        email: z.union([z.string().email('Valid email is required'), z.literal('')]).optional(),
+        mobileNo: z.string().max(30).optional(),
+        cgpa: z.union([z.string().max(20), z.number().min(0).max(10)]).optional(),
+        majorProjects: z.string().max(3000).optional(),
+        cvFile: z.string().max(10_000_000).optional(),
+        cvFileName: z.string().max(255).optional(),
+    }),
+}));
+
 const validateRequestSession = validateZod(z.object({
     body: z.object({
         alumniId: objectIdSchema.refine(() => true, { message: 'Valid alumni ID is required' }),
@@ -362,6 +379,7 @@ module.exports = {
     validateChangePassword,
     validateCreateJob,
     validateUpdateJob,
+    validateApplyJob,
     validateRequestSession,
     validateCreateThread,
     validateCreateEvent,
