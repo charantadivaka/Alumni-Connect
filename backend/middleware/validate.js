@@ -76,6 +76,16 @@ const validateSuspendMember = validateZod(z.object({
     }).optional(),
 }));
 
+const validateIssueSubAdmin = validateZod(z.object({
+    params: z.object({
+        collegeId: objectIdSchema,
+    }),
+    body: z.object({
+        email: z.string().trim().email('Valid email is required'),
+        name: z.string().trim().min(2, 'Name must be 2–100 characters').max(100).optional(),
+    }),
+}));
+
 const validateSendOtp = validateZod(z.object({
     body: z.object({
         email: z.string().email('Valid email is required'),
@@ -345,6 +355,7 @@ module.exports = {
     validateCollegeAdminLogin,
     validateVerifyMember,
     validateSuspendMember,
+    validateIssueSubAdmin,
     validateSendOtp,
     validateForgotPassword,
     validateResetPassword,

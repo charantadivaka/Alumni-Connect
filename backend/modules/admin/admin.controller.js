@@ -124,6 +124,60 @@ const resolveReport = async (req, res, next) => {
     }
 };
 
+const getSubAdmins = async (req, res, next) => {
+    try {
+        const data = await adminService.getSubAdmins(req.query);
+        sendSuccess(res, data);
+    } catch (err) {
+        next(err);
+    }
+};
+
+const getSubAdminActivity = async (req, res, next) => {
+    try {
+        const data = await adminService.getSubAdminActivity(req.params.id, req.query);
+        sendSuccess(res, data);
+    } catch (err) {
+        next(err);
+    }
+};
+
+const getActivityLogs = async (req, res, next) => {
+    try {
+        const data = await adminService.getActivityLogs(req.query);
+        sendSuccess(res, data);
+    } catch (err) {
+        next(err);
+    }
+};
+
+const toggleSubAdminSuspend = async (req, res, next) => {
+    try {
+        const user = await adminService.toggleSubAdminSuspend(req.params.id, req.user, req.ip);
+        sendSuccess(res, user, `Sub-admin ${user.isSuspended ? 'suspended' : 'reactivated'} successfully`);
+    } catch (err) {
+        next(err);
+    }
+};
+
+const deleteSubAdmin = async (req, res, next) => {
+    try {
+        const result = await adminService.deleteSubAdmin(req.params.id, req.user, req.ip);
+        sendSuccess(res, result, 'Sub-admin deleted successfully. Historical audit logs preserved.');
+    } catch (err) {
+        next(err);
+    }
+};
+
+const issueCollegeSubAdmin = async (req, res, next) => {
+    try {
+        const result = await adminService.issueCollegeSubAdmin(req.params.collegeId, req.body, req.user, req.ip);
+        sendSuccess(res, result, 'Sub-admin account issued and onboarding email queued.', 201);
+    } catch (err) {
+        next(err);
+    }
+};
+
 module.exports = {
     getAllUsers,
     getVerificationQueue,
@@ -137,5 +191,11 @@ module.exports = {
     getReportedForums,
     getReportedUsers,
     getUserGrowth,
-    resolveReport
+    resolveReport,
+    getSubAdmins,
+    getSubAdminActivity,
+    getActivityLogs,
+    toggleSubAdminSuspend,
+    deleteSubAdmin,
+    issueCollegeSubAdmin,
 };

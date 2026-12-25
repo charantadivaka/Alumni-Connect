@@ -18,6 +18,13 @@ const JobApplication = require('../../models/JobApplication');
 const Bookmark      = require('../../models/Bookmark');
 const RefreshToken  = require('../../models/RefreshToken');
 const AuditLog      = require('../../models/AuditLog');
+const crypto        = require('crypto');
+const mongoose      = require('mongoose');
+const College       = require('../../models/College');
+const PasswordReset = require('../../models/PasswordReset');
+const { server: serverConfig } = require('../../shared/config');
+const { generateUniqueCollegeCode } = require('../../shared/utils/collegeCode');
+const { sendCollegeAdminWelcomeEmail } = require('../../utils/emailService');
 const { invalidatePattern } = require('../../config/redis');
 const { escapeRegex }       = require('../../shared/utils/escapeRegex');
 const { parsePagination }   = require('../../shared/utils/pagination');
@@ -576,9 +583,348 @@ const resolveReport = async (type, targetId, reportId, action, adminUser, ip) =>
     return target;
 };
 
+const buildDateRangeFilter = (from, to) => {
+    const range = {};
+    if (from) {
+        const start = new Date(from);
+        if (!Number.isNaN(start.getTime())) range.$gte = start;
+    }
+    if (to) {
+        const end = new Date(to);
+        if (!Number.isNaN(end.getTime())) range.$lte = end;
+    }
+    return Object.keys(range).length > 0 ? range : null;
+};
+
+/** List all college sub-admin accounts with college metadata and action summary counts. */
+const getSubAdmins = async (query = {}) => {
+    const { college, search, status } = query;
+    const filter = { role: 'college_admin' };
+
+    if (college && mongoose.Types.ObjectId.isValid(college)) {
+        filter.college = new mongoose.Types.ObjectId(college);
+    }
+    if (status === 'suspended') filter.isSuspended = true;
+    else if (status === 'active') filter.isSuspended = false;
+
+    if (search && String(search).trim()) {
+        const safe = escapeRegex(String(search).trim());
+        filter.$or = [
+            { name: { $regex: safe, $options: 'i' } },
+            { email: { $regex: safe, $options: 'i' } },
+            { collegeLoginId: { $regex: safe, $options: 'i' } },
+        ];
+    }
+
+    const { page, limit, skip } = parsePagination(query, 25, 100);
+
+    const [total, subAdmins] = await Promise.all([
+        User.countDocuments(filter),
+        User.find(filter)
+            .select('-password -idProof')
+            .populate('college', 'name collegeCode subscriptionStatus isActive')
+            .sort({ createdAt: -1 })
+            .skip(skip)
+            .limit(limit)
+            .lean(),
+    ]);
+
+    const ids = subAdmins.map((u) => u._id);
+    const statsMap = new Map();
+
+    if (ids.length > 0) {
+        const agg = await AuditLog.aggregate([
+            { $match: { adminId: { $in: ids }, actorRole: 'college_admin' } },
+            {
+                $group: {
+                    _id: '$adminId',
+                    totalActions: { $sum: 1 },
+                    verificationsCount: {
+                        $sum: { $cond: [{ $in: ['$action', ['VERIFY_STUDENT', 'VERIFY_ALUMNI']] }, 1, 0] },
+                    },
+                    rejectionsCount: {
+                        $sum: { $cond: [{ $in: ['$action', ['REJECT_STUDENT', 'REJECT_ALUMNI']] }, 1, 0] },
+                    },
+                    suspensionsCount: {
+                        $sum: { $cond: [{ $in: ['$action', ['SUSPEND_USER', 'UNSUSPEND_USER']] }, 1, 0] },
+                    },
+                    lastActionAt: { $max: '$createdAt' },
+                },
+            },
+        ]);
+        agg.forEach((row) => statsMap.set(row._id.toString(), row));
+    }
+
+    const enriched = subAdmins.map((u) => {
+        const stats = statsMap.get(u._id.toString());
+        return {
+            ...u,
+            stats: {
+                totalActions: stats?.totalActions || 0,
+                verificationsCount: stats?.verificationsCount || 0,
+                rejectionsCount: stats?.rejectionsCount || 0,
+                suspensionsCount: stats?.suspensionsCount || 0,
+                lastActionAt: stats?.lastActionAt || null,
+            },
+        };
+    });
+
+    return { subAdmins: enriched, page, total, totalPages: Math.max(1, Math.ceil(total / limit)) };
+};
+
+/** Get paginated AuditLog entries for a specific sub-admin (works even after deletion). */
+const getSubAdminActivity = async (subAdminId, query = {}) => {
+    if (!mongoose.Types.ObjectId.isValid(subAdminId)) {
+        throw Object.assign(new Error('Invalid sub-admin ID'), { statusCode: 400 });
+    }
+
+    const filter = { adminId: new mongoose.Types.ObjectId(subAdminId) };
+    if (query.action && String(query.action).trim()) {
+        filter.action = String(query.action).trim().toUpperCase();
+    }
+    const dateRange = buildDateRangeFilter(query.from, query.to);
+    if (dateRange) filter.createdAt = dateRange;
+
+    const { page, limit, skip } = parsePagination(query, 25, 100);
+
+    const [total, logs] = await Promise.all([
+        AuditLog.countDocuments(filter),
+        AuditLog.find(filter)
+            .populate('collegeId', 'name collegeCode')
+            .sort({ createdAt: -1 })
+            .skip(skip)
+            .limit(limit)
+            .lean(),
+    ]);
+
+    return { logs, page, total, totalPages: Math.max(1, Math.ceil(total / limit)) };
+};
+
+/** Get platform-wide AuditLog entries filterable by actorRole, collegeId, actorId, action, date range, and search. */
+const getActivityLogs = async (query = {}) => {
+    const { actorRole, collegeId, actorId, action, search, from, to } = query;
+    const filter = {};
+
+    if (actorRole === 'college_admin' || actorRole === 'admin') {
+        filter.actorRole = actorRole;
+    }
+    if (collegeId && mongoose.Types.ObjectId.isValid(collegeId)) {
+        filter.collegeId = new mongoose.Types.ObjectId(collegeId);
+    }
+    if (actorId && mongoose.Types.ObjectId.isValid(actorId)) {
+        filter.adminId = new mongoose.Types.ObjectId(actorId);
+    }
+    if (action && String(action).trim()) {
+        filter.action = String(action).trim().toUpperCase();
+    }
+    const dateRange = buildDateRangeFilter(from, to);
+    if (dateRange) filter.createdAt = dateRange;
+
+    if (search && String(search).trim()) {
+        const safe = escapeRegex(String(search).trim());
+        filter.$or = [
+            { actorName: { $regex: safe, $options: 'i' } },
+            { actorEmail: { $regex: safe, $options: 'i' } },
+            { actorCollegeCode: { $regex: safe, $options: 'i' } },
+            { details: { $regex: safe, $options: 'i' } },
+            { action: { $regex: safe, $options: 'i' } },
+        ];
+    }
+
+    const { page, limit, skip } = parsePagination(query, 25, 100);
+
+    const [total, logs] = await Promise.all([
+        AuditLog.countDocuments(filter),
+        AuditLog.find(filter)
+            .populate('collegeId', 'name collegeCode')
+            .sort({ createdAt: -1 })
+            .skip(skip)
+            .limit(limit)
+            .lean(),
+    ]);
+
+    return { logs, page, total, totalPages: Math.max(1, Math.ceil(total / limit)) };
+};
+
+/** Toggle suspension on a college sub-admin account. */
+const toggleSubAdminSuspend = async (subAdminId, adminUser, ip) => {
+    if (!mongoose.Types.ObjectId.isValid(subAdminId)) {
+        throw Object.assign(new Error('Invalid sub-admin ID'), { statusCode: 400 });
+    }
+
+    const user = await User.findById(subAdminId);
+    if (!user) throw Object.assign(new Error('Sub-admin not found'), { statusCode: 404 });
+    if (user.role !== 'college_admin') {
+        throw Object.assign(new Error('Target user is not a college sub-admin'), { statusCode: 400 });
+    }
+
+    user.isSuspended = !user.isSuspended;
+    await user.save();
+
+    const sideEffects = [
+        recordAuditLog({
+            actor: adminUser,
+            actorRole: 'admin',
+            collegeId: user.college || null,
+            actorCollegeCode: user.collegeLoginId || '',
+            action: user.isSuspended ? 'SUSPEND_SUB_ADMIN' : 'UNSUSPEND_SUB_ADMIN',
+            targetId: user._id,
+            targetModel: 'User',
+            details: `${user.isSuspended ? 'Suspended' : 'Reactivated'} sub-admin ${user.email} (${user.collegeLoginId || 'N/A'})`,
+            ip,
+        }),
+    ];
+
+    if (user.isSuspended) {
+        sideEffects.push(RefreshToken.updateMany({ userId: user._id, isRevoked: false }, { isRevoked: true }));
+    }
+
+    await Promise.all(sideEffects);
+    const sanitized = typeof user.toObject === 'function' ? user.toObject() : { ...user };
+    delete sanitized.password;
+    return sanitized;
+};
+
+/**
+ * Hard-delete a college sub-admin account while preserving all historical AuditLog records.
+ */
+const deleteSubAdmin = async (subAdminId, adminUser, ip) => {
+    if (!mongoose.Types.ObjectId.isValid(subAdminId)) {
+        throw Object.assign(new Error('Invalid sub-admin ID'), { statusCode: 400 });
+    }
+
+    const subAdmin = await User.findById(subAdminId).populate('college', 'name collegeCode');
+    if (!subAdmin) throw Object.assign(new Error('Sub-admin not found'), { statusCode: 404 });
+    if (subAdmin.role !== 'college_admin') {
+        throw Object.assign(
+            new Error('Only college sub-admin accounts can be deleted via this endpoint.'),
+            { statusCode: 400 }
+        );
+    }
+
+    const snapshot = {
+        deletedId: subAdmin._id,
+        name: subAdmin.name,
+        email: subAdmin.email,
+        collegeCode: subAdmin.collegeLoginId || subAdmin.college?.collegeCode || '',
+        collegeId: subAdmin.college?._id || subAdmin.college || null,
+        collegeName: subAdmin.college?.name || 'Unknown college',
+    };
+
+    await Promise.all([
+        RefreshToken.updateMany({ userId: subAdmin._id, isRevoked: false }, { isRevoked: true }),
+        PasswordReset.deleteMany({ userId: subAdmin._id }),
+    ]);
+
+    await subAdmin.deleteOne();
+
+    await recordAuditLog({
+        actor: adminUser,
+        actorRole: 'admin',
+        collegeId: snapshot.collegeId,
+        actorCollegeCode: snapshot.collegeCode,
+        action: 'DELETE_SUB_ADMIN',
+        targetId: snapshot.deletedId,
+        targetModel: 'User',
+        details: `Deleted sub-admin ${snapshot.email} (${snapshot.collegeCode || 'N/A'}) for ${snapshot.collegeName}. Audit history preserved.`,
+        ip,
+    });
+
+    return snapshot;
+};
+
+/**
+ * Issue a fresh college_admin account for a college without an existing sub-admin
+ * (e.g. after deleting a compromised sub-admin) and email onboarding instructions.
+ */
+const issueCollegeSubAdmin = async (collegeId, { email, name }, adminUser, ip) => {
+    if (!mongoose.Types.ObjectId.isValid(collegeId)) {
+        throw Object.assign(new Error('Invalid college ID'), { statusCode: 400 });
+    }
+
+    const college = await College.findById(collegeId);
+    if (!college) throw Object.assign(new Error('College not found'), { statusCode: 404 });
+
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+    const [existingSubAdmin, existingEmail] = await Promise.all([
+        User.findOne({ college: college._id, role: 'college_admin' }).select('_id'),
+        User.findOne({ email: normalizedEmail }).select('_id'),
+    ]);
+
+    if (existingSubAdmin) {
+        throw Object.assign(
+            new Error('This college already has a sub-admin account. Delete it first to issue a new one.'),
+            { statusCode: 409 }
+        );
+    }
+    if (existingEmail) {
+        throw Object.assign(
+            new Error('This email is already registered to another account.'),
+            { statusCode: 400 }
+        );
+    }
+
+    if (!college.collegeCode) {
+        college.collegeCode = await generateUniqueCollegeCode(College);
+        await college.save();
+    }
+
+    const subAdmin = await User.create({
+        name: name?.trim() || `${college.name} Admin`,
+        email: normalizedEmail,
+        password: crypto.randomBytes(32).toString('hex'),
+        role: 'college_admin',
+        college: college._id,
+        collegeLoginId: college.collegeCode,
+        mustChangePassword: true,
+        verificationStatus: 'Verified',
+    });
+
+    try {
+        const rawToken = crypto.randomBytes(32).toString('hex');
+        const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+
+        await PasswordReset.deleteMany({ userId: subAdmin._id });
+        await PasswordReset.create({
+            userId: subAdmin._id,
+            tokenHash,
+            expiresAt: new Date(Date.now() + 48 * 60 * 60 * 1000),
+        });
+
+        const clientUrl = serverConfig.clientUrl || 'http://localhost:5173';
+        await sendCollegeAdminWelcomeEmail(
+            normalizedEmail,
+            college.name,
+            college.collegeCode,
+            `${clientUrl}/reset-password?token=${rawToken}`,
+            `${clientUrl}/college-admin/login`
+        );
+    } catch (err) {
+        console.error('[AdminService] Failed to send sub-admin welcome email:', err.message);
+    }
+
+    await recordAuditLog({
+        actor: adminUser,
+        actorRole: 'admin',
+        collegeId: college._id,
+        actorCollegeCode: college.collegeCode,
+        action: 'ISSUE_SUB_ADMIN',
+        targetId: subAdmin._id,
+        targetModel: 'User',
+        details: `Issued new sub-admin ${normalizedEmail} (${college.collegeCode}) for ${college.name}`,
+        ip,
+    });
+
+    const sanitized = typeof subAdmin.toObject === 'function' ? subAdmin.toObject() : { ...subAdmin };
+    delete sanitized.password;
+    return { user: sanitized, collegeCode: college.collegeCode };
+};
+
 module.exports = {
     getAllUsers, getVerificationQueue, getUserIdProof, verifyAlumni,
     toggleSuspend, getAnalytics, getAnalyticsCharts, getReportedJobs, getReportedEvents,
     getReportedForums, getReportedUsers, getUserGrowth,
-    resolveReport
+    resolveReport,
+    getSubAdmins, getSubAdminActivity, getActivityLogs,
+    toggleSubAdminSuspend, deleteSubAdmin, issueCollegeSubAdmin,
 };
