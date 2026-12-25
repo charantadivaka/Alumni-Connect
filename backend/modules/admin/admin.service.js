@@ -510,24 +510,25 @@ const resolveReport = async (type, targetId, reportId, action, adminUser, ip) =>
         report.status = 'Dismissed';
         await target.save();
     } else if (action === 'remove') {
-        if (normalizedType === 'user' && target.role === 'admin') {
-            throw Object.assign(new Error('Cannot remove admin user'), { statusCode: 400 });
-        }
-        await target.deleteOne();
-        if (normalizedType === 'job') {
-            await Promise.all([
-                JobApplication.deleteMany({ job: target._id }),
-                Bookmark.deleteMany({ targetId: target._id, targetModel: 'Job' }),
-            ]);
-            const { removeFromElasticsearch } = require('../../shared/services/searchSync');
-            removeFromElasticsearch('jobs', target._id).catch(() => {});
-        } else if (normalizedType === 'event' || normalizedType === 'forum') {
-            const bmModel = normalizedType === 'event' ? 'Event' : 'Forum';
-            await Bookmark.deleteMany({ targetId: target._id, targetModel: bmModel });
-        } else if (normalizedType === 'user') {
-            await RefreshToken.updateMany({ userId: target._id, isRevoked: false }, { isRevoked: true });
-            const { removeFromElasticsearch } = require('../../shared/services/searchSync');
-            removeFromElasticsearch('users', target._id).catch(() => {});
+        if (normalizedType === 'user') {
+            if (target.role === 'admin') {
+                throw Object.assign(new Error('Cannot remove admin user'), { statusCode: 400 });
+            }
+            const { deleteAccount } = require('../profile/profile.service');
+            await deleteAccount(target._id);
+        } else {
+            await target.deleteOne();
+            if (normalizedType === 'job') {
+                await Promise.all([
+                    JobApplication.deleteMany({ job: target._id }),
+                    Bookmark.deleteMany({ refId: target._id, refModel: 'Job' }),
+                ]);
+                const { removeFromElasticsearch } = require('../../shared/services/searchSync');
+                removeFromElasticsearch('jobs', target._id).catch(() => {});
+            } else if (normalizedType === 'event' || normalizedType === 'forum') {
+                const bmModel = normalizedType === 'event' ? 'Event' : 'Forum';
+                await Bookmark.deleteMany({ refId: target._id, refModel: bmModel });
+            }
         }
     } else if (action === 'warn') {
         report.status = 'Resolved';
