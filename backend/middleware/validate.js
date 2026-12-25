@@ -323,7 +323,7 @@ const validateUpdateEvent = validateZod(z.object({
         location: z.string().max(200).optional(),
         link: safeUrlOrEmpty.optional(),
         banner: z.string().max(10_000_000).optional(),
-        status: z.enum(['Active', 'Cancelled', 'Completed', 'Upcoming']).optional(),
+        status: z.enum(['Scheduled', 'Cancelled']).optional(),
     }),
 }));
 

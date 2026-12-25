@@ -4,6 +4,7 @@ jest.mock('../../models/Job');
 jest.mock('../../models/JobApplication');
 jest.mock('../../models/Bookmark');
 jest.mock('../../models/Resume');
+jest.mock('../../models/User');
 jest.mock('../../config/redis', () => ({
     invalidatePattern: jest.fn().mockResolvedValue(null),
     cacheMiddleware: () => (req, res, next) => next(),
@@ -210,5 +211,54 @@ describe('Task 2.2 Jobs & Applications Reliability Unit Suite (HIGH-12)', () => 
         validateApplyJob(req, res, next);
         expect(res.status).toHaveBeenCalledWith(400);
         expect(next).not.toHaveBeenCalled();
+    });
+
+    it('M-02: jobController.getJobById ignores suspended users and tokens issued before passwordChangedAt', async () => {
+        const jwt = require('jsonwebtoken');
+        const User = require('../../models/User');
+        const jobController = require('../../modules/jobs/job.controller');
+        process.env.JWT_SECRET = process.env.JWT_SECRET || 'unit-test-jwt-secret-at-least-32-characters';
+
+        const token = jwt.sign({ id: 'alum1' }, process.env.JWT_SECRET, { expiresIn: '15m' });
+        const pausedJob = { _id: 'jPaused', status: 'Paused', postedBy: { _id: 'alum1' } };
+
+        // Suspended owner token must be treated as anonymous -> 404 for Paused job
+        User.findById.mockReturnValueOnce({
+            select: jest.fn().mockReturnValue({
+                lean: jest.fn().mockResolvedValue({ _id: 'alum1', role: 'alumni', isSuspended: true }),
+            }),
+        });
+        Job.findById.mockReturnValueOnce({
+            select: jest.fn().mockReturnValue({ populate: jest.fn().mockResolvedValue(pausedJob) }),
+        });
+        const next1 = jest.fn();
+        await jobController.getJobById(
+            { params: { id: 'jPaused' }, headers: { authorization: `Bearer ${token}` }, cookies: {} },
+            { status: jest.fn().mockReturnThis(), json: jest.fn() },
+            next1
+        );
+        expect(next1).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 404 }));
+
+        // Token issued before passwordChangedAt must be treated as anonymous -> 404 for Paused job
+        User.findById.mockReturnValueOnce({
+            select: jest.fn().mockReturnValue({
+                lean: jest.fn().mockResolvedValue({
+                    _id: 'alum1',
+                    role: 'alumni',
+                    isSuspended: false,
+                    passwordChangedAt: new Date(Date.now() + 60_000),
+                }),
+            }),
+        });
+        Job.findById.mockReturnValueOnce({
+            select: jest.fn().mockReturnValue({ populate: jest.fn().mockResolvedValue(pausedJob) }),
+        });
+        const next2 = jest.fn();
+        await jobController.getJobById(
+            { params: { id: 'jPaused' }, headers: { authorization: `Bearer ${token}` }, cookies: {} },
+            { status: jest.fn().mockReturnThis(), json: jest.fn() },
+            next2
+        );
+        expect(next2).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 404 }));
     });
 });

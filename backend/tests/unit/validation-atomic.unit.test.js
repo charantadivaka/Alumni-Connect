@@ -243,4 +243,24 @@ describe('Task 3.2 — Validation, Magic-Byte Checks, Atomic Updates & Paginatio
             { new: true, runValidators: true }
         );
     });
+
+    it('M-01: validateUpdateEvent status enum matches Event schema (Scheduled | Cancelled)', () => {
+        const { validateUpdateEvent } = require('../../middleware/validate');
+        const Event = jest.requireActual('../../models/Event');
+        const schemaEnum = Event.schema.path('status').enumValues;
+        expect(schemaEnum).toEqual(['Scheduled', 'Cancelled']);
+
+        const run = (body) => {
+            const req = { body, query: {}, params: {} };
+            const res = { status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis() };
+            const next = jest.fn();
+            validateUpdateEvent(req, res, next);
+            return { res, next };
+        };
+
+        expect(run({ status: 'Scheduled' }).next).toHaveBeenCalled();
+        expect(run({ status: 'Cancelled' }).next).toHaveBeenCalled();
+        expect(run({ status: 'Active' }).res.status).toHaveBeenCalledWith(400);
+        expect(run({ status: 'Upcoming' }).res.status).toHaveBeenCalledWith(400);
+    });
 });

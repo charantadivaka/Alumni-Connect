@@ -18,7 +18,18 @@ const resolveOptionalUser = async (req) => {
         if (!token) return null;
         const decoded = jwt.verify(token, jwtConfig.secret || process.env.JWT_SECRET);
         if (decoded.purpose === 'socket') return null;
-        return await User.findById(decoded.id).select('_id role').lean();
+
+        const user = await User.findById(decoded.id)
+            .select('_id role isSuspended passwordChangedAt')
+            .lean();
+        if (!user || user.isSuspended) return null;
+
+        if (user.passwordChangedAt && decoded.iat) {
+            const changedAtSec = Math.floor(new Date(user.passwordChangedAt).getTime() / 1000);
+            if (decoded.iat < changedAtSec) return null;
+        }
+
+        return user;
     } catch {
         return null;
     }
