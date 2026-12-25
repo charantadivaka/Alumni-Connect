@@ -264,4 +264,45 @@ describe('PaymentOrder & Idempotent College Provisioning Unit Suite', () => {
         expect(User.create).not.toHaveBeenCalled();
         expect(sendCollegeAdminWelcomeEmail).not.toHaveBeenCalled();
     });
+
+    it('H-08: provisionCollegeForOrder retries missing college_admin provisioning on fast-path replay', async () => {
+        const existingCollege = {
+            _id: 'col_retry',
+            name: 'Retry College',
+            collegeCode: 'CLG-RETRY1',
+            registrantEmail: 'admin@retry.edu',
+            razorpayOrderId: 'order_retry',
+        };
+        College.findOne.mockResolvedValueOnce(existingCollege);
+        // Fast-path check returns null (no sub-admin), then provisionCollegeSubAdmin check also returns null
+        User.findOne
+            .mockResolvedValueOnce(null)
+            .mockResolvedValueOnce(null);
+        User.create.mockResolvedValueOnce({
+            _id: 'u_sub_retry',
+            name: 'Retry College Admin',
+            email: 'admin@retry.edu',
+            role: 'college_admin',
+            collegeLoginId: 'CLG-RETRY1',
+        });
+        PaymentOrder.updateOne.mockResolvedValue({ modifiedCount: 1 });
+
+        const result = await paymentService.provisionCollegeForOrder({
+            orderId: 'order_retry',
+            paymentId: 'pay_retry',
+        });
+
+        expect(result).toBe(existingCollege);
+        expect(User.create).toHaveBeenCalledWith(
+            expect.objectContaining({
+                email: 'admin@retry.edu',
+                role: 'college_admin',
+                college: 'col_retry',
+            })
+        );
+        expect(PaymentOrder.updateOne).toHaveBeenCalledWith(
+            { orderId: 'order_retry', subAdminProvisioned: false },
+            { $set: { subAdminProvisioned: true, subAdminProvisionError: '' } }
+        );
+    });
 });

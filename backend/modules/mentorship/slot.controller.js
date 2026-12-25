@@ -23,7 +23,7 @@ const getMySlots = async (req, res, next) => {
 
 const getAlumniSlots = async (req, res, next) => {
     try {
-        const slots = await slotService.getAlumniSlots(req.params.alumniId);
+        const slots = await slotService.getAlumniSlots(req.params.alumniId, req.user);
         sendSuccess(res, slots);
     } catch (err) {
         next(err);

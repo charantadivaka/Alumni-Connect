@@ -16,9 +16,15 @@ const { sendMentorshipAcceptedEmail } = require('../../utils/emailService');
 const { parsePagination } = require('../../shared/utils/pagination');
 const { invalidatePattern } = require('../../config/redis');
 const { syncToElasticsearch, buildUserSearchDoc } = require('../../shared/services/searchSync');
+const { resolveActorContext, assertSameUserCollege, assertNotBlocked } = require('../../shared/utils/tenantGuard');
 
 const MATCH_CACHE_PATTERN = '__express__:*:/api/match*';
 const ANALYTICS_CACHE_PATTERN = '__express__:*:/api/admin/analytics*';
+
+const getTodayDateStr = () => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+};
 
 /**
  * Create a new mentorship session request.
@@ -31,10 +37,15 @@ const requestSession = async (data, studentUser) => {
         throw Object.assign(new Error('You cannot request mentorship from yourself'), { statusCode: 400 });
     }
 
-    const alumni = await User.findById(alumniId).select('role isSuspended');
+    const [student, alumni] = await Promise.all([
+        resolveActorContext(studentUser),
+        User.findById(alumniId).select('role isSuspended college blockedUsers'),
+    ]);
     if (!alumni || alumni.role !== 'alumni' || alumni.isSuspended) {
         throw Object.assign(new Error('Alumni mentor not found'), { statusCode: 404 });
     }
+    assertSameUserCollege(student, alumni, 'Mentorship requests are restricted to alumni from your college');
+    assertNotBlocked(student, alumni, 'Cannot request mentorship due to block settings');
 
     // Check for existing pending or accepted mentorship request with this mentor
     const existing = await Mentorship.findOne({
@@ -49,13 +60,14 @@ const requestSession = async (data, studentUser) => {
         );
     }
 
-    // Atomically claim the slot belonging to this alumni: only succeeds if isBooked is false.
+    // Atomically claim a future slot belonging to this alumni: only succeeds if isBooked is false.
     if (slotId) {
         const slot = await MentorSlot.findOneAndUpdate(
             {
                 _id: slotId,
                 alumni: alumniId,
                 isBooked: false,
+                date: { $gte: getTodayDateStr() },
                 type: { $in: ['Mentorship', 'Both'] },
             },
             { isBooked: true },

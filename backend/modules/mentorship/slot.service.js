@@ -7,7 +7,14 @@
  */
 
 const MentorSlot = require('../../models/MentorSlot');
+const User = require('../../models/User');
 const { BadRequestError, ForbiddenError, NotFoundError } = require('../../shared/utils/AppError');
+const { resolveActorContext, assertSameUserCollege, assertNotBlocked } = require('../../shared/utils/tenantGuard');
+
+const getTodayDateStr = () => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+};
 
 const VALID_TYPES = ['Mentorship', 'MockInterview', 'Both'];
 const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
@@ -83,10 +90,23 @@ const getMySlots = async (alumniId) => {
     return MentorSlot.find({ alumni: alumniId }).sort({ date: 1, startTime: 1 });
 };
 
-const getAlumniSlots = async (alumniId) => {
+const getAlumniSlots = async (alumniId, requestingUser = null) => {
+    if (requestingUser) {
+        const [requester, alumni] = await Promise.all([
+            resolveActorContext(requestingUser),
+            User.findById(alumniId).select('role isSuspended college blockedUsers'),
+        ]);
+        if (!alumni || alumni.role !== 'alumni' || alumni.isSuspended) {
+            throw new NotFoundError('Alumni mentor not found');
+        }
+        assertSameUserCollege(requester, alumni, 'Access restricted to slots from alumni in your college');
+        assertNotBlocked(requester, alumni, 'Cannot view slots due to block settings');
+    }
+
     return MentorSlot.find({
         alumni: alumniId,
         isBooked: false,
+        date: { $gte: getTodayDateStr() },
     }).sort({ date: 1, startTime: 1 });
 };
 

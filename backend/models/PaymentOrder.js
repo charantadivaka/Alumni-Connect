@@ -39,6 +39,14 @@ const paymentOrderSchema = new mongoose.Schema({
         ref: 'College',
         default: null,
     },
+    subAdminProvisioned: {
+        type: Boolean,
+        default: false,
+    },
+    subAdminProvisionError: {
+        type: String,
+        default: '',
+    },
     processedAt: {
         type: Date,
         default: null,

@@ -10,10 +10,16 @@ const MockInterview = require('../../models/MockInterview');
 const MentorSlot = require('../../models/MentorSlot');
 const User = require('../../models/User');
 const { parsePagination } = require('../../shared/utils/pagination');
+const { resolveActorContext, assertSameUserCollege, assertNotBlocked } = require('../../shared/utils/tenantGuard');
+
+const getTodayDateStr = () => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+};
 
 /**
  * Book a mock interview slot.
- * Atomically claims the slot before creating the interview record.
+ * Atomically claims a future slot before creating the interview record.
  * Returns { interview, alumniId } for notifications.
  */
 const bookInterview = async (data, studentUser) => {
@@ -23,10 +29,15 @@ const bookInterview = async (data, studentUser) => {
         throw Object.assign(new Error('You cannot book a mock interview with yourself'), { statusCode: 400 });
     }
 
-    const alumni = await User.findById(alumniId).select('role isSuspended');
+    const [student, alumni] = await Promise.all([
+        resolveActorContext(studentUser),
+        User.findById(alumniId).select('role isSuspended college blockedUsers'),
+    ]);
     if (!alumni || alumni.role !== 'alumni' || alumni.isSuspended) {
         throw Object.assign(new Error('Alumni interviewer not found'), { statusCode: 404 });
     }
+    assertSameUserCollege(student, alumni, 'Mock interviews are restricted to alumni from your college');
+    assertNotBlocked(student, alumni, 'Cannot book a mock interview due to block settings');
 
     if (slotId) {
         const slot = await MentorSlot.findOneAndUpdate(
@@ -34,6 +45,7 @@ const bookInterview = async (data, studentUser) => {
                 _id: slotId,
                 alumni: alumniId,
                 isBooked: false,
+                date: { $gte: getTodayDateStr() },
                 type: { $in: ['MockInterview', 'Both'] },
             },
             { isBooked: true },

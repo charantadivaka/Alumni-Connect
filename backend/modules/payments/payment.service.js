@@ -219,6 +219,14 @@ const provisionCollegeForOrder = async ({
     // 1. Fast-path idempotency: college already provisioned for this order
     const existingByOrder = await College.findOne({ razorpayOrderId: orderId });
     if (existingByOrder) {
+        let subAdmin = await User.findOne({ college: existingByOrder._id, role: 'college_admin' });
+        if (!subAdmin && existingByOrder.collegeCode && existingByOrder.registrantEmail) {
+            subAdmin = await provisionCollegeSubAdmin(
+                existingByOrder,
+                existingByOrder.registrantEmail,
+                paymentId
+            );
+        }
         await PaymentOrder.updateOne(
             { orderId, status: { $ne: 'paid' } },
             {
@@ -226,10 +234,18 @@ const provisionCollegeForOrder = async ({
                     status: 'paid',
                     paymentId,
                     collegeId: existingByOrder._id,
+                    subAdminProvisioned: Boolean(subAdmin),
+                    subAdminProvisionError: subAdmin ? '' : 'Sub-admin account provisioning pending or failed.',
                     processedAt: new Date(),
                 },
             }
         );
+        if (subAdmin) {
+            await PaymentOrder.updateOne(
+                { orderId, subAdminProvisioned: false },
+                { $set: { subAdminProvisioned: true, subAdminProvisionError: '' } }
+            );
+        }
         return existingByOrder;
     }
 
@@ -362,6 +378,8 @@ const provisionCollegeForOrder = async ({
         throw err;
     }
 
+    const subAdmin = await provisionCollegeSubAdmin(college, normalizedEmail, paymentId);
+
     if (orderRecord) {
         await PaymentOrder.updateOne(
             { _id: orderRecord._id },
@@ -370,14 +388,16 @@ const provisionCollegeForOrder = async ({
                     status: 'paid',
                     paymentId,
                     collegeId: college._id,
+                    subAdminProvisioned: Boolean(subAdmin),
+                    subAdminProvisionError: subAdmin
+                        ? ''
+                        : 'College created but sub-admin provisioning failed; inspect logs and retry.',
                     processedAt: new Date(),
                     failureReason: '',
                 },
             }
         );
     }
-
-    await provisionCollegeSubAdmin(college, normalizedEmail, paymentId);
 
     return college;
 };

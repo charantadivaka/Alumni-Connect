@@ -145,4 +145,41 @@ describe('Task 2.4 — Mentorship, Interview & Slot Integrity Unit Suite (HIGH-1
             slotService.createSlot({ date: futureDate, startTime: '14:00', duration: 45 }, 'alum_1')
         ).rejects.toThrow(/already exists/i);
     });
+
+    it('H-05: requestSession, bookInterview, and getAlumniSlots enforce college isolation, blocklists, and future dates', async () => {
+        const studentA = { _id: 'stu_A', role: 'student', college: 'col_A', blockedUsers: [] };
+        const alumniB = { _id: 'alum_B', role: 'alumni', college: 'col_B', isSuspended: false, blockedUsers: [] };
+        const alumniABlocked = { _id: 'alum_A', role: 'alumni', college: 'col_A', isSuspended: false, blockedUsers: ['stu_A'] };
+
+        // Cross-college mentorship blocked (403)
+        User.findById.mockReturnValueOnce({ select: jest.fn().mockResolvedValue(alumniB) });
+        await expect(
+            mentorshipService.requestSession({ alumniId: 'alum_B', topic: 'Career' }, studentA)
+        ).rejects.toMatchObject({ statusCode: 403 });
+
+        // Blocked alumni interview rejected (403)
+        User.findById.mockReturnValueOnce({ select: jest.fn().mockResolvedValue(alumniABlocked) });
+        await expect(
+            interviewService.bookInterview({ alumniId: 'alum_A', interviewType: 'Technical' }, studentA)
+        ).rejects.toMatchObject({ statusCode: 403 });
+
+        // Cross-college slot listing blocked (403)
+        User.findById.mockReturnValueOnce({ select: jest.fn().mockResolvedValue(alumniB) });
+        await expect(
+            slotService.getAlumniSlots('alum_B', studentA)
+        ).rejects.toMatchObject({ statusCode: 403 });
+
+        // Same-college slot listing filters to date >= today
+        const alumniA = { _id: 'alum_A', role: 'alumni', college: 'col_A', isSuspended: false, blockedUsers: [] };
+        User.findById.mockReturnValueOnce({ select: jest.fn().mockResolvedValue(alumniA) });
+        MentorSlot.find.mockReturnValueOnce({ sort: jest.fn().mockResolvedValue([]) });
+        await slotService.getAlumniSlots('alum_A', studentA);
+        expect(MentorSlot.find).toHaveBeenCalledWith(
+            expect.objectContaining({
+                alumni: 'alum_A',
+                isBooked: false,
+                date: { $gte: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) },
+            })
+        );
+    });
 });
