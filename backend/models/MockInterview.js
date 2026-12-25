@@ -20,5 +20,16 @@ const interviewSchema = new mongoose.Schema({
 
 interviewSchema.index({ student: 1, createdAt: -1 });
 interviewSchema.index({ alumni: 1, createdAt: -1 });
+interviewSchema.index({ status: 1 });
+interviewSchema.index(
+    { slot: 1 },
+    {
+        unique: true,
+        partialFilterExpression: {
+            slot: { $type: 'objectId' },
+            status: { $in: ['Pending', 'Accepted', 'Completed'] },
+        },
+    }
+);
 
 module.exports = mongoose.model('MockInterview', interviewSchema);

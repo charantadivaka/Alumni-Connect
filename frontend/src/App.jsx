@@ -1,5 +1,6 @@
 import { BrowserRouter, Routes, Route, Navigate, useParams } from 'react-router-dom';
-import { useAuth, roleHomePath } from './context/AuthContext';
+import { useAuth } from './context/AuthContext';
+import { roleHomePath } from './utils/roleHomePath';
 import { useState, useEffect, Suspense, lazy } from 'react';
 import { Spinner } from './components/ui';
 import { VideoCallProvider } from './context/VideoCallContext';
@@ -8,6 +9,7 @@ import ErrorBoundary from './components/ui/ErrorBoundary';
 
 // Auth guards
 import { ProtectedRoute, RoleGuard } from './components/auth/ProtectedRoute';
+import CollegeLocked from './pages/Student/CollegeLocked';
 
 // Public pages
 const Landing         = lazy(() => import('./pages/Home/Landing'));
@@ -31,7 +33,6 @@ const CommunityHub        = lazy(() => import('./pages/Student/CommunityHub'));
 const StudentMessages     = lazy(() => import('./pages/Student/Messages'));
 const SavedItems          = lazy(() => import('./pages/Student/SavedItems'));
 const StudentPublicProfile = lazy(() => import('./pages/Student/StudentPublicProfile'));
-const CollegeLocked       = lazy(() => import('./pages/Student/CollegeLocked'));
 
 // Alumni pages
 const AlumniDashboard        = lazy(() => import('./pages/Alumni/Dashboard'));

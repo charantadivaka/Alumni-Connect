@@ -22,5 +22,17 @@ const mentorshipSchema = new mongoose.Schema({
 mentorshipSchema.index({ student: 1, status: 1 });
 mentorshipSchema.index({ alumni: 1, status: 1 });
 mentorshipSchema.index({ student: 1, alumni: 1, status: 1 });
+mentorshipSchema.index({ student: 1, createdAt: -1 });
+mentorshipSchema.index({ alumni: 1, createdAt: -1 });
+mentorshipSchema.index(
+    { slot: 1 },
+    {
+        unique: true,
+        partialFilterExpression: {
+            slot: { $type: 'objectId' },
+            status: { $in: ['Pending', 'Accepted', 'Completed'] },
+        },
+    }
+);
 
 module.exports = mongoose.model('Mentorship', mentorshipSchema);

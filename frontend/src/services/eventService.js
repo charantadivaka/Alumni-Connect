@@ -27,7 +27,12 @@ export const forumService = {
   acceptReply: (id, replyId) => api.put(`/forums/${id}/reply/${replyId}/accept`),
   upvote:   (id)           => api.put(`/forums/${id}/upvote`),
   follow:   (id)           => api.post(`/forums/${id}/follow`),
-  report:   (id, replyId)  => api.post(`/forums/${id}/report`, { replyId }),
+  report:   (id, replyId, reason) => {
+    const body = {};
+    if (replyId) body.replyId = replyId;
+    if (reason) body.reason = reason;
+    return api.post(`/forums/${id}/report`, body);
+  },
 };
 
 export const storyService = {

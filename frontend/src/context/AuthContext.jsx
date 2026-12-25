@@ -3,14 +3,6 @@ import { refreshSession, ensureCsrfToken, setCsrfToken, clearCsrfToken } from '.
 
 const AuthContext = createContext(null);
 
-export const roleHomePath = (role) => {
-  if (role === 'college_admin') return '/college-admin/dashboard';
-  if (role === 'admin') return '/admin/dashboard';
-  if (role === 'alumni') return '/alumni/dashboard';
-  if (role === 'student') return '/student/dashboard';
-  return '/';
-};
-
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(() => {
     try {

@@ -96,6 +96,7 @@ afterAll(async () => {
 });
 
 afterEach(async () => {
+  if (mongoose.connection.readyState !== 1) return;
   // Clear all collections after each test to ensure test isolation
   const collections = mongoose.connection.collections;
   for (const key in collections) {

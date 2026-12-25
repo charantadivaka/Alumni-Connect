@@ -8,7 +8,10 @@ const options = {
         info: {
             title: 'AlumniConnect API',
             version: '1.0.0',
-            description: 'Professional Campus Alumni & Mentorship Network API Documentation',
+            description:
+                'Professional Campus Alumni & Mentorship Network API Documentation. ' +
+                'Browser sessions authenticate via HttpOnly `jwt` cookie (+ `X-CSRF-Token` header on state-changing requests). ' +
+                'API clients may alternatively pass a Bearer JWT in the `Authorization` header.',
             contact: {
                 name: 'API Support',
             },
@@ -18,10 +21,9 @@ const options = {
                 url: 'http://localhost:5000',
                 description: 'Development server',
             },
-            {
-                url: 'https://api.alumniconnect.com',
-                description: 'Production server',
-            }
+            ...(process.env.API_PUBLIC_URL
+                ? [{ url: process.env.API_PUBLIC_URL, description: 'Production server' }]
+                : []),
         ],
         components: {
             securitySchemes: {
@@ -29,12 +31,23 @@ const options = {
                     type: 'http',
                     scheme: 'bearer',
                     bearerFormat: 'JWT',
-                }
+                },
+                cookieAuth: {
+                    type: 'apiKey',
+                    in: 'cookie',
+                    name: 'jwt',
+                },
+                csrfToken: {
+                    type: 'apiKey',
+                    in: 'header',
+                    name: 'X-CSRF-Token',
+                },
             }
         },
-        security: [{
-            bearerAuth: []
-        }]
+        security: [
+            { bearerAuth: [] },
+            { cookieAuth: [], csrfToken: [] },
+        ]
     },
     apis: [
         path.join(__dirname, '../modules/*/*.routes.js').replace(/\\/g, '/'),

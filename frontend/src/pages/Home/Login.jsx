@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { useAuth, roleHomePath } from '../../context/AuthContext';
+import { useAuth } from '../../context/AuthContext';
+import { roleHomePath } from '../../utils/roleHomePath';
 import { authService } from '../../services/authService';
 import { PublicNavbar } from '../../components/layout/PublicNavbar';
 import '../../styles/Home/Login.css';
