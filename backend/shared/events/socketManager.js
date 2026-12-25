@@ -112,8 +112,12 @@ const initSocketManager = (server) => {
 
     attachRedisAdapter(io);
 
-    const emitOnlineUsers = async () => {
-        const users = await presenceStore.getOnlineUsers();
+    const emitOnlineUsers = async (scopeKey = null) => {
+        const users = await presenceStore.getOnlineUsers(scopeKey);
+        if (scopeKey) {
+            io.to(`college:${scopeKey}`).emit('online_users', users);
+            return;
+        }
         io.emit('online_users', users);
     };
 
@@ -158,6 +162,7 @@ const initSocketManager = (server) => {
             socket.userId = user._id.toString();
             socket.userRole = user.role;
             socket.userName = user.name;
+            socket.userCollegeId = user.college ? user.college.toString() : null;
             next();
         } catch (err) {
             next(new Error('Unauthorized: invalid or expired token'));
@@ -188,13 +193,18 @@ const initSocketManager = (server) => {
         };
     }
 
+    const getPresenceScope = (socket) => socket.userCollegeId || 'global';
+
     const handlePresenceConnect = (socket, userId) => {
+        const scope = getPresenceScope(socket);
+        const room = `college:${scope}`;
         socket.join(userId);
-        presenceStore.markSocketOnline(userId, socket.id)
+        socket.join(room);
+        presenceStore.markSocketOnline(userId, socket.id, scope)
             .then(({ becameOnline, onlineUsers }) => {
                 socket.emit('online_users', onlineUsers);
                 if (becameOnline) {
-                    io.emit('presence_delta', { userId, online: true });
+                    io.to(room).emit('presence_delta', { userId, online: true });
                 }
             })
             .catch(() => {});
@@ -213,7 +223,7 @@ const initSocketManager = (server) => {
             handlePresenceConnect(socket, userId);
         });
 
-        socket.on('send_message', async ({ receiverId, messageId, text, senderName } = {}) => {
+        socket.on('send_message', async ({ receiverId, messageId, senderName } = {}) => {
             try {
                 if (!isValidObjectId(receiverId)) return;
                 const rl = await socketLimiter.consume('send_message', { userId: socket.userId, socketId: socket.id });
@@ -228,43 +238,48 @@ const initSocketManager = (server) => {
                     return;
                 }
 
-                let payload = {
+                // Require a persisted Message record so unvalidated raw client text is never relayed
+                if (!isValidObjectId(messageId)) {
+                    socket.emit('message_error', {
+                        code: 'MESSAGE_NOT_PERSISTED',
+                        message: 'Message must be saved before sending in real time.',
+                    });
+                    return;
+                }
+
+                const savedMsg = await Message.findOne({
+                    _id: messageId,
+                    sender: senderId,
+                    receiver: receiverId,
+                })
+                    .populate('replyTo', 'text sender fileUrl fileType isDeleted')
+                    .lean();
+
+                if (!savedMsg) {
+                    socket.emit('message_error', {
+                        code: 'MESSAGE_NOT_FOUND',
+                        message: 'Persisted message record not found.',
+                    });
+                    return;
+                }
+
+                const createdIso = savedMsg.createdAt
+                    ? new Date(savedMsg.createdAt).toISOString()
+                    : new Date().toISOString();
+                const payload = {
+                    _id: savedMsg._id.toString(),
+                    messageId: savedMsg._id.toString(),
                     senderId,
                     receiverId,
-                    text,
+                    text: savedMsg.text || '',
+                    fileUrl: savedMsg.fileUrl || '',
+                    fileType: savedMsg.fileType || '',
+                    fileName: savedMsg.fileName || '',
+                    replyTo: savedMsg.replyTo || null,
                     senderName: socket.userName || senderName,
-                    timestamp: new Date().toISOString(),
+                    createdAt: createdIso,
+                    timestamp: createdIso,
                 };
-
-                if (messageId && mongoose.Types.ObjectId.isValid(messageId)) {
-                    const savedMsg = await Message.findOne({
-                        _id: messageId,
-                        sender: senderId,
-                        receiver: receiverId,
-                    })
-                        .populate('replyTo', 'text sender fileUrl fileType isDeleted')
-                        .lean();
-
-                    if (savedMsg) {
-                        const createdIso = savedMsg.createdAt
-                            ? new Date(savedMsg.createdAt).toISOString()
-                            : payload.timestamp;
-                        payload = {
-                            _id: savedMsg._id.toString(),
-                            messageId: savedMsg._id.toString(),
-                            senderId,
-                            receiverId,
-                            text: savedMsg.text || '',
-                            fileUrl: savedMsg.fileUrl || '',
-                            fileType: savedMsg.fileType || '',
-                            fileName: savedMsg.fileName || '',
-                            replyTo: savedMsg.replyTo || null,
-                            senderName: socket.userName || senderName,
-                            createdAt: createdIso,
-                            timestamp: createdIso,
-                        };
-                    }
-                }
 
                 io.to(receiverId).emit('receive_message', payload);
                 socket.emit('message_sent', payload);
@@ -415,10 +430,12 @@ const initSocketManager = (server) => {
                     if (ended) io.to(ended.notifyTarget).emit('call_ended');
                 })
                 .catch(() => {});
-            presenceStore.removeConnection(userId, socket.id)
+            const scope = getPresenceScope(socket);
+            const room = `college:${scope}`;
+            presenceStore.removeConnection(userId, socket.id, scope)
                 .then(({ wentOffline }) => {
                     if (wentOffline) {
-                        io.emit('presence_delta', { userId, online: false });
+                        io.to(room).emit('presence_delta', { userId, online: false });
                         console.log(`❌ ${userId} offline`);
                     }
                 })

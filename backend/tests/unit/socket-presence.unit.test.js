@@ -86,4 +86,34 @@ describe('Distributed Socket Presence Store Unit Suite', () => {
         expect(await podA.getOnlineUsers()).toEqual([]);
         expect(sharedRedis.del).toHaveBeenCalledWith(`${USER_SOCKETS_PREFIX}u1`);
     });
+
+    it('H-04: isolates online_users per college scope in both local and Redis modes', async () => {
+        const localStore = createPresenceStore();
+        const a1 = await localStore.markSocketOnline('stuA', 'sockA', 'collegeA');
+        const b1 = await localStore.markSocketOnline('stuB', 'sockB', 'collegeB');
+
+        expect(a1).toEqual({ becameOnline: true, onlineUsers: ['stuA'] });
+        expect(b1).toEqual({ becameOnline: true, onlineUsers: ['stuB'] });
+        expect(await localStore.getOnlineUsers('collegeA')).toEqual(['stuA']);
+        expect(await localStore.getOnlineUsers('collegeB')).toEqual(['stuB']);
+
+        const remA = await localStore.removeConnection('stuA', 'sockA', 'collegeA');
+        expect(remA).toEqual({ wentOffline: true, onlineUsers: [] });
+        expect(await localStore.getOnlineUsers('collegeB')).toEqual(['stuB']);
+
+        // Redis mode
+        const sharedRedis = makeInMemoryRedisSets();
+        mockState.redisClient = sharedRedis;
+        const redisStore = createPresenceStore();
+
+        await redisStore.markSocketOnline('stuA', 'rSockA', 'collegeA');
+        await redisStore.markSocketOnline('stuB', 'rSockB', 'collegeB');
+
+        expect(await redisStore.getOnlineUsers('collegeA')).toEqual(['stuA']);
+        expect(await redisStore.getOnlineUsers('collegeB')).toEqual(['stuB']);
+
+        await redisStore.cleanupOwnedConnections();
+        expect(await redisStore.getOnlineUsers('collegeA')).toEqual([]);
+        expect(await redisStore.getOnlineUsers('collegeB')).toEqual([]);
+    });
 });

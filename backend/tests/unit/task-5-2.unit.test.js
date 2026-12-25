@@ -210,4 +210,103 @@ describe('Task 5.2 Distributed WebRTC, Delta Presence & Analytics $facet Unit Su
         require('../../modules/admin/admin.routes');
         expect(cacheMiddleware).toHaveBeenCalledWith(300);
     });
+
+    it('H-04: socketManager rejects unpersisted send_message and scopes presence_delta to college room', async () => {
+        const EventEmitter = require('events');
+        const roomEmits = {};
+        jest.doMock('socket.io', () => ({
+            Server: jest.fn().mockImplementation(() => {
+                const io = new EventEmitter();
+                io._middlewares = [];
+                io.use = (fn) => io._middlewares.push(fn);
+                io.to = jest.fn((room) => {
+                    if (!roomEmits[room]) roomEmits[room] = { emit: jest.fn() };
+                    return roomEmits[room];
+                });
+                io.emit = jest.fn();
+                io.close = jest.fn((cb) => cb?.());
+                return io;
+            }),
+        }));
+        jest.doMock('../../config/redis', () => ({ getRedisClient: () => ({ isDummy: true }) }));
+
+        const senderId = new mongoose.Types.ObjectId().toString();
+        const receiverId = new mongoose.Types.ObjectId().toString();
+        const msgId = new mongoose.Types.ObjectId().toString();
+
+        jest.doMock('../../models/Connection', () => ({
+            findOne: jest.fn().mockResolvedValue({ _id: 'conn1' }),
+        }));
+        jest.doMock('../../models/User', () => ({
+            findById: jest.fn((id) => ({
+                select: jest.fn().mockResolvedValue({
+                    _id: id,
+                    blockedUsers: [],
+                    isSuspended: false,
+                }),
+            })),
+        }));
+        const mockMessageFindOne = jest.fn();
+        jest.doMock('../../models/Message', () => ({
+            findOne: mockMessageFindOne,
+        }));
+
+        const initSocketManager = require('../../shared/events/socketManager');
+        const io = initSocketManager({});
+
+        const socket = new EventEmitter();
+        socket.id = 'sock-1';
+        socket.userId = senderId;
+        socket.userRole = 'student';
+        socket.userName = 'Alice';
+        socket.userCollegeId = 'col-A';
+        socket.join = jest.fn();
+        socket.outgoing = [];
+        socket.emit = (ev, payload) => {
+            socket.outgoing.push({ ev, payload });
+        };
+
+        for (const listener of io.rawListeners('connection')) {
+            listener(socket);
+        }
+        await new Promise((r) => setImmediate(r));
+
+        expect(socket.join).toHaveBeenCalledWith('college:col-A');
+        expect(roomEmits['college:col-A'].emit).toHaveBeenCalledWith('presence_delta', {
+            userId: senderId,
+            online: true,
+        });
+        expect(io.emit).not.toHaveBeenCalledWith('presence_delta', expect.anything());
+
+        // 1. Omitted messageId -> rejected with MESSAGE_NOT_PERSISTED
+        await socket.listeners('send_message')[0]({ receiverId, text: 'spoofed raw text' });
+        expect(socket.outgoing.some((m) => m.ev === 'message_error' && m.payload.code === 'MESSAGE_NOT_PERSISTED')).toBe(true);
+        expect(roomEmits[receiverId]).toBeUndefined();
+
+        // 2. Nonexistent messageId -> rejected with MESSAGE_NOT_FOUND
+        mockMessageFindOne.mockReturnValueOnce({
+            populate: jest.fn().mockReturnValue({ lean: jest.fn().mockResolvedValue(null) }),
+        });
+        await socket.listeners('send_message')[0]({ receiverId, messageId: msgId, text: 'spoofed' });
+        expect(socket.outgoing.some((m) => m.ev === 'message_error' && m.payload.code === 'MESSAGE_NOT_FOUND')).toBe(true);
+        expect(roomEmits[receiverId]).toBeUndefined();
+
+        // 3. Valid persisted messageId -> relays DB record text, ignoring raw client text
+        mockMessageFindOne.mockReturnValueOnce({
+            populate: jest.fn().mockReturnValue({
+                lean: jest.fn().mockResolvedValue({
+                    _id: msgId,
+                    text: 'persisted db text',
+                    createdAt: new Date('2026-01-01T00:00:00Z'),
+                }),
+            }),
+        });
+        await socket.listeners('send_message')[0]({ receiverId, messageId: msgId, text: 'tampered text' });
+        expect(roomEmits[receiverId].emit).toHaveBeenCalledWith(
+            'receive_message',
+            expect.objectContaining({ _id: msgId, text: 'persisted db text' })
+        );
+
+        await new Promise((resolve) => io.close(resolve));
+    });
 });
