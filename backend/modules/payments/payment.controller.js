@@ -18,6 +18,8 @@ const verifyPayment = async (req, res, next) => {
         sendSuccess(res, {
             id: college._id,
             name: college.name,
+            collegeCode: college.collegeCode || null,
+            adminEmail: college.registrantEmail || null,
             feePaidUntil: college.feePaidUntil,
         }, 'Payment verified and college registered successfully!', 201);
     } catch (err) {

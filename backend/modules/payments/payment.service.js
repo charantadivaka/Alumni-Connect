@@ -10,13 +10,22 @@ const Razorpay = require('razorpay');
 const crypto = require('crypto');
 const College = require('../../models/College');
 const PaymentOrder = require('../../models/PaymentOrder');
-const { razorpay: rzpConfig } = require('../../shared/config');
+const User = require('../../models/User');
+const PasswordReset = require('../../models/PasswordReset');
+const AuditLog = require('../../models/AuditLog');
+const { razorpay: rzpConfig, server: serverConfig } = require('../../shared/config');
 const { compileSafePattern } = require('../../shared/utils/safeRegex');
 const { escapeRegex } = require('../../shared/utils/escapeRegex');
+const { generateUniqueCollegeCode } = require('../../shared/utils/collegeCode');
+const { sendCollegeAdminWelcomeEmail } = require('../../utils/emailService');
 
 // Platform fee: ₹50,000/year (Razorpay amount is in paise, 1 INR = 100 paise)
 const PLATFORM_FEE_INR = 50000;
 const PLATFORM_FEE_PAISE = PLATFORM_FEE_INR * 100;
+const SETUP_LINK_TTL_MS = 48 * 60 * 60 * 1000; // 48 hours
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const normalizeEmail = (email) => String(email || '').trim().toLowerCase();
 
 let razorpay = null;
 if (rzpConfig.isConfigured) {
@@ -37,6 +46,11 @@ const createOrder = async (data) => {
         throw Object.assign(new Error('collegeName, rollNumberPattern, and exampleFormat are required.'), { statusCode: 400 });
     }
 
+    const normalizedEmail = normalizeEmail(registrantEmail);
+    if (!normalizedEmail || !EMAIL_RE.test(normalizedEmail)) {
+        throw Object.assign(new Error('A valid registrantEmail is required to create the college admin account.'), { statusCode: 400 });
+    }
+
     const compiled = compileSafePattern(rollNumberPattern);
     if (!compiled) {
         throw Object.assign(new Error('Invalid or unsafe regex pattern. Please simplify and check the syntax.'), { statusCode: 400 });
@@ -46,9 +60,18 @@ const createOrder = async (data) => {
     }
 
     const escapedName = escapeRegex(collegeName.trim());
-    const exists = await College.findOne({ name: { $regex: new RegExp(`^${escapedName}$`, 'i') } });
+    const [exists, existingEmail] = await Promise.all([
+        College.findOne({ name: { $regex: new RegExp(`^${escapedName}$`, 'i') } }),
+        User.findOne({ email: normalizedEmail }).select('_id'),
+    ]);
     if (exists) {
         throw Object.assign(new Error('A college with this name is already registered.'), { statusCode: 400 });
+    }
+    if (existingEmail) {
+        throw Object.assign(
+            new Error('This contact email is already associated with an existing account. Please use a dedicated college email.'),
+            { statusCode: 400 }
+        );
     }
 
     const activeCutoff = new Date(Date.now() - 15 * 60 * 1000);
@@ -70,7 +93,7 @@ const createOrder = async (data) => {
         receipt: `college_${crypto.randomBytes(6).toString('hex')}`,
         notes: {
             collegeName: collegeName.trim(),
-            registrantEmail: registrantEmail || '',
+            registrantEmail: normalizedEmail,
         },
     };
 
@@ -86,7 +109,7 @@ const createOrder = async (data) => {
             rollNumberPattern: rollNumberPattern.trim(),
             exampleFormat: exampleFormat.trim(),
             patternDescription: (patternDescription || '').trim(),
-            registrantEmail: (registrantEmail || '').trim(),
+            registrantEmail: normalizedEmail,
         },
     });
 
@@ -96,6 +119,86 @@ const createOrder = async (data) => {
         currency: order.currency,
         keyId: rzpConfig.keyId,
     };
+};
+
+/**
+ * Idempotently create the college_admin sub-admin account for a newly registered
+ * College and enqueue the welcome email with College ID + one-time Set Password link.
+ */
+const provisionCollegeSubAdmin = async (college, registrantEmail, paymentId) => {
+    const normalizedEmail = normalizeEmail(registrantEmail || college?.registrantEmail);
+    const collegeCode = college?.collegeCode;
+    if (!college?._id || !collegeCode || !normalizedEmail) return null;
+
+    // Idempotency: if a sub-admin already exists for this college, never duplicate or resend
+    const existingAdmin = await User.findOne({ college: college._id, role: 'college_admin' });
+    if (existingAdmin) return existingAdmin;
+
+    let adminUser;
+    try {
+        adminUser = await User.create({
+            name: `${college.name} Admin`,
+            email: normalizedEmail,
+            password: crypto.randomBytes(32).toString('hex'),
+            role: 'college_admin',
+            college: college._id,
+            collegeLoginId: collegeCode,
+            mustChangePassword: true,
+            verificationStatus: 'Verified',
+        });
+    } catch (err) {
+        if (err?.code === 11000) {
+            const raced = await User.findOne({ college: college._id, role: 'college_admin' });
+            if (raced) return raced;
+        }
+        console.error(`[PaymentService] Failed to create sub-admin for college ${college._id}:`, err.message);
+        return null;
+    }
+
+    try {
+        const rawToken = crypto.randomBytes(32).toString('hex');
+        const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+
+        await PasswordReset.deleteMany({ userId: adminUser._id });
+        await PasswordReset.create({
+            userId: adminUser._id,
+            tokenHash,
+            expiresAt: new Date(Date.now() + SETUP_LINK_TTL_MS),
+        });
+
+        const clientUrl = serverConfig.clientUrl || 'http://localhost:5173';
+        const setupLink = `${clientUrl}/reset-password?token=${rawToken}`;
+        const loginUrl = `${clientUrl}/college-admin/login`;
+
+        await sendCollegeAdminWelcomeEmail(
+            normalizedEmail,
+            college.name,
+            collegeCode,
+            setupLink,
+            loginUrl
+        );
+    } catch (err) {
+        console.error(`[PaymentService] Failed to send welcome email for college ${college._id}:`, err.message);
+    }
+
+    try {
+        await AuditLog.create({
+            adminId: adminUser._id,
+            actorRole: 'admin',
+            actorName: adminUser.name,
+            actorEmail: adminUser.email,
+            actorCollegeCode: collegeCode,
+            collegeId: college._id,
+            action: 'COLLEGE_PROVISIONED',
+            targetId: college._id,
+            targetModel: 'College',
+            details: `College ${college.name} (${collegeCode}) and sub-admin provisioned for payment ${paymentId}`,
+        });
+    } catch (err) {
+        console.error(`[PaymentService] Failed to write provisioning audit log for college ${college._id}:`, err.message);
+    }
+
+    return adminUser;
 };
 
 /**
@@ -218,15 +321,18 @@ const provisionCollegeForOrder = async ({
 
     const feePaidUntil = new Date();
     feePaidUntil.setFullYear(feePaidUntil.getFullYear() + 1);
+    const collegeCode = await generateUniqueCollegeCode(College);
+    const normalizedEmail = normalizeEmail(collegeData.registrantEmail);
 
     let college;
     try {
         college = await College.create({
             name: collegeData.collegeName.trim(),
+            collegeCode,
             rollNumberPattern: collegeData.rollNumberPattern,
             exampleFormat: collegeData.exampleFormat,
             patternDescription: collegeData.patternDescription || '',
-            registrantEmail: collegeData.registrantEmail || '',
+            registrantEmail: normalizedEmail,
             isActive: true,
             feesPaid: true,
             feePaidUntil,
@@ -270,6 +376,8 @@ const provisionCollegeForOrder = async ({
             }
         );
     }
+
+    await provisionCollegeSubAdmin(college, normalizedEmail, paymentId);
 
     return college;
 };
@@ -443,6 +551,7 @@ const handleWebhookEvent = async (rawBody, signature) => {
 
 module.exports = {
     createOrder,
+    provisionCollegeSubAdmin,
     provisionCollegeForOrder,
     verifyPaymentAndRegister,
     verifyWebhookSignature,

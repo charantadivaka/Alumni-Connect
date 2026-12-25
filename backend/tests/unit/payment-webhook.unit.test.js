@@ -9,9 +9,18 @@ process.env.RAZORPAY_WEBHOOK_SECRET = 'rzp_webhook_secret_unit';
 jest.mock('razorpay', () => jest.fn().mockImplementation(() => ({ orders: { create: jest.fn() } })));
 jest.mock('../../models/College');
 jest.mock('../../models/PaymentOrder');
+jest.mock('../../models/User');
+jest.mock('../../models/PasswordReset');
+jest.mock('../../models/AuditLog');
+jest.mock('../../utils/emailService', () => ({
+    sendCollegeAdminWelcomeEmail: jest.fn().mockResolvedValue(undefined),
+}));
 
 const College = require('../../models/College');
 const PaymentOrder = require('../../models/PaymentOrder');
+const User = require('../../models/User');
+const PasswordReset = require('../../models/PasswordReset');
+const AuditLog = require('../../models/AuditLog');
 const paymentService = require('../../modules/payments/payment.service');
 const paymentController = require('../../modules/payments/payment.controller');
 
@@ -21,6 +30,12 @@ const signWebhook = (rawBuf, secret = process.env.RAZORPAY_WEBHOOK_SECRET) =>
 describe('Razorpay Webhook & Signature Verification Unit Suite', () => {
     beforeEach(() => {
         jest.clearAllMocks();
+        College.exists.mockResolvedValue(null);
+        User.findOne.mockResolvedValue(null);
+        User.create.mockResolvedValue({ _id: 'u_wh_sub', name: 'Webhook Institute Admin', email: 'ops@wi.edu', role: 'college_admin' });
+        PasswordReset.deleteMany.mockResolvedValue({ deletedCount: 0 });
+        PasswordReset.create.mockResolvedValue({ _id: 'pr_wh' });
+        AuditLog.create.mockResolvedValue({ _id: 'al_wh' });
     });
 
     it('rejects missing or tampered webhook signatures', async () => {
@@ -67,7 +82,13 @@ describe('Razorpay Webhook & Signature Verification Unit Suite', () => {
                 registrantEmail: 'ops@wi.edu',
             },
         });
-        const createdCollege = { _id: 'col_wh_1', name: 'Webhook Institute', razorpayOrderId: 'order_wh_1' };
+        const createdCollege = {
+            _id: 'col_wh_1',
+            name: 'Webhook Institute',
+            collegeCode: 'CLG-WH2345',
+            registrantEmail: 'ops@wi.edu',
+            razorpayOrderId: 'order_wh_1',
+        };
         College.create.mockResolvedValueOnce(createdCollege);
         PaymentOrder.updateOne.mockResolvedValue({ modifiedCount: 1 });
 

@@ -14,9 +14,19 @@ jest.mock('razorpay', () => {
 
 jest.mock('../../models/College');
 jest.mock('../../models/PaymentOrder');
+jest.mock('../../models/User');
+jest.mock('../../models/PasswordReset');
+jest.mock('../../models/AuditLog');
+jest.mock('../../utils/emailService', () => ({
+    sendCollegeAdminWelcomeEmail: jest.fn().mockResolvedValue(undefined),
+}));
 
 const College = require('../../models/College');
 const PaymentOrder = require('../../models/PaymentOrder');
+const User = require('../../models/User');
+const PasswordReset = require('../../models/PasswordReset');
+const AuditLog = require('../../models/AuditLog');
+const { sendCollegeAdminWelcomeEmail } = require('../../utils/emailService');
 const paymentService = require('../../modules/payments/payment.service');
 
 describe('PaymentOrder & Idempotent College Provisioning Unit Suite', () => {
@@ -28,6 +38,11 @@ describe('PaymentOrder & Idempotent College Provisioning Unit Suite', () => {
 
     beforeEach(() => {
         jest.clearAllMocks();
+        College.exists.mockResolvedValue(null);
+        User.findOne.mockReturnValue({ select: jest.fn().mockResolvedValue(null) });
+        PasswordReset.deleteMany.mockResolvedValue({ deletedCount: 0 });
+        PasswordReset.create.mockResolvedValue({ _id: 'pr_1' });
+        AuditLog.create.mockResolvedValue({ _id: 'al_1' });
     });
 
     it('createOrder creates Razorpay order and persists PaymentOrder metadata', async () => {
@@ -113,9 +128,19 @@ describe('PaymentOrder & Idempotent College Provisioning Unit Suite', () => {
         const createdCollege = {
             _id: 'col_new',
             name: 'Stanford Test',
+            collegeCode: 'CLG-TEST99',
+            registrantEmail: 'admin@stanford.edu',
             feePaidUntil: new Date(),
         };
         College.create.mockResolvedValue(createdCollege);
+        User.findOne.mockResolvedValueOnce(null); // no existing college_admin yet
+        User.create.mockResolvedValue({
+            _id: 'u_sub_1',
+            name: 'Stanford Test Admin',
+            email: 'admin@stanford.edu',
+            role: 'college_admin',
+            collegeLoginId: 'CLG-TEST99',
+        });
         PaymentOrder.updateOne.mockResolvedValue({ modifiedCount: 1 });
 
         const sig = signPayment('order_fresh', 'pay_fresh');
@@ -129,11 +154,28 @@ describe('PaymentOrder & Idempotent College Provisioning Unit Suite', () => {
         expect(College.create).toHaveBeenCalledWith(
             expect.objectContaining({
                 name: 'Stanford Test',
+                collegeCode: expect.stringMatching(/^CLG-[A-Z0-9]{6}$/),
                 razorpayOrderId: 'order_fresh',
                 razorpayPaymentId: 'pay_fresh',
                 feesPaid: true,
                 subscriptionStatus: 'Active',
             })
+        );
+        expect(User.create).toHaveBeenCalledWith(
+            expect.objectContaining({
+                email: 'admin@stanford.edu',
+                role: 'college_admin',
+                college: 'col_new',
+                mustChangePassword: true,
+            })
+        );
+        expect(PasswordReset.create).toHaveBeenCalledTimes(1);
+        expect(sendCollegeAdminWelcomeEmail).toHaveBeenCalledWith(
+            'admin@stanford.edu',
+            'Stanford Test',
+            'CLG-TEST99',
+            expect.stringContaining('/reset-password?token='),
+            expect.stringContaining('/college-admin/login')
         );
         expect(PaymentOrder.updateOne).toHaveBeenCalledWith(
             { _id: 'po_1' },
@@ -156,8 +198,20 @@ describe('PaymentOrder & Idempotent College Provisioning Unit Suite', () => {
                 collegeName: 'MIT Test',
                 rollNumberPattern: '^21CS\\d{3}$',
                 exampleFormat: '21CS001',
+                registrantEmail: 'dean@mit.edu',
             })
         ).rejects.toMatchObject({ statusCode: 409 });
+
+        // Duplicate registrant email must be rejected before creating an order
+        User.findOne.mockReturnValueOnce({ select: jest.fn().mockResolvedValue({ _id: 'u_existing' }) });
+        await expect(
+            paymentService.createOrder({
+                collegeName: 'MIT New',
+                rollNumberPattern: '^21CS\\d{3}$',
+                exampleFormat: '21CS001',
+                registrantEmail: 'taken@mit.edu',
+            })
+        ).rejects.toMatchObject({ statusCode: 400 });
 
         // Missing PaymentOrder must fail even if client sends fallback college fields in body
         PaymentOrder.findOneAndUpdate.mockResolvedValueOnce(null);
