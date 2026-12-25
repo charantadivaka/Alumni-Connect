@@ -53,6 +53,8 @@ const AdminLogin           = lazy(() => import('./pages/Admin/AdminLogin'));
 const CollegeAdminLogin     = lazy(() => import('./pages/CollegeAdmin/CollegeAdminLogin'));
 const CollegeAdminDashboard    = lazy(() => import('./pages/CollegeAdmin/Dashboard'));
 const CollegeVerificationQueue = lazy(() => import('./pages/CollegeAdmin/VerificationQueue'));
+const CollegeUsers             = lazy(() => import('./pages/CollegeAdmin/CollegeUsers'));
+const CollegeAdminActivity     = lazy(() => import('./pages/CollegeAdmin/MyActivity'));
 
 // Shared
 const NotFound       = lazy(() => import('./pages/Shared/NotFound'));
@@ -191,6 +193,8 @@ const App = () => {
           {/* ── College Admin ── */}
           <Route path="/college-admin/dashboard"    element={<RoleGuard role="college_admin"><CollegeAdminDashboard /></RoleGuard>} />
           <Route path="/college-admin/verification" element={<RoleGuard role="college_admin"><CollegeVerificationQueue /></RoleGuard>} />
+          <Route path="/college-admin/users"        element={<RoleGuard role="college_admin"><CollegeUsers /></RoleGuard>} />
+          <Route path="/college-admin/activity"     element={<RoleGuard role="college_admin"><CollegeAdminActivity /></RoleGuard>} />
 
           {/* ── Admin ── */}
           <Route path="/admin/dashboard"     element={<RoleGuard role="admin"><AdminDashboard /></RoleGuard>} />
