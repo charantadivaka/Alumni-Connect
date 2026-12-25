@@ -20,10 +20,16 @@ const userSchema = new mongoose.Schema({
     name: { type: String, required: true, trim: true },
     email: { type: String, required: true, unique: true, lowercase: true, trim: true },
     password: { type: String, required: true, minlength: 6, select: false },
-    role: { type: String, enum: ['student', 'alumni', 'admin'], required: true },
+    role: { type: String, enum: ['student', 'alumni', 'admin', 'college_admin'], required: true },
     isTwoFactorEnabled: { type: Boolean, default: false },
     college: { type: require('mongoose').Schema.Types.ObjectId, ref: 'College', default: null },
-    collegeRollNumber: { type: String, required: function () { return this.role !== 'admin'; }, trim: true },
+    collegeRollNumber: { type: String, required: function () { return this.role !== 'admin' && this.role !== 'college_admin'; }, trim: true },
+    // Login identifier for college_admin sub-admin accounts (matches College.collegeCode)
+    collegeLoginId: { type: String, uppercase: true, trim: true },
+    mustChangePassword: { type: Boolean, default: false },
+    lastLoginAt: { type: Date, default: null },
+    verifiedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    verifiedAt: { type: Date, default: null },
     profilePicture: { type: String, default: '' },
     bio: { type: String, default: '', maxlength: 600 },
     department: { type: String, default: '' },
@@ -103,6 +109,15 @@ userSchema.index(
         },
     }
 );
+userSchema.index(
+    { collegeLoginId: 1 },
+    {
+        unique: true,
+        partialFilterExpression: {
+            collegeLoginId: { $type: 'string', $gt: '' },
+        },
+    }
+);
 userSchema.index({ college: 1 });
 userSchema.index({ role: 1, college: 1 });
 userSchema.index({ role: 1, verificationStatus: 1, isSuspended: 1, college: 1 });
@@ -116,14 +131,14 @@ userSchema.index(
 // ── Elasticsearch Sync Hooks ─────────────────────────────────────────
 userSchema.post('save', async function (doc) {
     const { syncToElasticsearch, buildUserSearchDoc } = require('../shared/services/searchSync');
-    // Only index alumni/students, ignore admins for search
-    if (doc.role === 'admin') return;
+    // Only index alumni/students, ignore admins and college sub-admins for search
+    if (doc.role === 'admin' || doc.role === 'college_admin') return;
 
     await syncToElasticsearch('users', doc._id, buildUserSearchDoc(doc));
 });
 
 userSchema.post('findOneAndUpdate', async function (doc) {
-    if (!doc || doc.role === 'admin') return;
+    if (!doc || doc.role === 'admin' || doc.role === 'college_admin') return;
     const { syncToElasticsearch, buildUserSearchDoc } = require('../shared/services/searchSync');
     await syncToElasticsearch('users', doc._id, buildUserSearchDoc(doc));
 });

@@ -6,6 +6,12 @@ const collegeSchema = new mongoose.Schema({
         required: true,
         trim: true,
     },
+    // Unique public-facing College ID used by college sub-admins to log in (e.g. CLG-7F3K9A)
+    collegeCode: {
+        type: String,
+        uppercase: true,
+        trim: true,
+    },
     // Stored as a regex pattern string, e.g. "^S\\d{4}\\d{7}$"
     rollNumberPattern: {
         type: String,
@@ -74,6 +80,10 @@ const collegeSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 collegeSchema.index({ name: 1 }, { unique: true, collation: { locale: 'en', strength: 2 } });
+collegeSchema.index(
+    { collegeCode: 1 },
+    { unique: true, partialFilterExpression: { collegeCode: { $type: 'string', $gt: '' } } }
+);
 collegeSchema.index(
     { razorpayOrderId: 1 },
     { unique: true, partialFilterExpression: { razorpayOrderId: { $type: 'string' } } }
