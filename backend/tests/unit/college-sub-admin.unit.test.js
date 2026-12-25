@@ -390,4 +390,60 @@ describe('College Sub-Admin Unit Suite', () => {
             );
         });
     });
+
+    describe('M-10b: route-level roleCheck enforcement', () => {
+        const invokeRoleGate = (fn, role) => {
+            const req = { user: { role } };
+            const res = { status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis() };
+            const next = jest.fn();
+            fn(req, res, next);
+            return { res, next };
+        };
+
+        it('blocks college_admin from social routers (forums, stories, connections, messages, events, bookmarks)', () => {
+            const routers = [
+                require('../../modules/community/forum.routes'),
+                require('../../modules/community/story.routes'),
+                require('../../modules/connections/connection.routes'),
+                require('../../modules/messages/message.routes'),
+                require('../../modules/events/event.routes'),
+                require('../../modules/bookmarks/bookmark.routes'),
+            ];
+
+            for (const router of routers) {
+                const mwLayers = router.stack.filter((l) => !l.route);
+                expect(mwLayers.length).toBeGreaterThanOrEqual(2);
+                const roleMw = mwLayers[1].handle;
+
+                expect(invokeRoleGate(roleMw, 'college_admin').res.status).toHaveBeenCalledWith(403);
+                expect(invokeRoleGate(roleMw, 'student').next).toHaveBeenCalled();
+                expect(invokeRoleGate(roleMw, 'alumni').next).toHaveBeenCalled();
+                expect(invokeRoleGate(roleMw, 'admin').next).toHaveBeenCalled();
+            }
+        });
+
+        it('restricts resume routes to students (allowing admin on GET /:id only)', () => {
+            const resumeRouter = require('../../modules/resumes/resume.routes');
+            const byPath = new Map();
+            for (const layer of resumeRouter.stack.filter((l) => l.route)) {
+                const method = Object.keys(layer.route.methods)[0].toUpperCase();
+                byPath.set(`${method} ${layer.route.path}`, layer.route.stack[0].handle);
+            }
+
+            for (const key of ['GET /upload-signature', 'POST /', 'GET /my', 'PUT /:id/default', 'DELETE /:id']) {
+                const roleMw = byPath.get(key);
+                expect(roleMw).toBeDefined();
+                expect(invokeRoleGate(roleMw, 'student').next).toHaveBeenCalled();
+                expect(invokeRoleGate(roleMw, 'alumni').res.status).toHaveBeenCalledWith(403);
+                expect(invokeRoleGate(roleMw, 'college_admin').res.status).toHaveBeenCalledWith(403);
+                expect(invokeRoleGate(roleMw, 'admin').res.status).toHaveBeenCalledWith(403);
+            }
+
+            const getByIdRoleMw = byPath.get('GET /:id');
+            expect(invokeRoleGate(getByIdRoleMw, 'student').next).toHaveBeenCalled();
+            expect(invokeRoleGate(getByIdRoleMw, 'admin').next).toHaveBeenCalled();
+            expect(invokeRoleGate(getByIdRoleMw, 'alumni').res.status).toHaveBeenCalledWith(403);
+            expect(invokeRoleGate(getByIdRoleMw, 'college_admin').res.status).toHaveBeenCalledWith(403);
+        });
+    });
 });

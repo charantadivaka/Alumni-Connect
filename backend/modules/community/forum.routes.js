@@ -3,10 +3,11 @@
 const express = require('express');
 const router = express.Router();
 const forumController = require('./forum.controller');
-const { protect } = require('../../middleware/authMiddleware');
+const { protect, roleCheck } = require('../../middleware/authMiddleware');
 const validate = require('../../middleware/validate');
 
 router.use(protect);
+router.use(roleCheck(['student', 'alumni', 'admin']));
 
 router.get('/', forumController.getThreads);
 router.get('/:id', forumController.getThreadById);

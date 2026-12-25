@@ -19,6 +19,8 @@ const BASE = '/api';
 const NO_REFRESH_PATHS = [
   '/auth/login',
   '/auth/admin/login',
+  '/auth/college-admin/login',
+  '/auth/register',
   '/auth/refresh',
   '/auth/logout',
   '/auth/verify-2fa-login',
@@ -30,6 +32,8 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const PUBLIC_NO_CSRF_PATHS = [
   '/auth/login',
   '/auth/admin/login',
+  '/auth/college-admin/login',
+  '/auth/register',
   '/auth/send-otp',
   '/auth/verify-otp',
   '/auth/resend-otp',

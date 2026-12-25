@@ -3,9 +3,10 @@
 const express = require('express');
 const router = express.Router();
 const connectionController = require('./connection.controller');
-const { protect } = require('../../middleware/authMiddleware');
+const { protect, roleCheck } = require('../../middleware/authMiddleware');
 
 router.use(protect);
+router.use(roleCheck(['student', 'alumni', 'admin']));
 
 router.post('/request/:id', connectionController.sendRequest);
 router.get('/my', connectionController.getMyConnections);

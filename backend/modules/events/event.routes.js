@@ -3,10 +3,11 @@
 const express = require('express');
 const router = express.Router();
 const eventController = require('./event.controller');
-const { protect } = require('../../middleware/authMiddleware');
+const { protect, roleCheck } = require('../../middleware/authMiddleware');
 const validate = require('../../middleware/validate');
 
 router.use(protect);
+router.use(roleCheck(['student', 'alumni', 'admin']));
 
 router.get('/', eventController.getEvents); // Now protected
 

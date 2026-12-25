@@ -7,6 +7,7 @@ const { protect, roleCheck } = require('../../middleware/authMiddleware');
 const validate = require('../../middleware/validate');
 
 router.use(protect);
+router.use(roleCheck(['student', 'alumni', 'admin']));
 
 router.get('/', storyController.getStories);
 
