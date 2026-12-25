@@ -20,6 +20,7 @@ const User = require('../../models/User');
 const College = require('../../models/College');
 const PasswordReset = require('../../models/PasswordReset');
 const RefreshToken = require('../../models/RefreshToken');
+const AuditLog = require('../../models/AuditLog');
 const { sendOtpEmail, sendPasswordResetEmail } = require('../../utils/emailService');
 const { ID_PROOF_MIMES, validateOptionalAsset } = require('../../shared/utils/fileValidation');
 const { jwt: jwtConfig, admin: adminConfig, server: serverConfig } = require('../../shared/config');
@@ -379,6 +380,13 @@ const loginUser = async (rawEmail, password) => {
         throw Object.assign(new Error('Account suspended'), { statusCode: 403 });
     }
 
+    if (user.role === 'college_admin') {
+        throw Object.assign(
+            new Error('Please sign in using your College ID on the College Admin portal.'),
+            { statusCode: 403 }
+        );
+    }
+
     if (user.isTwoFactorEnabled) {
         // Generate and send OTP for 2FA
         purgeExpiredOtps();
@@ -417,6 +425,13 @@ const verify2FALogin = async (rawEmail, otp) => {
         throw Object.assign(new Error('Account suspended'), { statusCode: 403 });
     }
 
+    if (user.role === 'college_admin') {
+        throw Object.assign(
+            new Error('Please sign in using your College ID on the College Admin portal.'),
+            { statusCode: 403 }
+        );
+    }
+
     return sanitizeUser(user);
 };
 
@@ -443,6 +458,7 @@ const changePassword = async (userId, currentPassword, newPassword) => {
     }
 
     user.password = newPassword;
+    user.mustChangePassword = false;
     user.passwordChangedAt = new Date();
     await user.save();
     await RefreshToken.updateMany({ userId: user._id, isRevoked: false }, { isRevoked: true });
@@ -492,10 +508,64 @@ const resetPassword = async (token, newPassword) => {
     if (!user) throw Object.assign(new Error('User not found'), { statusCode: 404 });
 
     user.password = newPassword;
+    user.mustChangePassword = false;
     user.passwordChangedAt = new Date();
     await user.save();
     await PasswordReset.deleteMany({ userId: user._id });
     await RefreshToken.updateMany({ userId: user._id, isRevoked: false }, { isRevoked: true });
+};
+
+/**
+ * College sub-admin login using the unique College ID issued after payment.
+ */
+const loginCollegeAdmin = async (rawCollegeId, password, ip = '') => {
+    const collegeLoginId = String(rawCollegeId || '').trim().toUpperCase();
+    if (!collegeLoginId || !password) {
+        throw Object.assign(new Error('College ID and password are required'), { statusCode: 400 });
+    }
+
+    const user = await User.findOne({ collegeLoginId, role: 'college_admin' })
+        .select('+password')
+        .populate('college', 'name collegeCode subscriptionStatus subscriptionExpiry isActive');
+
+    if (!user || !(await user.comparePassword(password))) {
+        throw Object.assign(new Error('Invalid College ID or password'), { statusCode: 401 });
+    }
+
+    if (user.isSuspended) {
+        throw Object.assign(new Error('Account suspended. Contact admin.'), { statusCode: 403 });
+    }
+
+    if (user.isTwoFactorEnabled) {
+        purgeExpiredOtps();
+        const otp = generateOtp();
+        await storeOtp(`2fa:${normalizeEmail(user.email)}`, { otp, userId: user._id });
+        await sendOtpEmail(user.email, otp, user.name);
+        return { requires2FA: true, email: user.email };
+    }
+
+    user.lastLoginAt = new Date();
+    await user.save();
+
+    try {
+        await AuditLog.create({
+            adminId: user._id,
+            actorRole: 'college_admin',
+            actorName: user.name,
+            actorEmail: user.email,
+            actorCollegeCode: user.collegeLoginId || '',
+            collegeId: user.college?._id || user.college || null,
+            action: 'COLLEGE_ADMIN_LOGIN',
+            targetId: user._id,
+            targetModel: 'User',
+            details: `College sub-admin logged in with College ID ${user.collegeLoginId}`,
+            ip,
+        });
+    } catch (err) {
+        console.error('[AuthService] Failed to write college admin login audit log:', err.message);
+    }
+
+    return { user: sanitizeUser(user) };
 };
 
 /**
@@ -621,6 +691,7 @@ module.exports = {
     changePassword,
     initiateForgotPassword,
     resetPassword,
+    loginCollegeAdmin,
     loginAdmin,
     issueRefreshToken,
     rotateRefreshToken,

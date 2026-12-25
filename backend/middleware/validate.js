@@ -50,6 +50,13 @@ const validateAdminLogin = validateZod(z.object({
     }),
 }));
 
+const validateCollegeAdminLogin = validateZod(z.object({
+    body: z.object({
+        collegeId: z.string().trim().min(3, 'Valid College ID is required').max(50, 'College ID is too long'),
+        password: z.string().min(1, 'Password is required'),
+    }),
+}));
+
 const validateSendOtp = validateZod(z.object({
     body: z.object({
         email: z.string().email('Valid email is required'),
@@ -316,6 +323,7 @@ module.exports = {
     validateZod,
     validateLogin,
     validateAdminLogin,
+    validateCollegeAdminLogin,
     validateSendOtp,
     validateForgotPassword,
     validateResetPassword,

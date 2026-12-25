@@ -69,6 +69,7 @@ router.post('/verify-2fa-login', authLimiter, validate.validateVerifyOtp, authCo
 router.post('/forgot-password', authLimiter, validate.validateForgotPassword, authController.forgotPassword);
 router.post('/reset-password', authLimiter, validate.validateResetPassword, authController.resetPassword);
 router.post('/admin/login', authLimiter, validate.validateAdminLogin, authController.adminLogin);
+router.post('/college-admin/login', authLimiter, validate.validateCollegeAdminLogin, authController.collegeAdminLogin);
 
 // Session lifecycle routes (governed by globalLimiter, not the 10/min login brute-force cap)
 router.get('/csrf-token', authController.getCsrfToken);

@@ -197,6 +197,27 @@ const resetPassword = async (req, res, next) => {
     }
 };
 
+/** College sub-admin login via College ID */
+const collegeAdminLogin = async (req, res, next) => {
+    try {
+        const { collegeId, password } = req.body;
+        const result = await authService.loginCollegeAdmin(collegeId, password, req.ip);
+
+        if (result.requires2FA) {
+            return sendSuccess(res, { requires2FA: true, email: result.email }, '2FA OTP sent to email', 200);
+        }
+
+        const { user } = result;
+        const token = generateToken(user._id);
+        const { rawToken } = await authService.issueRefreshToken(user._id);
+
+        setAuthCookies(res, token, rawToken);
+        sendSuccess(res, { user, token }, 'College admin logged in');
+    } catch (err) {
+        next(err);
+    }
+};
+
 /** Admin login */
 const adminLogin = async (req, res, next) => {
     try {
@@ -242,9 +263,14 @@ const getMe = (req, res) => {
     const existing = req.cookies?.[CSRF_COOKIE_NAME];
     setCsrfCookie(res, existing || null);
     // req.user is populated by the protect middleware; req.college has subscriptionStatus for students
-    const payload = typeof req.user?.toObject === 'function'
-        ? { ...req.user.toObject(), collegeStatus: req.college?.subscriptionStatus || null }
-        : req.user;
+    const baseUser = typeof req.user?.toObject === 'function' ? req.user.toObject() : req.user;
+    const payload = baseUser
+        ? {
+            ...baseUser,
+            collegeStatus: req.college?.subscriptionStatus || null,
+            ...(baseUser.role === 'college_admin' && { collegeCode: baseUser.collegeLoginId || null }),
+        }
+        : baseUser;
     sendSuccess(res, payload, 'Authenticated');
 };
 
@@ -257,5 +283,5 @@ module.exports = {
     refresh,
     toggle2FA,
     changePassword, forgotPassword, resetPassword,
-    adminLogin, logout, getMe, getCsrfToken, getSocketToken
+    collegeAdminLogin, adminLogin, logout, getMe, getCsrfToken, getSocketToken
 };
