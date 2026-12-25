@@ -183,4 +183,81 @@ describe('Auth Token Rotation & Mass-Assignment Unit Suite', () => {
             { new: true, runValidators: true }
         );
     });
+
+    it('H-09: initiateSendOtp persists careerInterests and blocks inactive/expired colleges', async () => {
+        const College = require('../../models/College');
+        const storedPayloads = [];
+        mockRedisState.client = {
+            isDummy: false,
+            setex: jest.fn(async (_k, _ttl, val) => { storedPayloads.push(JSON.parse(val)); }),
+        };
+        User.findOne.mockResolvedValue(null);
+
+        College.findById.mockResolvedValueOnce({
+            _id: 'col_active',
+            name: 'Active College',
+            rollNumberPattern: '^AC\\d{3}$',
+            exampleFormat: 'AC001',
+            isActive: true,
+            subscriptionStatus: 'Active',
+        });
+
+        await authService.initiateSendOtp({
+            name: 'Interest Student',
+            email: 'interest@college.edu',
+            password: 'Password123',
+            role: 'student',
+            college: 'col_active',
+            collegeRollNumber: 'AC001',
+            careerInterests: ['AI', 'FinTech'],
+        });
+
+        expect(storedPayloads[0].userData.careerInterests).toEqual(['AI', 'FinTech']);
+
+        College.findById.mockResolvedValueOnce({
+            _id: 'col_expired',
+            name: 'Expired College',
+            rollNumberPattern: '^EX\\d{3}$',
+            exampleFormat: 'EX001',
+            isActive: true,
+            subscriptionStatus: 'Expired',
+        });
+
+        await expect(
+            authService.initiateSendOtp({
+                name: 'Blocked Student',
+                email: 'blocked@college.edu',
+                password: 'Password123',
+                role: 'student',
+                college: 'col_expired',
+                collegeRollNumber: 'EX001',
+            })
+        ).rejects.toMatchObject({ statusCode: 403 });
+
+        mockRedisState.client = { isDummy: true };
+    });
+
+    it('H-09: changePassword rejects env-backed super admin and loginAdmin blocks suspended admin', async () => {
+        User.findById.mockReturnValueOnce({
+            select: jest.fn().mockResolvedValue({ _id: 'adm1', role: 'admin', comparePassword: jest.fn() }),
+        });
+        await expect(
+            authService.changePassword('adm1', 'oldpass', 'newpass123')
+        ).rejects.toMatchObject({ statusCode: 400 });
+
+        const bcrypt = require('bcrypt');
+        const adminHash = await bcrypt.hash('AdminSecret1!', 4);
+        jest.resetModules();
+        jest.doMock('../../shared/config', () => ({
+            jwt: { secret: process.env.JWT_SECRET, expiresIn: '15m', refreshCookieMaxAge: 604800000 },
+            admin: { username: 'Admin', email: 'admin@college.edu', passwordHash: adminHash },
+            server: { clientUrl: 'http://localhost:5173', isProduction: false },
+            email: { isConfigured: false },
+        }));
+        const MockUser = require('../../models/User');
+        MockUser.findOne.mockResolvedValueOnce({ _id: 'adm1', role: 'admin', isSuspended: true });
+        const freshAuth = require('../../modules/auth/auth.service');
+
+        await expect(freshAuth.loginAdmin('Admin', 'AdminSecret1!')).rejects.toMatchObject({ statusCode: 403 });
+    });
 });

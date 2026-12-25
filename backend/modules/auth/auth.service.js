@@ -191,12 +191,26 @@ const checkDuplicateRollNumber = async (collegeId, collegeRollNumber) => {
     }
 };
 
+const assertCollegeAcceptsRegistration = (collegeDoc) => {
+    const isExpired = collegeDoc.subscriptionExpiry && new Date(collegeDoc.subscriptionExpiry).getTime() < Date.now();
+    const isInactive =
+        collegeDoc.isActive === false ||
+        (collegeDoc.subscriptionStatus && collegeDoc.subscriptionStatus !== 'Active') ||
+        Boolean(isExpired);
+    if (isInactive) {
+        throw Object.assign(
+            new Error('Registration is currently closed for this college because its subscription is not active.'),
+            { statusCode: 403 }
+        );
+    }
+};
+
 const initiateSendOtp = async (data) => {
     purgeExpiredOtps();
 
     const {
         name, password, role, collegeRollNumber, college: collegeId,
-        skills, department, graduationYear, company, designation,
+        skills, careerInterests, department, graduationYear, company, designation,
         industry, linkedin, bio, idProof, currentYear, gpa,
     } = data;
     const email = normalizeEmail(data.email);
@@ -214,19 +228,22 @@ const initiateSendOtp = async (data) => {
         });
     }
 
-    // College roll-number pattern validation
-    if (collegeId && collegeRollNumber) {
+    // College status & roll-number pattern validation
+    if (collegeId) {
         const collegeDoc = await College.findById(collegeId);
         if (!collegeDoc) throw Object.assign(new Error('Selected college not found'), { statusCode: 400 });
+        assertCollegeAcceptsRegistration(collegeDoc);
 
-        const pattern = compileSafePattern(collegeDoc.rollNumberPattern);
-        if (!pattern) {
-            console.error(`[AuthService] Unsafe or malformed rollNumberPattern for college ${collegeId}`);
-        } else if (!pattern.test(collegeRollNumber.trim())) {
-            throw Object.assign(
-                new Error(`Invalid roll number format for ${collegeDoc.name}. Expected: ${collegeDoc.exampleFormat}`),
-                { statusCode: 400 }
-            );
+        if (collegeRollNumber) {
+            const pattern = compileSafePattern(collegeDoc.rollNumberPattern);
+            if (!pattern) {
+                console.error(`[AuthService] Unsafe or malformed rollNumberPattern for college ${collegeId}`);
+            } else if (!pattern.test(collegeRollNumber.trim())) {
+                throw Object.assign(
+                    new Error(`Invalid roll number format for ${collegeDoc.name}. Expected: ${collegeDoc.exampleFormat}`),
+                    { statusCode: 400 }
+                );
+            }
         }
     }
 
@@ -237,6 +254,7 @@ const initiateSendOtp = async (data) => {
         name, email, password: passwordHash, role, collegeRollNumber,
         college: collegeId || null,
         skills: skills || [],
+        careerInterests: Array.isArray(careerInterests) ? careerInterests : [],
         department, bio,
         ...(role === 'alumni' && { graduationYear, company, designation, industry, linkedin, idProof }),
         ...(role === 'student' && { currentYear, gpa }),
@@ -316,7 +334,7 @@ const resendOtp = async (rawEmail) => {
 const registerDirectly = async (data) => {
     const {
         name, password, role, collegeRollNumber, college: collegeId,
-        skills, department, graduationYear, company, designation,
+        skills, careerInterests, department, graduationYear, company, designation,
         industry, linkedin, bio, idProof, currentYear, gpa,
     } = data;
     const email = normalizeEmail(data.email);
@@ -340,6 +358,7 @@ const registerDirectly = async (data) => {
     if (collegeId) {
         const collegeDoc = await College.findById(collegeId);
         if (!collegeDoc) throw Object.assign(new Error('Selected college not found'), { statusCode: 400 });
+        assertCollegeAcceptsRegistration(collegeDoc);
 
         const pattern = compileSafePattern(collegeDoc.rollNumberPattern);
         if (!pattern) {
@@ -356,6 +375,7 @@ const registerDirectly = async (data) => {
         name, email, password, role, collegeRollNumber,
         college: collegeId || null,
         skills: skills || [],
+        careerInterests: Array.isArray(careerInterests) ? careerInterests : [],
         department, bio,
         ...(role === 'alumni' && { graduationYear, company, designation, industry, linkedin, idProof }),
         ...(role === 'student' && { currentYear, gpa }),
@@ -452,6 +472,13 @@ const toggle2FA = async (userId, isEnabled) => {
 const changePassword = async (userId, currentPassword, newPassword) => {
     const user = await User.findById(userId).select('+password');
     if (!user) throw Object.assign(new Error('User not found'), { statusCode: 404 });
+
+    if (user.role === 'admin') {
+        throw Object.assign(
+            new Error('Super admin password is managed via ADMIN_PASSWORD_HASH environment configuration.'),
+            { statusCode: 400 }
+        );
+    }
 
     if (!(await user.comparePassword(currentPassword))) {
         throw Object.assign(new Error('Current password incorrect'), { statusCode: 400 });
@@ -581,6 +608,9 @@ const loginAdmin = async (username, password) => {
     }
 
     let admin = await User.findOne({ email: adminConfig.email });
+    if (admin?.isSuspended) {
+        throw Object.assign(new Error('Account suspended'), { statusCode: 403 });
+    }
     if (!admin) {
         admin = await User.create({
             name: 'System Admin',
