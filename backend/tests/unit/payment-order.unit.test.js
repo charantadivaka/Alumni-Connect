@@ -249,4 +249,19 @@ describe('PaymentOrder & Idempotent College Provisioning Unit Suite', () => {
             expect.objectContaining({ $set: expect.objectContaining({ status: 'failed' }) })
         );
     });
+
+    it('provisionCollegeSubAdmin is idempotent when a college_admin already exists', async () => {
+        const existingSubAdmin = { _id: 'u_sub_existing', role: 'college_admin' };
+        User.findOne.mockResolvedValueOnce(existingSubAdmin);
+
+        const result = await paymentService.provisionCollegeSubAdmin(
+            { _id: 'col_1', name: 'MIT', collegeCode: 'CLG-MIT234', registrantEmail: 'dean@mit.edu' },
+            'dean@mit.edu',
+            'pay_replay'
+        );
+
+        expect(result).toBe(existingSubAdmin);
+        expect(User.create).not.toHaveBeenCalled();
+        expect(sendCollegeAdminWelcomeEmail).not.toHaveBeenCalled();
+    });
 });
