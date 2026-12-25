@@ -8,6 +8,7 @@ jest.mock('../../models/Referral');
 jest.mock('../../models/Resume');
 jest.mock('../../models/Connection');
 jest.mock('../../models/College');
+jest.mock('../../models/Bookmark');
 jest.mock('../../config/redis', () => ({
     invalidatePattern: jest.fn().mockResolvedValue(null),
     getRedisClient: () => ({ isDummy: true }),
@@ -26,6 +27,7 @@ const Forum = require('../../models/Forum');
 const Story = require('../../models/Story');
 const Referral = require('../../models/Referral');
 const Connection = require('../../models/Connection');
+const Bookmark = require('../../models/Bookmark');
 const profileService = require('../../modules/profile/profile.service');
 const matchService = require('../../modules/match/match.service');
 const eventService = require('../../modules/events/event.service');
@@ -210,5 +212,62 @@ describe('Task 3.1 — Tenant Isolation, Public Allowlists & Scoped Roll Numbers
 
         expect(User.findOne).toHaveBeenNthCalledWith(2, { college: 'col_B', collegeRollNumber: '21CS001' });
         expect(Referral.create).not.toHaveBeenCalled();
+    });
+
+    it('M-05: deleting forum thread, event, or story removes orphaned bookmarks', async () => {
+        Bookmark.deleteMany.mockResolvedValue({ deletedCount: 1 });
+        const owner = { _id: 'owner_1', role: 'alumni' };
+
+        Forum.findById.mockResolvedValueOnce({
+            _id: 'frm_1',
+            author: 'owner_1',
+            deleteOne: jest.fn().mockResolvedValue(true),
+        });
+        await forumService.deleteThread('frm_1', owner);
+        expect(Bookmark.deleteMany).toHaveBeenCalledWith({ refId: 'frm_1', refModel: 'Forum' });
+
+        Event.findById.mockResolvedValueOnce({
+            _id: 'evt_1',
+            createdBy: 'owner_1',
+            deleteOne: jest.fn().mockResolvedValue(true),
+        });
+        await eventService.deleteEvent('evt_1', owner);
+        expect(Bookmark.deleteMany).toHaveBeenCalledWith({ refId: 'evt_1', refModel: 'Event' });
+
+        Story.findById.mockResolvedValueOnce({
+            _id: 'sto_1',
+            author: 'owner_1',
+            deleteOne: jest.fn().mockResolvedValue(true),
+        });
+        await storyService.deleteStory('sto_1', owner);
+        expect(Bookmark.deleteMany).toHaveBeenCalledWith({ refId: 'sto_1', refModel: 'Story' });
+    });
+
+    it('M-06: connections use canonical pairKey, map 11000 race to 409, block unverified alumni, and reject non-Pending overwrites', async () => {
+        // Unverified alumni blocked
+        User.findById
+            .mockReturnValueOnce({ select: jest.fn().mockResolvedValue({ _id: 'u1', college: 'col_A', blockedUsers: [] }) })
+            .mockReturnValueOnce({ select: jest.fn().mockResolvedValue({ _id: 'u2', role: 'alumni', verificationStatus: 'Pending', college: 'col_A', blockedUsers: [], isSuspended: false }) });
+        await expect(connectionService.sendRequest('u1', 'u2')).rejects.toMatchObject({ statusCode: 403 });
+
+        // Bidirectional race hits unique pairKey index -> 409
+        User.findById
+            .mockReturnValueOnce({ select: jest.fn().mockResolvedValue({ _id: 'u_z', college: 'col_A', blockedUsers: [] }) })
+            .mockReturnValueOnce({ select: jest.fn().mockResolvedValue({ _id: 'u_a', role: 'student', college: 'col_A', blockedUsers: [], isSuspended: false }) });
+        Connection.findOne.mockResolvedValueOnce(null);
+        Connection.create.mockRejectedValueOnce(Object.assign(new Error('dup'), { code: 11000 }));
+        await expect(connectionService.sendRequest('u_z', 'u_a')).rejects.toMatchObject({ statusCode: 409 });
+        expect(Connection.create).toHaveBeenCalledWith({
+            sender: 'u_z',
+            receiver: 'u_a',
+            pairKey: 'u_a:u_z',
+        });
+
+        // respondToRequest refuses to overwrite already Rejected connection
+        Connection.findOneAndUpdate.mockResolvedValueOnce(null);
+        Connection.findById.mockResolvedValueOnce({ _id: 'c1', receiver: 'u_a', status: 'Rejected' });
+        await expect(connectionService.respondToRequest('c1', 'Accepted', 'u_a')).rejects.toMatchObject({
+            statusCode: 400,
+        });
     });
 });

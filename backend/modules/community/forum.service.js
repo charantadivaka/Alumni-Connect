@@ -8,6 +8,7 @@
 
 const Forum = require('../../models/Forum');
 const User = require('../../models/User');
+const Bookmark = require('../../models/Bookmark');
 const { checkAndAwardBadges } = require('../../utils/badgeService');
 const { escapeRegex } = require('../../shared/utils/escapeRegex');
 const { parsePagination } = require('../../shared/utils/pagination');
@@ -225,6 +226,7 @@ const deleteThread = async (threadId, user) => {
     }
 
     await thread.deleteOne();
+    await Bookmark.deleteMany({ refId: threadId, refModel: 'Forum' });
 };
 
 const editThread = async (threadId, data, user) => {

@@ -8,6 +8,7 @@
 
 const Story = require('../../models/Story');
 const User = require('../../models/User');
+const Bookmark = require('../../models/Bookmark');
 const { checkAndAwardBadges } = require('../../utils/badgeService');
 const { escapeRegex } = require('../../shared/utils/escapeRegex');
 const { parsePagination } = require('../../shared/utils/pagination');
@@ -131,6 +132,7 @@ const deleteStory = async (storyId, user) => {
     }
 
     await story.deleteOne();
+    await Bookmark.deleteMany({ refId: storyId, refModel: 'Story' });
 };
 
 module.exports = { getStories, getMyStories, createStory, likeStory, deleteStory };

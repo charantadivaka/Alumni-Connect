@@ -8,6 +8,7 @@
 
 const Event = require('../../models/Event');
 const User = require('../../models/User');
+const Bookmark = require('../../models/Bookmark');
 const { checkAndAwardBadges } = require('../../utils/badgeService');
 const { escapeRegex } = require('../../shared/utils/escapeRegex');
 const { parsePagination } = require('../../shared/utils/pagination');
@@ -189,6 +190,7 @@ const deleteEvent = async (eventId, user) => {
     }
 
     await event.deleteOne();
+    await Bookmark.deleteMany({ refId: eventId, refModel: 'Event' });
 };
 
 const reportEvent = async (eventId, userOrId, reason) => {

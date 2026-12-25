@@ -26,16 +26,20 @@ const sendRequest = async (senderId, receiverId) => {
 
     const [sender, receiver] = await Promise.all([
         User.findById(senderId).select('college blockedUsers isSuspended role'),
-        User.findById(receiverId).select('role college blockedUsers isSuspended'),
+        User.findById(receiverId).select('role college blockedUsers isSuspended verificationStatus'),
     ]);
 
     if (!receiver || receiver.isSuspended || receiver.role === 'admin' || receiver.role === 'college_admin') {
         throw Object.assign(new Error('Target user not found.'), { statusCode: 404 });
     }
+    if (receiver.role === 'alumni' && receiver.verificationStatus && receiver.verificationStatus !== 'Verified') {
+        throw Object.assign(new Error('Cannot connect with an unverified alumni profile.'), { statusCode: 403 });
+    }
 
     assertSameUserCollege(sender, receiver, 'Connections are restricted to members of your college.');
     assertNotBlocked(sender, receiver, 'Cannot send connection request due to block settings.');
 
+    const pairKey = [senderId.toString(), receiverId.toString()].sort().join(':');
     const existing = await Connection.findOne({
         $or: [
             { sender: senderId, receiver: receiverId },
@@ -49,7 +53,14 @@ const sendRequest = async (senderId, receiverId) => {
         );
     }
 
-    return Connection.create({ sender: senderId, receiver: receiverId });
+    try {
+        return await Connection.create({ sender: senderId, receiver: receiverId, pairKey });
+    } catch (err) {
+        if (err?.code === 11000) {
+            throw Object.assign(new Error('Connection request already exists.'), { statusCode: 409 });
+        }
+        throw err;
+    }
 };
 
 /** Get all connections (sent and received) for a user. */
@@ -71,6 +82,13 @@ const respondToRequest = async (connectionId, status, respondingUserId) => {
         throw Object.assign(new Error('Invalid status.'), { statusCode: 400 });
     }
 
+    const updated = await Connection.findOneAndUpdate(
+        { _id: connectionId, receiver: respondingUserId, status: 'Pending' },
+        { $set: { status } },
+        { new: true }
+    );
+    if (updated) return updated;
+
     const connection = await Connection.findById(connectionId);
     if (!connection) throw Object.assign(new Error('Connection request not found.'), { statusCode: 404 });
 
@@ -78,9 +96,7 @@ const respondToRequest = async (connectionId, status, respondingUserId) => {
         throw Object.assign(new Error('Not authorized to respond to this request.'), { statusCode: 403 });
     }
 
-    connection.status = status;
-    await connection.save();
-    return connection;
+    throw Object.assign(new Error('Only pending connection requests can be responded to.'), { statusCode: 400 });
 };
 
 /** Remove a connection — either party can remove. */
