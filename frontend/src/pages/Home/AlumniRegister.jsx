@@ -44,7 +44,12 @@ const AlumniRegister = () => {
       return;
     }
     try {
-      const regex = new RegExp(selectedCollege.rollNumberPattern);
+      const pattern = selectedCollege.rollNumberPattern;
+      if (!pattern || pattern.length > 300) {
+        setRollValidation(null);
+        return;
+      }
+      const regex = new RegExp(pattern);
       setRollValidation(regex.test(form.collegeRollNumber.trim()));
     } catch {
       setRollValidation(null);
@@ -246,7 +251,7 @@ const AlumniRegister = () => {
               </div>
               <div className="form-group">
                 <label className="form-label">LinkedIn URL</label>
-                <input className="form-input" placeholder="linkedin.com/in/…" value={form.linkedin} onChange={e => set('linkedin', e.target.value)} />
+                <input className="form-input" type="url" placeholder="https://www.linkedin.com/in/…" value={form.linkedin} onChange={e => set('linkedin', e.target.value)} />
               </div>
             </div>
 

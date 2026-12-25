@@ -102,6 +102,8 @@ const ResetPassword = () => {
 
           <p className="auth-footer">
             <Link to="/login" className="auth-footer-link">Back to Sign In</Link>
+            {' · '}
+            <Link to="/college-admin/login" className="auth-footer-link">College Admin Login</Link>
           </p>
         </div>
       </div>

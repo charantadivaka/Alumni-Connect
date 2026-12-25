@@ -41,9 +41,13 @@ const RegexTester = ({ pattern, example }) => {
   const [testVal, setTestVal] = useState('');
   let status = null;
   if (testVal) {
-    try {
-      status = new RegExp(pattern).test(testVal) ? 'match' : 'no-match';
-    } catch { status = 'invalid'; }
+    if (!pattern || pattern.length > 300) {
+      status = 'invalid';
+    } else {
+      try {
+        status = new RegExp(pattern).test(testVal) ? 'match' : 'no-match';
+      } catch { status = 'invalid'; }
+    }
   }
   return (
     <div className="cr-regex-tester">
@@ -253,6 +257,8 @@ const CollegeRegister = () => {
     if (!form.collegeName.trim()) errs.collegeName = 'College name is required.';
     if (!form.rollNumberPattern.trim()) {
       errs.rollNumberPattern = 'Roll number regex pattern is required.';
+    } else if (form.rollNumberPattern.trim().length > 300) {
+      errs.rollNumberPattern = 'Regex pattern must be 300 characters or fewer.';
     } else {
       try {
         const re = new RegExp(form.rollNumberPattern);

@@ -101,6 +101,7 @@ const requestSession = async (data, studentUser) => {
         throw err;
     }
 
+    await invalidatePattern(ANALYTICS_CACHE_PATTERN);
     return { session, alumniId };
 };
 
@@ -203,6 +204,7 @@ const respondToSession = async (sessionId, status, slotId, alumniUser) => {
         );
     }
 
+    await invalidatePattern(ANALYTICS_CACHE_PATTERN);
     return session;
 };
 

@@ -24,6 +24,10 @@ const CollegeForm = ({ onSave, onClose, saving }) => {
       setLocalErr('Name, pattern, and example format are all required.');
       return;
     }
+    if (form.rollNumberPattern.trim().length > 300) {
+      setLocalErr('⚠️ Regex pattern must be 300 characters or fewer.');
+      return;
+    }
     try {
       const regex = new RegExp(form.rollNumberPattern.trim());
       if (!regex.test(form.exampleFormat.trim())) {

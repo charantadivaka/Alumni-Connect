@@ -170,7 +170,6 @@ const OtpVerification = ({ email, role, onBack }) => {
               onKeyDown={e => handleKeyDown(idx, e)}
               onFocus={e => e.target.select()}
               className={`otp-digit-box${d ? ' otp-digit-box--filled' : ''}`}
-              aria-label={`OTP digit ${idx + 1}`}
               autoComplete="one-time-code"
               disabled={loading}
             />

@@ -11,6 +11,9 @@ const MentorSlot = require('../../models/MentorSlot');
 const User = require('../../models/User');
 const { parsePagination } = require('../../shared/utils/pagination');
 const { resolveActorContext, assertSameUserCollege, assertNotBlocked } = require('../../shared/utils/tenantGuard');
+const { invalidatePattern } = require('../../config/redis');
+
+const ANALYTICS_CACHE_PATTERN = '__express__:*:/api/admin/analytics*';
 
 const getTodayDateStr = () => {
     const now = new Date();
@@ -78,6 +81,7 @@ const bookInterview = async (data, studentUser) => {
         throw err;
     }
 
+    await invalidatePattern(ANALYTICS_CACHE_PATTERN);
     return { interview, alumniId };
 };
 
@@ -167,6 +171,7 @@ const respondInterview = async (interviewId, status, slotId, alumniUser) => {
         await MentorSlot.findByIdAndUpdate(oldSlotId, { isBooked: false }).catch(() => {});
     }
 
+    await invalidatePattern(ANALYTICS_CACHE_PATTERN);
     return { interview, studentId: interview.student?._id || interview.student };
 };
 
@@ -201,6 +206,7 @@ const submitFeedback = async (interviewId, data, alumniUser) => {
         throw Object.assign(new Error('Can only submit feedback for accepted interviews'), { statusCode: 400 });
     }
 
+    await invalidatePattern(ANALYTICS_CACHE_PATTERN);
     return { interview, studentId: interview.student?._id || interview.student };
 };
 

@@ -41,7 +41,12 @@ const StudentRegister = () => {
       return;
     }
     try {
-      const regex = new RegExp(selectedCollege.rollNumberPattern);
+      const pattern = selectedCollege.rollNumberPattern;
+      if (!pattern || pattern.length > 300) {
+        setRollValidation(null);
+        return;
+      }
+      const regex = new RegExp(pattern);
       setRollValidation(regex.test(form.collegeRollNumber.trim()));
     } catch {
       setRollValidation(null);

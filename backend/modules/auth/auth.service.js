@@ -25,7 +25,10 @@ const { sendOtpEmail, sendPasswordResetEmail } = require('../../utils/emailServi
 const { ID_PROOF_MIMES, validateOptionalAsset } = require('../../shared/utils/fileValidation');
 const { jwt: jwtConfig, admin: adminConfig, server: serverConfig } = require('../../shared/config');
 const { compileSafePattern } = require('../../shared/utils/safeRegex');
-const { getRedisClient } = require('../../config/redis');
+const { getRedisClient, invalidatePattern } = require('../../config/redis');
+
+const ANALYTICS_CACHE_PATTERN = '__express__:*:/api/admin/analytics*';
+const GROWTH_CACHE_PATTERN = '__express__:*:/api/admin/growth*';
 const {
     BadRequestError,
     UnauthorizedError,
@@ -303,6 +306,10 @@ const verifyAndCreateUser = async (rawEmail, otp) => {
 
     try {
         const user = await User.create(userData);
+        await Promise.all([
+            invalidatePattern(ANALYTICS_CACHE_PATTERN),
+            invalidatePattern(GROWTH_CACHE_PATTERN),
+        ]);
         return sanitizeUser(user);
     } catch (err) {
         // Restore OTP session (preserving original TTL) only on transient/unexpected failures
@@ -380,6 +387,11 @@ const registerDirectly = async (data) => {
         ...(role === 'alumni' && { graduationYear, company, designation, industry, linkedin, idProof }),
         ...(role === 'student' && { currentYear, gpa }),
     });
+
+    await Promise.all([
+        invalidatePattern(ANALYTICS_CACHE_PATTERN),
+        invalidatePattern(GROWTH_CACHE_PATTERN),
+    ]);
 
     return sanitizeUser(user);
 };
