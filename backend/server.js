@@ -143,6 +143,7 @@ app.use('/api/referrals', require('./modules/referrals/referral.routes'));
 app.use('/api/bookmarks', require('./modules/bookmarks/bookmark.routes'));
 app.use('/api/connections', require('./modules/connections/connection.routes'));
 app.use('/api/admin', require('./modules/admin/admin.routes'));
+app.use('/api/college-admin', require('./modules/collegeAdmin/collegeAdmin.routes'));
 app.use('/api/colleges', require('./modules/colleges/college.routes'));
 app.use('/api/payments', require('./modules/payments/payment.routes'));
 

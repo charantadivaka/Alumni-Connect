@@ -57,6 +57,25 @@ const validateCollegeAdminLogin = validateZod(z.object({
     }),
 }));
 
+const validateVerifyMember = validateZod(z.object({
+    params: z.object({
+        id: objectIdSchema,
+    }),
+    body: z.object({
+        status: z.enum(['Verified', 'Rejected'], { error: 'Status must be Verified or Rejected' }),
+        note: z.string().trim().max(500).optional(),
+    }),
+}));
+
+const validateSuspendMember = validateZod(z.object({
+    params: z.object({
+        id: objectIdSchema,
+    }),
+    body: z.object({
+        note: z.string().trim().max(500).optional(),
+    }).optional(),
+}));
+
 const validateSendOtp = validateZod(z.object({
     body: z.object({
         email: z.string().email('Valid email is required'),
@@ -324,6 +343,8 @@ module.exports = {
     validateLogin,
     validateAdminLogin,
     validateCollegeAdminLogin,
+    validateVerifyMember,
+    validateSuspendMember,
     validateSendOtp,
     validateForgotPassword,
     validateResetPassword,
