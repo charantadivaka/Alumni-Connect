@@ -5,39 +5,50 @@ import { useAuth } from './AuthContext';
 const VideoCallContext = createContext(null);
 
 // ── ICE / TURN Server Configuration ───────────────────────────────────────────
-// Uses environment variables when set, otherwise falls back to free open-relay
-// TURN servers suitable for development. Replace with dedicated TURN in production.
+// Uses environment variables when set. Falls back to free open-relay TURN servers
+// in development/testing only — production never routes media through shared public relays.
+const turnUrls = String(import.meta.env.VITE_TURN_URL || '')
+    .split(',')
+    .map((u) => u.trim())
+    .filter(Boolean);
+
 const ICE_SERVERS = [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
     { urls: 'stun:stun2.l.google.com:19302' },
-    ...(import.meta.env.VITE_TURN_URL
+    ...(turnUrls.length > 0
         ? [
             {
-                urls: import.meta.env.VITE_TURN_URL,
+                urls: turnUrls.length === 1 ? turnUrls[0] : turnUrls,
                 username: import.meta.env.VITE_TURN_USERNAME || '',
                 credential: import.meta.env.VITE_TURN_CREDENTIAL || '',
             },
         ]
-        : [
-            // Free open-relay TURN (development/testing only)
-            {
-                urls: 'turn:openrelay.metered.ca:80',
-                username: 'openrelayproject',
-                credential: 'openrelayproject',
-            },
-            {
-                urls: 'turn:openrelay.metered.ca:443',
-                username: 'openrelayproject',
-                credential: 'openrelayproject',
-            },
-            {
-                urls: 'turns:openrelay.metered.ca:443?transport=tcp',
-                username: 'openrelayproject',
-                credential: 'openrelayproject',
-            },
-        ]),
+        : (!import.meta.env.PROD
+            ? [
+                // Free open-relay TURN (development/testing only)
+                {
+                    urls: 'turn:openrelay.metered.ca:80',
+                    username: 'openrelayproject',
+                    credential: 'openrelayproject',
+                },
+                {
+                    urls: 'turn:openrelay.metered.ca:443',
+                    username: 'openrelayproject',
+                    credential: 'openrelayproject',
+                },
+                {
+                    urls: 'turns:openrelay.metered.ca:443?transport=tcp',
+                    username: 'openrelayproject',
+                    credential: 'openrelayproject',
+                },
+            ]
+            : [])),
 ];
+
+if (import.meta.env.PROD && turnUrls.length === 0) {
+    console.warn('[VideoCall] VITE_TURN_URL is not configured. Calls behind strict NATs/firewalls may fail to connect.');
+}
 
 // ── Provider ───────────────────────────────────────────────────────────────────
 export const VideoCallProvider = ({ children }) => {
@@ -89,7 +100,6 @@ export const VideoCallProvider = ({ children }) => {
     const remoteStreamIdRef    = useRef(null);   // original ID of camera stream
     const remoteScreenStreamRef= useRef(null);   // remote screen-share stream
     const mediaRecorderRef     = useRef(null);   // MediaRecorder for recording
-    const recordedChunksRef    = useRef([]);     // recorded Blob chunks
     const incomingDataRef      = useRef(null);   // { offer, from } from incoming_call
     const pendingCandidatesRef = useRef([]);     // incoming ICE candidates queued before remote SDP
     const outgoingCandidatesRef= useRef([]);     // outgoing ICE candidates buffered until signaling offer/answer emitted
@@ -139,7 +149,6 @@ export const VideoCallProvider = ({ children }) => {
         remoteScreenStreamRef.current = null;
         mediaRecorderRef.current  = null;
         incomingDataRef.current   = null;
-        recordedChunksRef.current = [];
         pendingCandidatesRef.current = [];
         outgoingCandidatesRef.current = [];
         outgoingReadyRef.current  = false;
@@ -465,6 +474,10 @@ export const VideoCallProvider = ({ children }) => {
     // Records the remote (student) video+audio stream and downloads as .webm
     const startRecording = useCallback(() => {
         if (user?.role !== 'alumni') return;
+        if (typeof MediaRecorder === 'undefined') {
+            showError('Recording is not supported in this browser.');
+            return;
+        }
         const stream = remoteStreamRef.current;
         if (!stream) {
             showError('Remote video is not yet available. Please wait a moment and try again.');
@@ -476,15 +489,31 @@ export const VideoCallProvider = ({ children }) => {
                 ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']
                     .find(t => MediaRecorder.isTypeSupported(t)) ?? 'video/webm';
 
-            recordedChunksRef.current = [];
+            // Keep chunks local to this recording session so cleanupCall cannot wipe them before onstop
+            const chunks = [];
             const recorder = new MediaRecorder(stream, { mimeType });
 
             recorder.ondataavailable = (e) => {
-                if (e.data.size > 0) recordedChunksRef.current.push(e.data);
+                if (e.data && e.data.size > 0) chunks.push(e.data);
+            };
+
+            recorder.onerror = () => {
+                if (mediaRecorderRef.current === recorder) {
+                    mediaRecorderRef.current = null;
+                }
+                setIsRecording(false);
+                showError('Recording stopped unexpectedly.');
             };
 
             recorder.onstop = () => {
-                const blob = new Blob(recordedChunksRef.current, { type: 'video/webm' });
+                if (mediaRecorderRef.current === recorder) {
+                    mediaRecorderRef.current = null;
+                }
+                setIsRecording(false);
+                if (chunks.length === 0) return;
+                const blob = new Blob(chunks, { type: mimeType || 'video/webm' });
+                if (blob.size === 0) return;
+
                 const url  = URL.createObjectURL(blob);
                 const anchor = document.createElement('a');
                 const ts   = new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-');
@@ -514,6 +543,7 @@ export const VideoCallProvider = ({ children }) => {
         if (user?.role !== 'alumni') return;
         const recorder = mediaRecorderRef.current;
         if (recorder && recorder.state !== 'inactive') {
+            mediaRecorderRef.current = null;
             recorder.stop(); // triggers onstop → downloads the file
             setIsRecording(false);
             const targetId = activeSocketIdRef.current || sessionInfoRef.current?.targetUserId;

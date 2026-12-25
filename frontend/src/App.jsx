@@ -4,6 +4,7 @@ import { useState, useEffect, Suspense, lazy } from 'react';
 import { Spinner } from './components/ui';
 import { VideoCallProvider } from './context/VideoCallContext';
 import VideoCallModal from './components/ui/VideoCallModal';
+import ErrorBoundary from './components/ui/ErrorBoundary';
 
 // Auth guards
 import { ProtectedRoute, RoleGuard } from './components/auth/ProtectedRoute';
@@ -128,6 +129,7 @@ const App = () => {
       <VideoCallModal />
       <BrowserRouter>
         <ThemeToggle />
+        <ErrorBoundary>
         <Suspense fallback={<Spinner />}>
           <Routes>
           {/* ── Public ── */}
@@ -215,6 +217,7 @@ const App = () => {
           <Route path="*"               element={<NotFound />} />
         </Routes>
         </Suspense>
+        </ErrorBoundary>
       </BrowserRouter>
     </VideoCallProvider>
   );
