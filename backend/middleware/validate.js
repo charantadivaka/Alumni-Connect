@@ -374,6 +374,142 @@ const validateReportUser = validateZod(z.object({
     }).optional(),
 }));
 
+const validateVerifyPayment = validateZod(z.object({
+    body: z.object({
+        razorpay_order_id: z.string().trim().min(1, 'razorpay_order_id is required').max(120),
+        razorpay_payment_id: z.string().trim().min(1, 'razorpay_payment_id is required').max(120),
+        razorpay_signature: z.string().trim().min(1, 'razorpay_signature is required').max(256),
+    }),
+}));
+
+const validateUploadResume = validateZod(z.object({
+    body: z.object({
+        name: z.string().trim().min(1, 'Resume name is required').max(200, 'Resume name is too long'),
+        fileData: z.string().max(10_000_000).optional(),
+        fileUrl: safeUrlOrEmpty.optional(),
+        cloudinaryPublicId: z.string().trim().max(500).optional(),
+        fileType: z.string().trim().max(150).optional(),
+    }),
+}));
+
+const validateCreateCollege = validateZod(z.object({
+    body: z.object({
+        name: z.string().trim().min(2, 'College name must be 2–200 characters').max(200),
+        rollNumberPattern: z.string().trim().min(1, 'Roll number pattern is required').max(300),
+        exampleFormat: z.string().trim().min(1, 'Example format is required').max(200),
+        patternDescription: z.string().trim().max(500).optional(),
+    }),
+}));
+
+const validateUpdateCollege = validateZod(z.object({
+    params: z.object({
+        id: objectIdSchema,
+    }),
+    body: z.object({
+        name: z.string().trim().min(2, 'College name must be 2–200 characters').max(200).optional(),
+        rollNumberPattern: z.string().trim().min(1).max(300).optional(),
+        exampleFormat: z.string().trim().min(1).max(200).optional(),
+        patternDescription: z.string().trim().max(500).optional(),
+        isActive: z.boolean().optional(),
+        subscriptionStatus: z.enum(['Active', 'Payment Pending', 'Expired', 'Suspended']).optional(),
+    }),
+}));
+
+const validateRenewSubscription = validateZod(z.object({
+    params: z.object({
+        id: objectIdSchema,
+    }),
+    body: z.object({
+        plan: z.string().trim().min(1).max(100).optional(),
+        amount: z.coerce.number().min(0).max(100_000_000).optional(),
+        expiryDate: z.string().trim().min(1).max(100).optional().nullable(),
+        status: z.enum(['Paid', 'Pending', 'Failed']).optional(),
+        notes: z.string().trim().max(1000).optional(),
+    }),
+}));
+
+const validateBookInterview = validateZod(z.object({
+    body: z.object({
+        alumniId: objectIdSchema,
+        slotId: z.union([objectIdSchema, z.literal(''), z.null()]).optional(),
+        interviewType: z.enum(['Technical', 'HR', 'Case Study'], {
+            error: 'Interview type must be Technical, HR, or Case Study',
+        }),
+        targetRole: z.string().trim().max(200).optional(),
+    }),
+}));
+
+const validateRespondInterview = validateZod(z.object({
+    params: z.object({
+        id: objectIdSchema,
+    }),
+    body: z.object({
+        status: z.enum(['Accepted', 'Rejected'], { error: 'Status must be Accepted or Rejected' }),
+        slotId: z.union([objectIdSchema, z.literal(''), z.null()]).optional(),
+    }),
+}));
+
+const validateRequestReferral = validateZod(z.object({
+    body: z.object({
+        alumniId: objectIdSchema,
+        jobTitle: z.string().trim().min(1, 'Job title is required').max(200),
+        company: z.string().trim().min(1, 'Company name is required').max(200),
+        message: z.string().max(2000).optional(),
+        resumeId: z.union([objectIdSchema, z.literal(''), z.null()]).optional(),
+    }),
+}));
+
+const validateRespondReferral = validateZod(z.object({
+    params: z.object({
+        id: objectIdSchema,
+    }),
+    body: z.object({
+        status: z.enum(['Submitted', 'Rejected', 'Not Available'], {
+            error: 'Status must be Submitted, Rejected, or Not Available',
+        }),
+        alumniNote: z.string().max(2000).optional(),
+    }),
+}));
+
+const validateUpdateJobStatus = validateZod(z.object({
+    params: z.object({
+        id: objectIdSchema,
+    }),
+    body: z.object({
+        status: z.enum(['Active', 'Paused', 'Closed', 'Scheduled'], {
+            error: 'Invalid status. Must be Active, Paused, Closed, or Scheduled',
+        }),
+    }),
+}));
+
+const validateReportJob = validateZod(z.object({
+    params: z.object({
+        id: objectIdSchema,
+    }),
+    body: z.object({
+        reason: z.string({ error: 'Report reason is required' }).trim().min(1, 'Report reason is required').max(1000),
+    }),
+}));
+
+const validateReportEvent = validateZod(z.object({
+    params: z.object({
+        id: objectIdSchema,
+    }),
+    body: z.object({
+        reason: z.string({ error: 'Report reason is required' }).trim().min(1, 'Report reason is required').max(1000),
+    }),
+}));
+
+const validateRespondSession = validateZod(z.object({
+    params: z.object({
+        id: objectIdSchema,
+    }),
+    body: z.object({
+        status: z.enum(['Accepted', 'Rejected'], { error: 'Status must be Accepted or Rejected' }),
+        slotId: z.union([objectIdSchema, z.literal(''), z.null()]).optional(),
+    }),
+}));
+
 module.exports = {
     validateZod,
     validateLogin,
@@ -389,7 +525,10 @@ module.exports = {
     validateCreateJob,
     validateUpdateJob,
     validateApplyJob,
+    validateUpdateJobStatus,
+    validateReportJob,
     validateRequestSession,
+    validateRespondSession,
     validateCreateThread,
     validateCreateEvent,
     validateCreateStory,
@@ -399,12 +538,22 @@ module.exports = {
     validateCreateSlot,
     validateMentorshipFeedback,
     validateInterviewFeedback,
+    validateBookInterview,
+    validateRespondInterview,
+    validateRequestReferral,
+    validateRespondReferral,
     validateUpdateProfile,
     validateUpdateEvent,
+    validateReportEvent,
     validateEditThread,
     validateReply,
     validateForumReport,
     validateSaveMessage,
     validateEditMessage,
     validateReportUser,
+    validateVerifyPayment,
+    validateUploadResume,
+    validateCreateCollege,
+    validateUpdateCollege,
+    validateRenewSubscription,
 };

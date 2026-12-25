@@ -8,9 +8,9 @@ const validate = require('../../middleware/validate');
 
 router.use(protect);
 
-router.post('/', roleCheck(['student']), interviewController.bookInterview);
+router.post('/', roleCheck(['student']), validate.validateBookInterview, interviewController.bookInterview);
 router.get('/my', interviewController.getMyInterviews);
-router.put('/:id/respond', roleCheck(['alumni']), interviewController.respondInterview);
+router.put('/:id/respond', roleCheck(['alumni']), validate.validateRespondInterview, interviewController.respondInterview);
 router.put('/:id/feedback', roleCheck(['alumni']), validate.validateInterviewFeedback, interviewController.submitFeedback);
 
 module.exports = router;

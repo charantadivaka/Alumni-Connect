@@ -61,7 +61,7 @@ const verifyOtp = async (req, res, next) => {
         const { rawToken } = await authService.issueRefreshToken(user._id);
 
         setAuthCookies(res, token, rawToken);
-        sendSuccess(res, { user, token }, 'Registration successful.', 201);
+        sendSuccess(res, { user }, 'Registration successful.', 201);
     } catch (err) {
         next(err);
     }
@@ -96,7 +96,7 @@ const register = async (req, res, next) => {
         const { rawToken } = await authService.issueRefreshToken(user._id);
 
         setAuthCookies(res, token, rawToken);
-        sendSuccess(res, { user, token }, 'Registration successful', 201);
+        sendSuccess(res, { user }, 'Registration successful', 201);
     } catch (err) {
         next(err);
     }
@@ -117,7 +117,7 @@ const login = async (req, res, next) => {
         const { rawToken } = await authService.issueRefreshToken(user._id);
 
         setAuthCookies(res, token, rawToken);
-        sendSuccess(res, { user, token }, 'Login successful');
+        sendSuccess(res, { user }, 'Login successful');
     } catch (err) {
         next(err);
     }
@@ -132,7 +132,7 @@ const verify2FALogin = async (req, res, next) => {
         const { rawToken } = await authService.issueRefreshToken(user._id);
 
         setAuthCookies(res, token, rawToken);
-        sendSuccess(res, { user, token }, 'Login successful');
+        sendSuccess(res, { user }, 'Login successful');
     } catch (err) {
         next(err);
     }
@@ -146,7 +146,7 @@ const refresh = async (req, res, next) => {
         const token = generateToken(user._id);
 
         setAuthCookies(res, token, refreshToken);
-        sendSuccess(res, { user, token }, 'Session refreshed');
+        sendSuccess(res, { user }, 'Session refreshed');
     } catch (err) {
         clearAuthCookies(res);
         next(err);
@@ -212,7 +212,7 @@ const collegeAdminLogin = async (req, res, next) => {
         const { rawToken } = await authService.issueRefreshToken(user._id);
 
         setAuthCookies(res, token, rawToken);
-        sendSuccess(res, { user, token }, 'College admin logged in');
+        sendSuccess(res, { user }, 'College admin logged in');
     } catch (err) {
         next(err);
     }
@@ -227,7 +227,7 @@ const adminLogin = async (req, res, next) => {
         const { rawToken } = await authService.issueRefreshToken(admin._id);
 
         setAuthCookies(res, token, rawToken);
-        sendSuccess(res, { token, user: admin }, 'Admin logged in');
+        sendSuccess(res, { user: admin }, 'Admin logged in');
     } catch (err) {
         next(err);
     }

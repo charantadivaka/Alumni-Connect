@@ -32,7 +32,7 @@ router.use(protect);
  */
 router.post('/', roleCheck(['student']), validate.validateRequestSession, mentorshipController.requestSession);
 router.get('/my', mentorshipController.getMySessions);
-router.put('/:id/respond', roleCheck(['alumni']), mentorshipController.respondToSession);
+router.put('/:id/respond', roleCheck(['alumni']), validate.validateRespondSession, mentorshipController.respondToSession);
 router.put('/:id/complete', roleCheck(['alumni']), mentorshipController.completeSession);
 router.put('/:id/feedback', roleCheck(['student']), validate.validateMentorshipFeedback, mentorshipController.submitFeedback);
 

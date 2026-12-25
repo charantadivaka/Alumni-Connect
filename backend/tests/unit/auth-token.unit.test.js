@@ -260,4 +260,61 @@ describe('Auth Token Rotation & Mass-Assignment Unit Suite', () => {
 
         await expect(freshAuth.loginAdmin('Admin', 'AdminSecret1!')).rejects.toMatchObject({ statusCode: 403 });
     });
+
+    it('M-09: errorMiddleware formats duplicate collegeRollNumber clearly and authController omits raw token from JSON', async () => {
+        const { errorHandler } = require('../../middleware/errorMiddleware');
+        const errRes = {
+            statusCode: 200,
+            status: jest.fn().mockReturnThis(),
+            json: jest.fn().mockReturnThis(),
+        };
+        errorHandler(
+            { code: 11000, keyValue: { college: 'col1', collegeRollNumber: 'CS001' } },
+            { requestId: 'req-1', method: 'POST', originalUrl: '/api/auth/verify-otp' },
+            errRes,
+            jest.fn()
+        );
+        expect(errRes.status).toHaveBeenCalledWith(400);
+        expect(errRes.json).toHaveBeenCalledWith(
+            expect.objectContaining({
+                message: 'Roll number already registered for this college',
+            })
+        );
+
+        jest.resetModules();
+        const mockUser = { _id: '507f1f77bcf86cd799439011', email: 'student@college.edu', role: 'student' };
+        jest.doMock('../../modules/auth/auth.service', () => ({
+            loginUser: jest.fn().mockResolvedValue({ user: mockUser }),
+            issueRefreshToken: jest.fn().mockResolvedValue({ rawToken: 'rt_123' }),
+            rotateRefreshToken: jest.fn().mockResolvedValue({ user: mockUser, refreshToken: 'rt_456' }),
+            verifyAndCreateUser: jest.fn().mockResolvedValue(mockUser),
+            verify2FALogin: jest.fn().mockResolvedValue(mockUser),
+            loginCollegeAdmin: jest.fn().mockResolvedValue({ user: mockUser }),
+            loginAdmin: jest.fn().mockResolvedValue(mockUser),
+        }));
+        const authController = require('../../modules/auth/auth.controller');
+        const makeRes = () => ({
+            cookie: jest.fn(),
+            setHeader: jest.fn(),
+            status: jest.fn().mockReturnThis(),
+            json: jest.fn().mockReturnThis(),
+        });
+
+        const loginRes = makeRes();
+        await authController.login({ body: { email: 'student@college.edu', password: 'pw' } }, loginRes, jest.fn());
+        const loginPayload = loginRes.json.mock.calls[0][0];
+        expect(loginPayload.data.user).toEqual(mockUser);
+        expect(loginPayload.data.token).toBeUndefined();
+        expect(loginRes.cookie).toHaveBeenCalledWith('jwt', expect.any(String), expect.objectContaining({ httpOnly: true }));
+
+        const refreshRes = makeRes();
+        await authController.refresh({ cookies: { refreshToken: 'rt_old' } }, refreshRes, jest.fn());
+        const refreshPayload = refreshRes.json.mock.calls[0][0];
+        expect(refreshPayload.data.user).toEqual(mockUser);
+        expect(refreshPayload.data.token).toBeUndefined();
+
+        const socketRes = makeRes();
+        authController.getSocketToken({ user: mockUser }, socketRes);
+        expect(socketRes.json.mock.calls[0][0].data.token).toEqual(expect.any(String));
+    });
 });

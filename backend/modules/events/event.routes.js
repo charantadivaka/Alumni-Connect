@@ -14,6 +14,6 @@ router.post('/', validate.validateCreateEvent, eventController.createEvent);
 router.put('/:id', validate.validateUpdateEvent, eventController.updateEvent);
 router.put('/:id/rsvp', eventController.rsvpEvent);
 router.delete('/:id', eventController.deleteEvent);
-router.post('/:id/report', eventController.reportEvent);
+router.post('/:id/report', validate.validateReportEvent, eventController.reportEvent);
 
 module.exports = router;

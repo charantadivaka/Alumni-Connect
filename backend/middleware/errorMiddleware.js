@@ -56,8 +56,13 @@ const errorHandler = (err, req, res, next) => {
     else if (err.code === 11000) {
         statusCode = 400;
         code       = 'DUPLICATE_KEY';
-        const field = Object.keys(err.keyValue || {})[0] || 'field';
-        message    = `${field} is already taken`;
+        const keys = Object.keys(err.keyValue || {});
+        if (keys.includes('collegeRollNumber')) {
+            message = 'Roll number already registered for this college';
+        } else {
+            const field = keys[0] || 'field';
+            message    = `${field} is already taken`;
+        }
     }
 
     // ── JWT Errors ────────────────────────────────────────────────────────────────

@@ -303,4 +303,46 @@ describe('Task 3.2 — Validation, Magic-Byte Checks, Atomic Updates & Paginatio
 
         emitSpy.mockRestore();
     });
+
+    it('M-10a: new Zod validators reject malformed payloads and pass valid ones', () => {
+        const validate = require('../../middleware/validate');
+        const oid = '507f1f77bcf86cd799439011';
+        const run = (mw, { body = {}, params = {}, query = {} }) => {
+            const req = { body, params, query };
+            const res = { status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis() };
+            const next = jest.fn();
+            mw(req, res, next);
+            return { res, next };
+        };
+
+        // Payments verify
+        expect(run(validate.validateVerifyPayment, { body: { razorpay_order_id: 'ord_1' } }).res.status).toHaveBeenCalledWith(400);
+        expect(run(validate.validateVerifyPayment, { body: { razorpay_order_id: 'ord_1', razorpay_payment_id: 'pay_1', razorpay_signature: 'sig_1' } }).next).toHaveBeenCalled();
+
+        // Resumes upload
+        expect(run(validate.validateUploadResume, { body: { name: '' } }).res.status).toHaveBeenCalledWith(400);
+        expect(run(validate.validateUploadResume, { body: { name: 'My CV', fileUrl: 'javascript:alert(1)' } }).res.status).toHaveBeenCalledWith(400);
+        expect(run(validate.validateUploadResume, { body: { name: 'My CV', fileUrl: 'https://res.cloudinary.com/demo/raw/upload/cv.pdf' } }).next).toHaveBeenCalled();
+
+        // Colleges create/update/renew
+        expect(run(validate.validateCreateCollege, { body: { name: 'A' } }).res.status).toHaveBeenCalledWith(400);
+        expect(run(validate.validateUpdateCollege, { params: { id: 'bad' }, body: {} }).res.status).toHaveBeenCalledWith(400);
+        expect(run(validate.validateRenewSubscription, { params: { id: oid }, body: { status: 'Unknown' } }).res.status).toHaveBeenCalledWith(400);
+        expect(run(validate.validateRenewSubscription, { params: { id: oid }, body: { status: 'Paid', amount: 50000 } }).next).toHaveBeenCalled();
+
+        // Interviews book/respond
+        expect(run(validate.validateBookInterview, { body: { alumniId: oid, interviewType: 'Casual' } }).res.status).toHaveBeenCalledWith(400);
+        expect(run(validate.validateBookInterview, { body: { alumniId: oid, interviewType: 'Technical' } }).next).toHaveBeenCalled();
+        expect(run(validate.validateRespondInterview, { params: { id: oid }, body: { status: 'Maybe' } }).res.status).toHaveBeenCalledWith(400);
+
+        // Referrals request/respond
+        expect(run(validate.validateRequestReferral, { body: { alumniId: oid, jobTitle: '', company: 'Acme' } }).res.status).toHaveBeenCalledWith(400);
+        expect(run(validate.validateRespondReferral, { params: { id: oid }, body: { status: 'Submitted' } }).next).toHaveBeenCalled();
+
+        // Jobs status/report, Events report, Mentorship respond
+        expect(run(validate.validateUpdateJobStatus, { params: { id: oid }, body: { status: 'Archived' } }).res.status).toHaveBeenCalledWith(400);
+        expect(run(validate.validateReportJob, { params: { id: oid }, body: { reason: '   ' } }).res.status).toHaveBeenCalledWith(400);
+        expect(run(validate.validateReportEvent, { params: { id: oid }, body: {} }).res.status).toHaveBeenCalledWith(400);
+        expect(run(validate.validateRespondSession, { params: { id: oid }, body: { status: 'Accepted' } }).next).toHaveBeenCalled();
+    });
 });
