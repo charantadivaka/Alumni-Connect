@@ -69,6 +69,17 @@ router.post('/verify-2fa-login', authLimiter, validate.validateVerifyOtp, authCo
 router.post('/forgot-password', authLimiter, validate.validateForgotPassword, authController.forgotPassword);
 router.post('/reset-password', authLimiter, validate.validateResetPassword, authController.resetPassword);
 router.post('/admin/login', authLimiter, validate.validateAdminLogin, authController.adminLogin);
+/**
+ * @swagger
+ * /api/auth/college-admin/login:
+ *   post:
+ *     summary: Authenticate a college sub-admin using their unique College ID and password
+ *     tags: [Auth]
+ *     responses:
+ *       200: { description: College admin login successful or 2FA challenge required }
+ *       401: { description: Invalid College ID or password }
+ *       403: { description: Sub-admin account suspended }
+ */
 router.post('/college-admin/login', authLimiter, validate.validateCollegeAdminLogin, authController.collegeAdminLogin);
 
 // Session lifecycle routes (governed by globalLimiter, not the 10/min login brute-force cap)

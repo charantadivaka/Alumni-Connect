@@ -48,7 +48,8 @@ Frontend runs on **http://localhost:5173** (Vite proxies `/api` → backend)
 | Forum | Community discussion boards with upvotes |
 | Success Stories | Alumni career journeys with likes |
 | Resume Manager | Upload base64 resumes, attach to applications |
-| Admin Dashboard | User verification queue + analytics |
+| Admin Dashboard | User verification queue, sub-admin management, audit logs + analytics |
+| College Admin Portal | College ID login for college-scoped student/alumni verification & suspension |
 
 
 ---
@@ -87,7 +88,21 @@ AlumniConnect-holidays/
 |---|---|
 | `student` | Browse alumni, apply for jobs, book mentorship/interviews |
 | `alumni` | Post jobs, manage applications, mentor students |
-| `admin` | Verify alumni, manage users/colleges, view analytics |
+| `college_admin` | Log in with generated College ID to verify/reject and suspend/unsuspend students & alumni from their own college |
+| `admin` | Super admin: manage colleges, monitor sub-admin audit logs, suspend/delete/re-issue sub-admins, moderate platform, view analytics |
+
+### College Sub-Admin Onboarding Flow
+1. A college registers and pays via Razorpay at `/register-college`.
+2. On verified payment (`/api/payments/verify` or Razorpay webhook), the backend idempotently generates a unique **College ID** (`CLG-XXXXXX`), creates a `college_admin` account, and emails the College ID + a 48-hour one-time **Set Password** link.
+3. The sub-admin sets their password via `/reset-password` and signs in at `/college-admin/login` using their **College ID**.
+4. Sub-admins can verify/reject and suspend/unsuspend **only** students and alumni belonging to their own college. Every action is recorded in `AuditLog` with actor snapshots.
+5. Super admins can inspect all sub-admin activity at `/admin/activity-logs` and suspend, delete (while preserving historical logs), or re-issue sub-admins at `/admin/sub-admins`.
+
+> **Existing student backfill:** Before enforcing sub-admin verification for newly registered students, run:
+> ```bash
+> node backend/scripts/verify-existing-students.js --dry-run
+> node backend/scripts/verify-existing-students.js
+> ```
 
 Create an admin user directly in MongoDB:
 ```js

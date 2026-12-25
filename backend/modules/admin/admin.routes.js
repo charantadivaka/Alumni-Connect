@@ -24,6 +24,46 @@ router.get('/reports/forums', adminController.getReportedForums);
 router.get('/reports/users', adminController.getReportedUsers);
 router.post('/reports/:type/:id/:reportId/resolve', adminController.resolveReport);
 
+/**
+ * @swagger
+ * /api/admin/sub-admins:
+ *   get:
+ *     summary: List all college sub-admin accounts with aggregated activity counts
+ *     tags: [Admin]
+ *     responses:
+ *       200: { description: Paginated list of college sub-admins }
+ * /api/admin/sub-admins/{id}/activity:
+ *   get:
+ *     summary: Get paginated audit log entries for a sub-admin (preserved even after deletion)
+ *     tags: [Admin]
+ *     responses:
+ *       200: { description: Paginated sub-admin activity logs }
+ * /api/admin/sub-admins/{id}/toggle-suspend:
+ *   put:
+ *     summary: Suspend or reactivate a college sub-admin account
+ *     tags: [Admin]
+ *     responses:
+ *       200: { description: Sub-admin suspension status toggled }
+ * /api/admin/sub-admins/{id}:
+ *   delete:
+ *     summary: Delete a college sub-admin account while preserving historical audit logs
+ *     tags: [Admin]
+ *     responses:
+ *       200: { description: Sub-admin deleted }
+ * /api/admin/activity-logs:
+ *   get:
+ *     summary: Query platform-wide audit logs filterable by role, college, actor, action, date range, and search
+ *     tags: [Admin]
+ *     responses:
+ *       200: { description: Paginated audit logs }
+ * /api/admin/colleges/{collegeId}/sub-admin:
+ *   post:
+ *     summary: Issue a fresh sub-admin account for a college without an existing sub-admin
+ *     tags: [Admin]
+ *     responses:
+ *       201: { description: Sub-admin created and onboarding email queued }
+ *       409: { description: College already has a sub-admin account }
+ */
 // Sub-admin oversight & activity logs
 router.get('/sub-admins', adminController.getSubAdmins);
 router.get('/sub-admins/:id/activity', adminController.getSubAdminActivity);
