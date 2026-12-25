@@ -188,14 +188,38 @@ const ChatWorkspace = ({ emptySubtitle = 'Select a conversation or start a new o
       }
     };
 
+    const handleMessageUpdated = ({ _id: updatedId, text: updatedText } = {}) => {
+      if (!updatedId) return;
+      setActiveThread(prev => prev ? {
+        ...prev,
+        messages: prev.messages.map(m =>
+          m._id === updatedId ? { ...m, text: updatedText, isEdited: true } : m
+        ),
+      } : prev);
+    };
+
+    const handleMessageDeleted = ({ messageId: deletedId } = {}) => {
+      if (!deletedId) return;
+      setActiveThread(prev => prev ? {
+        ...prev,
+        messages: prev.messages.map(m =>
+          m._id === deletedId ? { ...m, isDeleted: true, text: 'This message was deleted', fileUrl: '' } : m
+        ),
+      } : prev);
+    };
+
     socket.on('receive_message', handleReceiveMessage);
     socket.on('user_typing', handleTyping);
     socket.on('user_stop_typing', handleStopTyping);
+    socket.on('message_updated', handleMessageUpdated);
+    socket.on('message_deleted', handleMessageDeleted);
 
     return () => {
       socket.off('receive_message', handleReceiveMessage);
       socket.off('user_typing', handleTyping);
       socket.off('user_stop_typing', handleStopTyping);
+      socket.off('message_updated', handleMessageUpdated);
+      socket.off('message_deleted', handleMessageDeleted);
     };
   }, [socket, user?._id, fetchThreads]);
 

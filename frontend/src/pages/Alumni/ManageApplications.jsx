@@ -19,8 +19,23 @@ const ManageApplications = () => {
     setJobIdFilter(new URLSearchParams(location.search).get('jobId') || '');
   }, [location.search]);
   
-  // Selected Application for viewing details
+  // Selected Application for viewing details + on-demand CV blob
   const [selectedApp, setSelectedApp] = useState(null);
+  const [loadingCv, setLoadingCv] = useState(false);
+
+  const handleOpenDetails = async (app) => {
+    setSelectedApp(app);
+    if (app.cvFile || app.resume?.fileData) return;
+    try {
+      setLoadingCv(true);
+      const cv = await applicationService.getCv(app._id);
+      setSelectedApp(prev => (prev && prev._id === app._id ? { ...prev, ...cv } : prev));
+    } catch {
+      // Keep modal open even if CV fetch fails
+    } finally {
+      setLoadingCv(false);
+    }
+  };
   
   const STAGES = ['Applied', 'Under Review', 'Interview', 'Offer', 'Rejected'];
 
@@ -205,7 +220,7 @@ const ManageApplications = () => {
                         View Profile
                       </a>
                     )}
-                    <button className="btn btn-sm btn-ghost" onClick={() => setSelectedApp(app)}>
+                    <button className="btn btn-sm btn-ghost" onClick={() => handleOpenDetails(app)}>
                       View Full Details
                     </button>
                   </div>
@@ -303,9 +318,21 @@ const ManageApplications = () => {
 
               <div style={{ marginBottom: '20px' }}>
                 <h3 style={{ borderBottom: '1px solid var(--clr-border)', paddingBottom: '8px', marginBottom: '10px' }}>Attached CV</h3>
-                {selectedApp.cvFile ? (
+                {loadingCv ? (
+                  <p className="text-muted">Loading CV…</p>
+                ) : selectedApp.cvFile ? (
                   <a href={selectedApp.cvFile} download={selectedApp.cvFileName || 'student_cv'} style={{ color: 'var(--clr-success)', fontWeight: 'bold' }}>
                     📄 Download CV ({selectedApp.cvFileName || 'Attachment'})
+                  </a>
+                ) : selectedApp.resume?.fileData ? (
+                  <a
+                    href={selectedApp.resume.fileData}
+                    target={/^https?:\/\//i.test(selectedApp.resume.fileData) ? '_blank' : undefined}
+                    rel="noreferrer"
+                    download={!/^https?:\/\//i.test(selectedApp.resume.fileData) ? (selectedApp.resume.name || 'resume') : undefined}
+                    style={{ color: 'var(--clr-success)', fontWeight: 'bold' }}
+                  >
+                    📄 Download Resume ({selectedApp.resume.name || 'Resume'})
                   </a>
                 ) : (
                   <p className="text-muted">No CV attached to this application.</p>

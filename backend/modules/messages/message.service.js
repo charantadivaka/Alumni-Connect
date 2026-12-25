@@ -13,6 +13,8 @@ const mongoose = require('mongoose');
 const { BadRequestError, ForbiddenError, NotFoundError } = require('../../shared/utils/AppError');
 const { IMAGE_MIMES, isPublicHttpUrl, validateBase64File } = require('../../shared/utils/fileValidation');
 const { parsePagination } = require('../../shared/utils/pagination');
+const { assertNotBlocked } = require('../../shared/utils/tenantGuard');
+const eventBus = require('../../shared/events/eventBus');
 
 const MAX_ATTACHMENT_BYTES = Math.floor(4 * 1024 * 1024);
 const ATTACHMENT_MIMES = [...IMAGE_MIMES, 'application/pdf'];
@@ -160,6 +162,9 @@ const saveMessage = async (senderId, receiverId, data) => {
 
     const receiver = await User.findById(receiverId);
     if (!receiver) throw new NotFoundError('Receiver not found');
+    if (receiver.isSuspended) {
+        throw new ForbiddenError('Cannot send messages to a suspended user.');
+    }
 
     const connection = await Connection.findOne({
         $or: [
@@ -173,11 +178,10 @@ const saveMessage = async (senderId, receiverId, data) => {
         throw new ForbiddenError('You must be connected to message this person.');
     }
 
-    // Check if blocked
+    // Check if blocked (string-safe ObjectId comparison)
     const sender = await User.findById(senderId);
-    if (sender.blockedUsers?.includes(receiverId) || receiver.blockedUsers?.includes(senderId)) {
-        throw new ForbiddenError('Messaging restricted due to block.');
-    }
+    if (!sender) throw new NotFoundError('Sender not found');
+    assertNotBlocked(sender, receiver, 'Messaging restricted due to block.');
 
     let validReplyTo = null;
     if (replyTo) {
@@ -229,6 +233,10 @@ const editMessage = async (msgId, userId, newText) => {
     msg.text = String(newText).trim();
     msg.isEdited = true;
     await msg.save();
+    eventBus.emit('message_updated', {
+        receiverId: msg.receiver.toString(),
+        message: { _id: msg._id.toString(), text: msg.text, isEdited: true },
+    });
     return msg;
 };
 
@@ -242,6 +250,10 @@ const deleteMessage = async (msgId, userId) => {
     msg.fileName = '';
     msg.fileType = '';
     await msg.save();
+    eventBus.emit('message_deleted', {
+        receiverId: msg.receiver.toString(),
+        messageId: msg._id.toString(),
+    });
     return msg;
 };
 

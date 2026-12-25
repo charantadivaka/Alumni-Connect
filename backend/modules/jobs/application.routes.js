@@ -16,6 +16,7 @@ router.put('/:id/withdraw', roleCheck(['student']), applicationController.withdr
 // Alumni / Admin routes
 router.get('/alumni-all', roleCheck(['alumni']), applicationController.getAlumniApplications);
 router.get('/job/:jobId', roleCheck(['alumni', 'admin']), applicationController.getJobApplications);
+router.get('/:id/cv', roleCheck(['student', 'alumni', 'admin']), applicationController.getApplicationCv);
 router.put('/:id/stage', roleCheck(['alumni']), applicationController.updateApplicationStage);
 
 module.exports = router;

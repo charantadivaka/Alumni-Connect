@@ -56,7 +56,7 @@ describe('Task 2.2 Jobs & Applications Reliability Unit Suite (HIGH-12)', () => 
         expect(res.status).toHaveBeenCalledWith(201);
     });
 
-    it('getMyApplications populates Job status instead of nonexistent isActive field', async () => {
+    it('getMyApplications populates Job status, excludes cvFile, and honors jobId filter', async () => {
         JobApplication.countDocuments.mockResolvedValue(0);
         const secondPopulate = jest.fn().mockReturnValue({
             sort: jest.fn().mockReturnValue({
@@ -66,9 +66,12 @@ describe('Task 2.2 Jobs & Applications Reliability Unit Suite (HIGH-12)', () => 
             }),
         });
         const firstPopulate = jest.fn().mockReturnValue({ populate: secondPopulate });
-        JobApplication.find.mockReturnValue({ populate: firstPopulate });
+        const selectMock = jest.fn().mockReturnValue({ populate: firstPopulate });
+        JobApplication.find.mockReturnValue({ select: selectMock });
 
-        await applicationService.getMyApplications('stu1');
+        await applicationService.getMyApplications('stu1', { jobId: '507f1f77bcf86cd799439011' });
+        expect(JobApplication.find).toHaveBeenCalledWith({ applicant: 'stu1', job: '507f1f77bcf86cd799439011' });
+        expect(selectMock).toHaveBeenCalledWith('-cvFile');
         expect(firstPopulate).toHaveBeenCalledWith('job', 'title company location jobType status postedBy');
     });
 
@@ -260,5 +263,33 @@ describe('Task 2.2 Jobs & Applications Reliability Unit Suite (HIGH-12)', () => 
             next2
         );
         expect(next2).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 404 }));
+    });
+
+    it('M-08: getApplicationCv allows applicant/owner/admin and blocks strangers (403)', async () => {
+        const makeLean = (doc) => ({
+            select: jest.fn().mockReturnValue({
+                populate: jest.fn().mockReturnValue({
+                    populate: jest.fn().mockReturnValue({ lean: jest.fn().mockResolvedValue(doc) }),
+                }),
+            }),
+        });
+
+        const appDoc = {
+            _id: 'app_cv_1',
+            applicant: 'stu_owner',
+            job: { postedBy: 'alum_owner' },
+            cvFile: 'data:application/pdf;base64,JVBERi0=',
+            cvFileName: 'cv.pdf',
+            resume: null,
+        };
+
+        JobApplication.findById.mockReturnValueOnce(makeLean(appDoc));
+        const res = await applicationService.getApplicationCv('app_cv_1', { _id: 'alum_owner', role: 'alumni' });
+        expect(res.cvFileName).toBe('cv.pdf');
+
+        JobApplication.findById.mockReturnValueOnce(makeLean(appDoc));
+        await expect(
+            applicationService.getApplicationCv('app_cv_1', { _id: 'stranger', role: 'student' })
+        ).rejects.toMatchObject({ statusCode: 403 });
     });
 });

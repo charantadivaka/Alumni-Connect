@@ -49,6 +49,15 @@ const getAlumniApplications = async (req, res, next) => {
     }
 };
 
+const getApplicationCv = async (req, res, next) => {
+    try {
+        const cv = await applicationService.getApplicationCv(req.params.id, req.user);
+        sendSuccess(res, cv);
+    } catch (err) {
+        next(err);
+    }
+};
+
 const updateApplicationStage = async (req, res, next) => {
     try {
         const { stage, note } = req.body;
@@ -79,5 +88,5 @@ const withdrawApplication = async (req, res, next) => {
 
 module.exports = {
     applyForJob, getMyApplications, getJobApplications,
-    getAlumniApplications, updateApplicationStage, withdrawApplication
+    getAlumniApplications, getApplicationCv, updateApplicationStage, withdrawApplication
 };

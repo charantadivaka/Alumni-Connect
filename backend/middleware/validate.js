@@ -365,6 +365,15 @@ const validateEditMessage = validateZod(z.object({
     }),
 }));
 
+const validateReportUser = validateZod(z.object({
+    params: z.object({
+        userId: objectIdSchema,
+    }),
+    body: z.object({
+        reason: z.string().trim().min(1, 'Report reason cannot be empty').max(1000).optional(),
+    }).optional(),
+}));
+
 module.exports = {
     validateZod,
     validateLogin,
@@ -397,4 +406,5 @@ module.exports = {
     validateForumReport,
     validateSaveMessage,
     validateEditMessage,
+    validateReportUser,
 };

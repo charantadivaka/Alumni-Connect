@@ -263,4 +263,44 @@ describe('Task 3.2 — Validation, Magic-Byte Checks, Atomic Updates & Paginatio
         expect(run({ status: 'Active' }).res.status).toHaveBeenCalledWith(400);
         expect(run({ status: 'Upcoming' }).res.status).toHaveBeenCalledWith(400);
     });
+
+    it('M-07: messageService blocks suspended receivers and emits edit/delete events; validateReportUser bounds reason', async () => {
+        const eventBus = require('../../shared/events/eventBus');
+        const emitSpy = jest.spyOn(eventBus, 'emit');
+
+        // Suspended receiver rejected (403)
+        User.findById.mockResolvedValueOnce({ _id: 'u2', isSuspended: true, blockedUsers: [] });
+        await expect(
+            messageService.saveMessage('u1', 'u2', { text: 'Hello' })
+        ).rejects.toMatchObject({ statusCode: 403 });
+
+        // editMessage emits message_updated
+        const editDoc = { _id: 'm1', sender: 'u1', receiver: 'u2', text: 'old', isEdited: false, save: jest.fn().mockResolvedValue(true) };
+        Message.findOne.mockResolvedValueOnce(editDoc);
+        await messageService.editMessage('m1', 'u1', 'new text');
+        expect(emitSpy).toHaveBeenCalledWith('message_updated', {
+            receiverId: 'u2',
+            message: { _id: 'm1', text: 'new text', isEdited: true },
+        });
+
+        // deleteMessage emits message_deleted
+        const delDoc = { _id: 'm2', sender: 'u1', receiver: 'u2', text: 'hi', save: jest.fn().mockResolvedValue(true) };
+        Message.findOne.mockResolvedValueOnce(delDoc);
+        await messageService.deleteMessage('m2', 'u1');
+        expect(emitSpy).toHaveBeenCalledWith('message_deleted', {
+            receiverId: 'u2',
+            messageId: 'm2',
+        });
+
+        // validateReportUser rejects oversized reason and invalid userId
+        const { validateReportUser } = require('../../middleware/validate');
+        const req = { params: { userId: '507f1f77bcf86cd799439011' }, query: {}, body: { reason: 'x'.repeat(1001) } };
+        const res = { status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis() };
+        const next = jest.fn();
+        validateReportUser(req, res, next);
+        expect(res.status).toHaveBeenCalledWith(400);
+        expect(next).not.toHaveBeenCalled();
+
+        emitSpy.mockRestore();
+    });
 });

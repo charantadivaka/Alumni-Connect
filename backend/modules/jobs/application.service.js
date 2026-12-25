@@ -7,6 +7,7 @@
  * Extracted from applicationController.js.
  */
 
+const mongoose = require('mongoose');
 const JobApplication = require('../../models/JobApplication');
 const Job = require('../../models/Job');
 const Resume = require('../../models/Resume');
@@ -85,14 +86,18 @@ const applyForJob = async (data, applicantUser) => {
     return { application, job };
 };
 
-/** Get applications submitted by the current user (bounded pagination). */
+/** Get applications submitted by the current user (bounded pagination, optional jobId filter). */
 const getMyApplications = async (userId, query = {}) => {
     const { page, limit, skip } = parsePagination(query, 50, 100);
     const filter = { applicant: userId };
+    if (query.jobId && mongoose.Types.ObjectId.isValid(query.jobId)) {
+        filter.job = query.jobId;
+    }
 
     const [total, applications] = await Promise.all([
         JobApplication.countDocuments(filter),
         JobApplication.find(filter)
+            .select('-cvFile')
             .populate('job', 'title company location jobType status postedBy')
             .populate('resume', 'name')
             .sort({ createdAt: -1 })
@@ -106,7 +111,7 @@ const getMyApplications = async (userId, query = {}) => {
     return applications;
 };
 
-/** Get applications for a specific job (job owner alumni or admin, bounded pagination). */
+/** Get applications for a specific job (job owner alumni or admin, bounded pagination, excludes heavy base64 blobs). */
 const getJobApplications = async (jobId, requestingUser, query = {}) => {
     const job = await Job.findById(jobId);
     if (!job) throw Object.assign(new Error('Job not found'), { statusCode: 404 });
@@ -121,8 +126,9 @@ const getJobApplications = async (jobId, requestingUser, query = {}) => {
     const [total, applications] = await Promise.all([
         JobApplication.countDocuments(filter),
         JobApplication.find(filter)
+            .select('-cvFile')
             .populate('applicant', 'name email profilePicture department skills careerInterests')
-            .populate('resume', 'name fileData')
+            .populate('resume', 'name fileType')
             .sort({ createdAt: -1 })
             .skip(skip)
             .limit(limit),
@@ -134,7 +140,7 @@ const getJobApplications = async (jobId, requestingUser, query = {}) => {
     return applications;
 };
 
-/** Get applications for jobs posted by the current alumni (bounded pagination). */
+/** Get applications for jobs posted by the current alumni (bounded pagination, excludes heavy base64 blobs). */
 const getAlumniApplications = async (alumniId, query = {}) => {
     const jobs   = await Job.find({ postedBy: alumniId }).select('_id');
     const jobIds = jobs.map(j => j._id);
@@ -144,8 +150,10 @@ const getAlumniApplications = async (alumniId, query = {}) => {
     const [total, applications] = await Promise.all([
         JobApplication.countDocuments(filter),
         JobApplication.find(filter)
+            .select('-cvFile')
             .populate('job',       'title company location jobType')
             .populate('applicant', 'name email profilePicture department skills careerInterests')
+            .populate('resume',    'name fileType')
             .sort({ createdAt: -1 })
             .skip(skip)
             .limit(limit),
@@ -155,6 +163,33 @@ const getAlumniApplications = async (alumniId, query = {}) => {
         return { applications, page, total, totalPages: Math.max(1, Math.ceil(total / limit)) };
     }
     return applications;
+};
+
+/** Fetch the attached CV / resume payload for a single application on demand (applicant, job owner, or admin). */
+const getApplicationCv = async (applicationId, requestingUser) => {
+    const app = await JobApplication.findById(applicationId)
+        .select('job applicant cvFile cvFileName resume')
+        .populate('job', 'postedBy')
+        .populate('resume', 'name fileData fileType')
+        .lean();
+
+    if (!app) throw Object.assign(new Error('Application not found'), { statusCode: 404 });
+
+    const reqId = requestingUser._id.toString();
+    const isAdmin = requestingUser.role === 'admin';
+    const isApplicant = app.applicant?.toString() === reqId;
+    const isJobOwner = app.job?.postedBy?.toString() === reqId;
+
+    if (!isAdmin && !isApplicant && !isJobOwner) {
+        throw Object.assign(new Error('Not authorized'), { statusCode: 403 });
+    }
+
+    return {
+        _id: app._id,
+        cvFile: app.cvFile || '',
+        cvFileName: app.cvFileName || '',
+        resume: app.resume || null,
+    };
 };
 
 /**
@@ -202,6 +237,7 @@ module.exports = {
     getMyApplications,
     getJobApplications,
     getAlumniApplications,
+    getApplicationCv,
     updateApplicationStage,
     withdrawApplication,
 };

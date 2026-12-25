@@ -18,6 +18,6 @@ router.put('/:id', validate.validateEditMessage, messageController.editMessage);
 router.delete('/:id', messageController.deleteMessage);
 router.delete('/conversation/:userId', messageController.deleteConversation);
 router.post('/block/:userId', messageController.blockUser);
-router.post('/report/:userId', messageController.reportUser);
+router.post('/report/:userId', validate.validateReportUser, messageController.reportUser);
 
 module.exports = router;

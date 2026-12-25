@@ -173,7 +173,15 @@ const initSocketManager = (server) => {
     const onNotification = ({ userId, notification }) => {
         io.to(userId.toString()).emit('new_notification', notification);
     };
+    const onMessageUpdated = ({ receiverId, message }) => {
+        if (receiverId) io.to(receiverId.toString()).emit('message_updated', message);
+    };
+    const onMessageDeleted = ({ receiverId, messageId }) => {
+        if (receiverId) io.to(receiverId.toString()).emit('message_deleted', { messageId });
+    };
     eventBus.on('send_notification', onNotification);
+    eventBus.on('message_updated', onMessageUpdated);
+    eventBus.on('message_deleted', onMessageDeleted);
 
     // Periodically prune ghost presence entries left by ungracefully terminated instances
     const pruneTimer = setInterval(() => {
@@ -183,6 +191,8 @@ const initSocketManager = (server) => {
 
     const cleanupResources = () => {
         eventBus.off('send_notification', onNotification);
+        eventBus.off('message_updated', onMessageUpdated);
+        eventBus.off('message_deleted', onMessageDeleted);
         clearInterval(pruneTimer);
     };
     if (typeof io.close === 'function') {

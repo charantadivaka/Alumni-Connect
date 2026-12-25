@@ -20,6 +20,7 @@ export const jobService = {
 export const applicationService = {
   getMy: (jobId) => api.get(`/applications/my${jobId ? `?jobId=${jobId}` : ''}`),
   getAlumni: () => api.get('/applications/alumni-all'),
+  getCv: (id) => api.get(`/applications/${id}/cv`),
   apply: (jobId, data) => api.post('/applications/apply', { jobId, ...data }),
   withdraw: (id) => api.put(`/applications/${id}/withdraw`),
   updateStage: (id, data) => api.put(`/applications/${id}/stage`, data),
