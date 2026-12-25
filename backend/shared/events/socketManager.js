@@ -144,11 +144,10 @@ const initSocketManager = (server) => {
             if (!user || user.isSuspended) {
                 return next(new Error('Unauthorized: user invalid or suspended'));
             }
-            if (user.role !== 'admin' && user.college) {
-                const College = require('../../models/College');
-                const college = await College.findById(user.college).select('isActive subscriptionStatus subscriptionExpiry').lean();
-                const expired = college?.subscriptionExpiry && new Date(college.subscriptionExpiry) < new Date();
-                if (!college || college.isActive === false || college.subscriptionStatus !== 'Active' || expired) {
+            if (user.role === 'student' && user.college) {
+                const { getCollegeStatus, isCollegeSubscriptionBlocked } = require('../../middleware/authMiddleware');
+                const college = await getCollegeStatus(user.college);
+                if (isCollegeSubscriptionBlocked(college)) {
                     return next(new Error('Unauthorized: college subscription inactive'));
                 }
             }

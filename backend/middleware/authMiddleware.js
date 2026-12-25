@@ -25,6 +25,18 @@ const getCollegeStatus = async (collegeId) => {
     return college;
 };
 
+const isCollegeSubscriptionBlocked = (college) => {
+    if (!college) return false;
+    const isExpiredByDate =
+        college.subscriptionExpiry &&
+        new Date(college.subscriptionExpiry).getTime() < Date.now();
+    return (
+        college.isActive === false ||
+        college.subscriptionStatus !== 'Active' ||
+        Boolean(isExpiredByDate)
+    );
+};
+
 const protect = async (req, res, next) => {
     try {
         let token;
@@ -67,13 +79,7 @@ const protect = async (req, res, next) => {
             const college = await getCollegeStatus(user.college);
             if (college) {
                 req.college = college; // Available to routes that need the college status
-                const isExpiredByDate = college.subscriptionExpiry && new Date(college.subscriptionExpiry).getTime() < Date.now();
-                const isBlocked =
-                    college.isActive === false ||
-                    college.subscriptionStatus !== 'Active' ||
-                    Boolean(isExpiredByDate);
-
-                if (isBlocked) {
+                if (isCollegeSubscriptionBlocked(college)) {
                     // Match normalized route path (strip query string) so ?/api/auth/me cannot bypass the gate
                     const rawPath = (req.baseUrl || req.path)
                         ? `${req.baseUrl || ''}${req.path || ''}`
@@ -108,4 +114,4 @@ const roleCheck = (roles) => {
     };
 };
 
-module.exports = { protect, roleCheck };
+module.exports = { protect, roleCheck, getCollegeStatus, isCollegeSubscriptionBlocked };

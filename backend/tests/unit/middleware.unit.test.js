@@ -219,4 +219,55 @@ describe('Middleware Unit Suite', () => {
             error: expect.objectContaining({ code: 'INVALID_JSON' }),
         }));
     });
+
+    it('L-04: connectDB retries transient failures with timeout options and exits after maxRetries', async () => {
+        const mongoose = require('mongoose');
+        const connectDB = require('../../config/db');
+        const errSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+        const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+        const exitSpy = jest.spyOn(process, 'exit').mockImplementation(() => {});
+
+        const connectSpy = jest.spyOn(mongoose, 'connect')
+            .mockRejectedValueOnce(new Error('Transient DNS error'))
+            .mockResolvedValueOnce({ connection: { host: 'cluster0.test' } });
+
+        await connectDB({ maxRetries: 3, baseDelayMs: 1 });
+        expect(connectSpy).toHaveBeenCalledTimes(2);
+        expect(connectSpy).toHaveBeenCalledWith(
+            expect.any(String),
+            expect.objectContaining({
+                serverSelectionTimeoutMS: 10000,
+                socketTimeoutMS: 45000,
+                connectTimeoutMS: 10000,
+            })
+        );
+        expect(exitSpy).not.toHaveBeenCalled();
+
+        connectSpy.mockRejectedValue(new Error('Permanent error'));
+        connectSpy.mockClear();
+        await connectDB({ maxRetries: 2, baseDelayMs: 1 });
+        expect(connectSpy).toHaveBeenCalledTimes(2);
+        expect(exitSpy).toHaveBeenCalledWith(1);
+
+        connectSpy.mockRestore();
+        errSpy.mockRestore();
+        logSpy.mockRestore();
+        exitSpy.mockRestore();
+    });
+
+    it('L-05: isCollegeSubscriptionBlocked matches HTTP policy and socketManager shares the gate for students only', () => {
+        const { isCollegeSubscriptionBlocked } = require('../../middleware/authMiddleware');
+        expect(isCollegeSubscriptionBlocked(null)).toBe(false);
+        expect(isCollegeSubscriptionBlocked({ isActive: true, subscriptionStatus: 'Active', subscriptionExpiry: new Date(Date.now() + 86400000) })).toBe(false);
+        expect(isCollegeSubscriptionBlocked({ isActive: false, subscriptionStatus: 'Active' })).toBe(true);
+        expect(isCollegeSubscriptionBlocked({ isActive: true, subscriptionStatus: 'Expired' })).toBe(true);
+        expect(isCollegeSubscriptionBlocked({ isActive: true, subscriptionStatus: 'Active', subscriptionExpiry: new Date(Date.now() - 86400000) })).toBe(true);
+
+        const fs = require('fs');
+        const path = require('path');
+        const socketSrc = fs.readFileSync(path.join(__dirname, '../../shared/events/socketManager.js'), 'utf8');
+        expect(socketSrc).toContain("user.role === 'student' && user.college");
+        expect(socketSrc).toContain('isCollegeSubscriptionBlocked');
+        expect(socketSrc).toContain('getCollegeStatus');
+    });
 });
