@@ -16,9 +16,22 @@ try {
     logger = null;
 }
 
+const SAFE_REQUEST_ID_RE = /^[A-Za-z0-9._:-]{1,64}$/;
+
+const resolveRequestId = (rawHeader) => {
+    const candidate = Array.isArray(rawHeader) ? rawHeader[0] : rawHeader;
+    if (typeof candidate === 'string') {
+        const trimmed = candidate.trim();
+        if (SAFE_REQUEST_ID_RE.test(trimmed)) {
+            return trimmed;
+        }
+    }
+    return randomUUID();
+};
+
 const requestId = (req, res, next) => {
-    // Honour client-provided ID (allows distributed tracing) or generate one
-    req.requestId = req.headers['x-request-id'] || randomUUID();
+    // Honour safe client-provided ID (allows distributed tracing) or generate one
+    req.requestId = resolveRequestId(req.headers?.['x-request-id']);
 
     // Echo it back in the response so clients can correlate
     res.setHeader('X-Request-ID', req.requestId);

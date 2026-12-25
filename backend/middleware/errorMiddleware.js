@@ -54,7 +54,7 @@ const errorHandler = (err, req, res, next) => {
 
     // ── Mongoose Duplicate Key ────────────────────────────────────────────────────
     else if (err.code === 11000) {
-        statusCode = 400;
+        statusCode = 409;
         code       = 'DUPLICATE_KEY';
         const keys = Object.keys(err.keyValue || {});
         if (keys.includes('collegeRollNumber')) {
@@ -89,12 +89,16 @@ const errorHandler = (err, req, res, next) => {
         });
     }
 
+    const clientMessage = (statusCode >= 500 && !err.isOperational && server.isProduction)
+        ? 'An unexpected error occurred'
+        : message;
+
     return res.status(statusCode).json({
         success: false,
-        message,                              // top-level for backward compat
+        message: clientMessage,               // top-level for backward compat
         error: {
             code,
-            message,
+            message: clientMessage,
             details,
         },
         timestamp: new Date().toISOString(),

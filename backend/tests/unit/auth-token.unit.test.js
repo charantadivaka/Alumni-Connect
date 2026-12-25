@@ -274,7 +274,7 @@ describe('Auth Token Rotation & Mass-Assignment Unit Suite', () => {
             errRes,
             jest.fn()
         );
-        expect(errRes.status).toHaveBeenCalledWith(400);
+        expect(errRes.status).toHaveBeenCalledWith(409);
         expect(errRes.json).toHaveBeenCalledWith(
             expect.objectContaining({
                 message: 'Roll number already registered for this college',
