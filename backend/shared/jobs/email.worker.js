@@ -36,6 +36,15 @@ if (liveClient && !liveClient.isDummy) {
                         case 'RESET_PASSWORD':
                             await emailService._sendPasswordResetEmail(payload.toEmail, payload.resetLink, payload.name);
                             break;
+                        case 'COLLEGE_ADMIN_WELCOME':
+                            await emailService._sendCollegeAdminWelcomeEmail(
+                                payload.toEmail,
+                                payload.collegeName,
+                                payload.collegeCode,
+                                payload.setupLink,
+                                payload.loginUrl
+                            );
+                            break;
                         case 'MENTORSHIP_ACCEPTED':
                             await emailService._sendMentorshipAcceptedEmail(payload.studentEmail, payload.studentName, payload.alumniName, payload.topic);
                             break;

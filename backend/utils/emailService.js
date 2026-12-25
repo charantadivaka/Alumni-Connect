@@ -213,6 +213,98 @@ const _sendPasswordResetEmail = async (toEmail, resetLink, name = 'there') => {
 
 
 /**
+ * Internal worker function: Sends a welcome email to a newly provisioned college sub-admin
+ * with their unique College ID and one-time Set Password link.
+ */
+const _sendCollegeAdminWelcomeEmail = async (toEmail, collegeName, collegeCode, setupLink, loginUrl = '') => {
+    const transporter = await createTransporter();
+    const safeCollegeName = escapeHtml(collegeName);
+    const safeCollegeCode = escapeHtml(collegeCode);
+    const safeEmail = escapeHtml(toEmail);
+    const safeSetupLink = escapeHtml(setupLink);
+    const safeLoginUrl = loginUrl ? escapeHtml(loginUrl) : '';
+
+    const loginRow = safeLoginUrl
+        ? `<p>🔑 College Admin Portal: <a href="${safeLoginUrl}" style="color:#a5b4fc;word-break:break-all;">${safeLoginUrl}</a></p>`
+        : '';
+
+    const html = `
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+  <title>Welcome to AlumniConnect — Your College ID</title>
+  <style>
+    body { margin:0; padding:0; background:#0f172a; font-family:'Segoe UI',Arial,sans-serif; }
+    .wrapper { max-width:540px; margin:40px auto; background:#1e293b; border-radius:16px; overflow:hidden; box-shadow:0 20px 60px rgba(0,0,0,0.4); }
+    .header { background:linear-gradient(135deg,#6366f1 0%,#8b5cf6 100%); padding:36px 40px 28px; text-align:center; }
+    .header h1 { margin:0; color:#fff; font-size:26px; font-weight:700; letter-spacing:-0.5px; }
+    .header p  { margin:6px 0 0; color:rgba(255,255,255,0.85); font-size:14px; }
+    .body { padding:36px 40px; }
+    .greeting { color:#e2e8f0; font-size:16px; margin-bottom:18px; }
+    .id-card { background:#0f172a; border:2px solid #6366f1; border-radius:12px; padding:18px; text-align:center; margin:20px 0 24px; }
+    .id-label { color:#94a3b8; font-size:12px; text-transform:uppercase; letter-spacing:1.2px; margin:0 0 8px; }
+    .id-value { color:#a5b4fc; font-size:28px; font-weight:700; font-family:monospace; letter-spacing:2px; margin:0; }
+    .btn { display:block; width:fit-content; margin:24px auto; padding:14px 36px;
+           background:linear-gradient(135deg,#6366f1,#8b5cf6); color:#fff; font-size:16px;
+           font-weight:600; border-radius:10px; text-decoration:none; text-align:center; }
+    .info { background:#0f172a; border-radius:10px; padding:14px 18px; margin-bottom:24px; }
+    .info p { margin:0 0 6px; color:#94a3b8; font-size:13px; line-height:1.6; }
+    .divider { border:none; border-top:1px solid #334155; margin:24px 0; }
+    .footer { color:#64748b; font-size:12px; text-align:center; line-height:1.6; padding-bottom:4px; }
+    .link-text { color:#a5b4fc; word-break:break-all; font-size:12px; }
+  </style>
+</head>
+<body>
+  <div class="wrapper">
+    <div class="header">
+      <h1>🎓 AlumniConnect</h1>
+      <p>College Sub-Admin Access Provisioned</p>
+    </div>
+    <div class="body">
+      <p class="greeting">Welcome, <strong style="color:#a5b4fc">${safeCollegeName}</strong>!</p>
+      <p style="color:#94a3b8;font-size:14px;margin-bottom:20px;">
+        Your institution's registration payment is confirmed. Use the unique <strong style="color:#e2e8f0">College ID</strong>
+        below to sign in and verify students and alumni from your college.
+      </p>
+      <div class="id-card">
+        <p class="id-label">Your College ID</p>
+        <p class="id-value">${safeCollegeCode}</p>
+      </div>
+      <a href="${safeSetupLink}" class="btn">Set Your Password</a>
+      <div class="info">
+        <p>⏱ <strong style="color:#c7d2fe">This password setup link expires in 48 hours.</strong></p>
+        ${loginRow}
+        <p>🔒 Keep your College ID and password secure — all verification and moderation actions are logged for platform security.</p>
+        <p>🔗 Or copy this setup link: <span class="link-text">${safeSetupLink}</span></p>
+      </div>
+      <hr class="divider"/>
+      <p class="footer">
+        © ${new Date().getFullYear()} AlumniConnect · Sent to ${safeEmail}<br/>
+        This is an automated message — please do not reply.
+      </p>
+    </div>
+  </div>
+</body>
+</html>`;
+
+    const info = await transporter.sendMail({
+        from:    emailConfig.from,
+        to:      toEmail,
+        subject: `Your AlumniConnect College ID — ${collegeName}`,
+        html,
+    });
+
+    if (transporter._isEthereal) {
+        console.log(`📧 [Dev] College admin welcome preview: ${nodemailer.getTestMessageUrl(info)}`);
+        console.log(`📧 [Dev] College ID for ${collegeName}: ${collegeCode}`);
+    }
+
+    return info;
+};
+
+/**
  * Internal worker function: Sends an email when a mentorship session is accepted.
  * Propagates SMTP failures so BullMQ retries failed jobs.
  */
@@ -326,8 +418,31 @@ const sendJobApplicationEmail = async (alumniEmail, alumniName, studentName, job
     }
 };
 
+const sendCollegeAdminWelcomeEmail = async (toEmail, collegeName, collegeCode, setupLink, loginUrl = '') => {
+    const queue = emailQueueModule.emailQueue;
+    if (queue) {
+        try {
+            await queue.add(
+                'sendCollegeAdminWelcomeEmail',
+                {
+                    type: 'COLLEGE_ADMIN_WELCOME',
+                    payload: { toEmail, collegeName, collegeCode, setupLink, loginUrl },
+                    requestId: getRequestId(),
+                },
+                { removeOnComplete: true, removeOnFail: true }
+            );
+            return;
+        } catch (err) {
+            console.error('[Email Queue] Failed to queue college admin welcome email. Falling back to direct send.', err.message);
+        }
+    }
+    await _sendCollegeAdminWelcomeEmail(toEmail, collegeName, collegeCode, setupLink, loginUrl);
+};
+
 module.exports = {
-    sendOtpEmail, sendPasswordResetEmail, sendMentorshipAcceptedEmail, sendJobApplicationEmail,
-    _sendOtpEmail, _sendPasswordResetEmail, _sendMentorshipAcceptedEmail, _sendJobApplicationEmail,
+    sendOtpEmail, sendPasswordResetEmail, sendCollegeAdminWelcomeEmail,
+    sendMentorshipAcceptedEmail, sendJobApplicationEmail,
+    _sendOtpEmail, _sendPasswordResetEmail, _sendCollegeAdminWelcomeEmail,
+    _sendMentorshipAcceptedEmail, _sendJobApplicationEmail,
     createTransporter
 };
