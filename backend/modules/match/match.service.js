@@ -143,9 +143,13 @@ const searchAlumniInES = async ({ collegeId, excludeUserId, query, student = nul
 
     try {
         const esQuery = buildEsQuery({ collegeId, excludeUserId, query, student });
-        const sort = student
-            ? [{ _score: 'desc' }, { rating: 'desc' }]
-            : [{ _score: 'desc' }];
+        const ES_SORT_MAP = {
+            mostActive: [{ studentsHelped: 'desc' }, { _score: 'desc' }],
+            mostMentored: [{ mentorshipsCount: 'desc' }, { _score: 'desc' }],
+            recentlyJoined: [{ createdAt: 'desc' }, { _score: 'desc' }],
+        };
+        const sort = ES_SORT_MAP[query?.sort]
+            || (student ? [{ _score: 'desc' }, { rating: 'desc' }] : [{ _score: 'desc' }]);
 
         const { hits } = await esClient.search({
             index: 'users',
@@ -261,7 +265,7 @@ const getMatches = async (studentUser, query = {}) => {
 
     applyMongoFilters(filter, query);
 
-    const pipeline = buildMatchAggregationPipeline({ filter, student, skip, limit });
+    const pipeline = buildMatchAggregationPipeline({ filter, student, sort: query.sort, skip, limit });
     const [aggResult] = await User.aggregate(pipeline);
     const total = aggResult?.metadata?.[0]?.total || 0;
     const alumni = aggResult?.data || [];

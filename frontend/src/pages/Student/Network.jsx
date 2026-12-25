@@ -101,18 +101,6 @@ const AlumniTab = () => {
     return Math.max(...alumni.map(a => a.mentorshipsCount || 0));
   }, [alumni]);
 
-  const sortedAlumni = useMemo(() => {
-    const sorted = [...alumni];
-    switch (sortOption) {
-      case 'bestMatch':     sorted.sort((a, b) => (b.matchScore || 0) - (a.matchScore || 0));      break;
-      case 'mostActive':    sorted.sort((a, b) => (b.studentsHelped || 0) - (a.studentsHelped || 0)); break;
-      case 'mostMentored':  sorted.sort((a, b) => (b.mentorshipsCount || 0) - (a.mentorshipsCount || 0)); break;
-      case 'recentlyJoined':sorted.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));  break;
-      default: break;
-    }
-    return sorted;
-  }, [alumni, sortOption]);
-
   const handleConnect = async (id) => {
     try {
       const created = await connectionService.request(id);
@@ -212,7 +200,7 @@ const AlumniTab = () => {
 
       {loading ? (
         <div className="loading-center"><div className="spinner" /></div>
-      ) : noCollege ? null : sortedAlumni.length === 0 ? (
+      ) : noCollege ? null : alumni.length === 0 ? (
         <div className="empty-state card">
           <div className="empty-icon">🔍</div>
           <h3>No alumni found</h3>
@@ -220,7 +208,7 @@ const AlumniTab = () => {
         </div>
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 'var(--sp-lg)' }}>
-          {sortedAlumni.map(a => {
+          {alumni.map(a => {
             const exp = a.yearsOfExperience || 0;
             const isTopMentor = maxMentorships > 0 && a.mentorshipsCount === maxMentorships;
             const avail = getAvailabilityStatus(a.mentorshipAvailability || 'Available');
@@ -305,7 +293,7 @@ const AlumniTab = () => {
         </div>
       )}
 
-      {!loading && !noCollege && sortedAlumni.length > 0 && (
+      {!loading && !noCollege && alumni.length > 0 && (
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 'var(--sp-lg)', flexWrap: 'wrap', gap: 12 }}>
           <span style={{ fontSize: '0.85rem', color: 'var(--clr-text-muted)' }}>
             Showing page {page} of {totalPages} ({total} {total === 1 ? 'alumnus' : 'alumni'} in {collegeName || 'your college'})

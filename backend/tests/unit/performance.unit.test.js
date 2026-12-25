@@ -74,6 +74,21 @@ describe('Performance & Scalability Unit Suite', () => {
         expect(facetStage.$facet.data).toEqual(
             expect.arrayContaining([{ $skip: 20 }, { $limit: 10 }])
         );
+
+        const defaultSort = pipeline.find((s) => s.$sort).$sort;
+        expect(defaultSort).toEqual({ matchScore: -1, rating: -1, createdAt: -1 });
+        const activeSort = buildMatchAggregationPipeline({
+            filter: { role: 'alumni' },
+            student,
+            sort: 'mostActive',
+        }).find((s) => s.$sort).$sort;
+        expect(activeSort).toEqual({ studentsHelped: -1, matchScore: -1, createdAt: -1 });
+        const mentoredSort = buildMatchAggregationPipeline({
+            filter: { role: 'alumni' },
+            student,
+            sort: 'mostMentored',
+        }).find((s) => s.$sort).$sort;
+        expect(mentoredSort).toEqual({ mentorshipsCount: -1, matchScore: -1, createdAt: -1 });
     });
 
     it('server exports app & server cleanly without connecting DB on import and configures CORS/proxy', () => {

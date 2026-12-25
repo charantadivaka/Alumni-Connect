@@ -110,7 +110,14 @@ const getMatchedAlumni = (student, alumniList) => {
  * matchScore in the database, sorts globally across all matching alumni,
  * and paginates with $skip/$limit without the 500-document cap.
  */
-const buildMatchAggregationPipeline = ({ filter, student, skip = 0, limit = 50 }) => {
+const MATCH_SORT_MAP = {
+    bestMatch: { matchScore: -1, rating: -1, createdAt: -1 },
+    mostActive: { studentsHelped: -1, matchScore: -1, createdAt: -1 },
+    mostMentored: { mentorshipsCount: -1, matchScore: -1, createdAt: -1 },
+    recentlyJoined: { createdAt: -1, matchScore: -1 },
+};
+
+const buildMatchAggregationPipeline = ({ filter, student, sort = 'bestMatch', skip = 0, limit = 50 }) => {
     const studentSkills = normalizeSkillsList(student.skills || []);
     const studentInterests = [
         ...new Set(
@@ -228,7 +235,7 @@ const buildMatchAggregationPipeline = ({ filter, student, skip = 0, limit = 50 }
                 },
             },
         },
-        { $sort: { matchScore: -1, rating: -1, createdAt: -1 } },
+        { $sort: MATCH_SORT_MAP[sort] || MATCH_SORT_MAP.bestMatch },
         {
             $facet: {
                 metadata: [{ $count: 'total' }],

@@ -102,7 +102,7 @@ const SidebarInner = ({ defaultOpen = true }) => {
 
   useEffect(() => {
     refreshUnreadMessages();
-  }, [location.pathname, refreshUnreadMessages]);
+  }, [refreshUnreadMessages]);
 
   useEffect(() => {
     if (!user) return;

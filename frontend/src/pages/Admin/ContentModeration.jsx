@@ -13,6 +13,7 @@ const ContentModeration = () => {
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [total, setTotal] = useState(0);
+  const [tabTotals, setTabTotals] = useState({ jobs: null, events: null, forums: null, users: null });
   
   // selected item for review
   const [selectedItem, setSelectedItem] = useState(null);
@@ -26,28 +27,57 @@ const ContentModeration = () => {
 
   useEffect(() => {
     let active = true;
+    const loadCounts = async () => {
+      const qs = '?page=1&limit=1';
+      const [j, e, f, u] = await Promise.allSettled([
+        adminService.getReportedJobs(qs),
+        adminService.getReportedEvents(qs),
+        adminService.getReportedForums(qs),
+        adminService.getReportedUsers(qs),
+      ]);
+      if (!active) return;
+      const getCount = (settled) => {
+        if (settled.status !== 'fulfilled') return null;
+        const val = settled.value;
+        return Array.isArray(val) ? val.length : (val?.total ?? (val?.items?.length || 0));
+      };
+      setTabTotals({
+        jobs: getCount(j),
+        events: getCount(e),
+        forums: getCount(f),
+        users: getCount(u),
+      });
+    };
+    loadCounts();
+    return () => { active = false; };
+  }, [refreshTick]);
+
+  useEffect(() => {
+    let active = true;
     const loadReports = async () => {
       setLoading(true);
       const qs = `?page=${page}&limit=20`;
       try {
-        const unpack = (res) => {
+        const unpack = (res, tabKey) => {
           const items = Array.isArray(res) ? res : (res?.items || []);
-          setTotal(res?.total ?? items.length);
+          const count = res?.total ?? items.length;
+          setTotal(count);
           setTotalPages(Math.max(1, res?.totalPages || 1));
+          setTabTotals(prev => ({ ...prev, [tabKey]: count }));
           return items;
         };
         if (activeTab === 'jobs') {
           const res = await adminService.getReportedJobs(qs);
-          if (active) setJobs(unpack(res));
+          if (active) setJobs(unpack(res, 'jobs'));
         } else if (activeTab === 'events') {
           const res = await adminService.getReportedEvents(qs);
-          if (active) setEvents(unpack(res));
+          if (active) setEvents(unpack(res, 'events'));
         } else if (activeTab === 'forums') {
           const res = await adminService.getReportedForums(qs);
-          if (active) setForums(unpack(res));
+          if (active) setForums(unpack(res, 'forums'));
         } else {
           const res = await adminService.getReportedUsers(qs);
-          if (active) setUsers(unpack(res));
+          if (active) setUsers(unpack(res, 'users'));
         }
       } catch (err) {
         console.error(err);
@@ -62,6 +92,12 @@ const ContentModeration = () => {
   const TAB_TYPE_MAP = { jobs: 'job', events: 'event', forums: 'forum', users: 'user' };
 
   const handleAction = async (reportId, action) => {
+    if (action === 'remove') {
+      const label = activeTab === 'jobs' ? 'job' : activeTab === 'events' ? 'event' : 'forum thread';
+      if (!window.confirm(`Permanently remove this ${label}? This cannot be undone.`)) return;
+    } else if (action === 'suspend') {
+      if (!window.confirm('Suspend this user account and revoke their active sessions?')) return;
+    }
     try {
       await adminService.resolveReport(TAB_TYPE_MAP[activeTab], selectedItem._id, reportId, action);
       alert(`Report action '${action}' successful.`);
@@ -162,10 +198,10 @@ const ContentModeration = () => {
             </h3>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '15px', maxHeight: '400px', overflowY: 'auto', paddingRight: '10px' }}>
-              {selectedItem.reports?.map((report) => (
-                <div key={report._id} style={{ padding: 'var(--sp-md)', border: '1px solid var(--clr-border)', borderRadius: 'var(--rad-sm)', position: 'relative' }}>
+              {selectedItem.reports?.map((report, idx) => (
+                <div key={report._id || idx} style={{ padding: 'var(--sp-md)', border: '1px solid var(--clr-border)', borderRadius: 'var(--rad-sm)', position: 'relative' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '10px' }}>
-                    <span className="text-sm text-muted">REPORT #{report._id.substring(report._id.length - 6)}</span>
+                    <span className="text-sm text-muted">REPORT #{report._id ? String(report._id).slice(-6) : '------'}</span>
                     {getStatusBadge(report.status)}
                   </div>
                   
@@ -220,25 +256,25 @@ const ContentModeration = () => {
             className={`btn ${activeTab === 'jobs' ? 'btn-primary' : 'btn-ghost'}`}
             onClick={() => handleTabChange('jobs')}
           >
-            Reported Jobs ({jobs.length})
+            Reported Jobs{tabTotals.jobs !== null ? ` (${tabTotals.jobs})` : ''}
           </button>
           <button
             className={`btn ${activeTab === 'events' ? 'btn-primary' : 'btn-ghost'}`}
             onClick={() => handleTabChange('events')}
           >
-            Reported Events ({events.length})
+            Reported Events{tabTotals.events !== null ? ` (${tabTotals.events})` : ''}
           </button>
           <button
             className={`btn ${activeTab === 'forums' ? 'btn-primary' : 'btn-ghost'}`}
             onClick={() => handleTabChange('forums')}
           >
-            Reported Forums ({forums.length})
+            Reported Forums{tabTotals.forums !== null ? ` (${tabTotals.forums})` : ''}
           </button>
           <button
             className={`btn ${activeTab === 'users' ? 'btn-primary' : 'btn-ghost'}`}
             onClick={() => handleTabChange('users')}
           >
-            Reported Users ({users.length})
+            Reported Users{tabTotals.users !== null ? ` (${tabTotals.users})` : ''}
           </button>
         </div>
 
