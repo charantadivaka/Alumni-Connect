@@ -1,6 +1,7 @@
 const path = require('path');
 const swaggerJsDoc = require('swagger-jsdoc');
 const swaggerUi = require('swagger-ui-express');
+const { server: serverConfig } = require('../shared/config');
 
 const options = {
     definition: {
@@ -21,8 +22,8 @@ const options = {
                 url: 'http://localhost:5000',
                 description: 'Development server',
             },
-            ...(process.env.API_PUBLIC_URL
-                ? [{ url: process.env.API_PUBLIC_URL, description: 'Production server' }]
+            ...(serverConfig.apiPublicUrl
+                ? [{ url: serverConfig.apiPublicUrl, description: 'Production server' }]
                 : []),
         ],
         components: {

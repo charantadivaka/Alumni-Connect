@@ -454,7 +454,7 @@ const verifyPaymentAndRegister = async (data) => {
  * Verify Razorpay webhook HMAC-SHA256 signature against the raw request body.
  */
 const verifyWebhookSignature = (rawBody, signature) => {
-    const webhookSecret = rzpConfig.webhookSecret || process.env.RAZORPAY_WEBHOOK_SECRET;
+    const webhookSecret = rzpConfig.webhookSecret;
     if (!webhookSecret) {
         throw Object.assign(new Error('Razorpay webhook secret is not configured.'), { statusCode: 500 });
     }

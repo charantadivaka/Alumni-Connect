@@ -52,7 +52,7 @@ const protect = async (req, res, next) => {
             return res.status(401).json({ message: 'Not authorized, no token' });
         }
 
-        const decoded = jwt.verify(token, jwtConfig.secret || process.env.JWT_SECRET);
+        const decoded = jwt.verify(token, jwtConfig.secret);
         if (decoded.purpose === 'socket') {
             return res.status(401).json({ message: 'Socket token cannot be used for HTTP API requests' });
         }

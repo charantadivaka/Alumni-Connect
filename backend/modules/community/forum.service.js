@@ -13,8 +13,14 @@ const { checkAndAwardBadges } = require('../../utils/badgeService');
 const { escapeRegex } = require('../../shared/utils/escapeRegex');
 const { parsePagination } = require('../../shared/utils/pagination');
 const { resolveActorContext, assertCollegeAccess, assertNotBlocked } = require('../../shared/utils/tenantGuard');
+const { getRedisClient } = require('../../config/redis');
 
-// In-memory spam prevention map
+const SPAM_KEY_PREFIX = 'forum:spam:';
+const SPAM_WINDOW_SEC = 30;
+const SPAM_BAN_SEC = 30 * 60;
+const SPAM_THRESHOLD = 5;
+
+// In-memory spam prevention fallback (used when Redis is disabled/unavailable)
 const userSpamMap = new Map();
 
 // Cleanup stale spam records every 15 minutes to prevent memory leaks (unref so it won't block shutdown)
@@ -61,11 +67,51 @@ const buildThreadFilter = (user, query) => {
 };
 
 /**
- * Basic spam check.
+ * Basic spam check backed by Redis TTL when available (graceful in-memory fallback).
  * Throws if the user posts the exact same content repeatedly.
  */
-const checkSpam = (userId, content) => {
+const checkSpam = async (userId, content) => {
     const now = Date.now();
+    const rc = getRedisClient();
+
+    if (rc && !rc.isDummy && typeof rc.get === 'function' && typeof rc.setex === 'function') {
+        const key = `${SPAM_KEY_PREFIX}${userId}`;
+        try {
+            const raw = await rc.get(key);
+            let record = raw ? JSON.parse(raw) : null;
+
+            if (record && record.banUntil && record.banUntil > now) {
+                const remainingMinutes = Math.ceil((record.banUntil - now) / 60000);
+                throw Object.assign(
+                    new Error(`Spam detected. You are banned from the forum for ${remainingMinutes} more minute(s).`),
+                    { statusCode: 403 }
+                );
+            }
+
+            if (!record || record.message !== content) {
+                record = { message: content, count: 1, banUntil: null };
+                await rc.setex(key, SPAM_WINDOW_SEC, JSON.stringify(record));
+                return;
+            }
+
+            record.count = (record.count || 1) + 1;
+            if (record.count >= SPAM_THRESHOLD) {
+                record.banUntil = now + SPAM_BAN_SEC * 1000;
+                await rc.setex(key, SPAM_BAN_SEC, JSON.stringify(record));
+                throw Object.assign(
+                    new Error('Spam detected. You have been banned from the forum for 30 minutes.'),
+                    { statusCode: 403 }
+                );
+            }
+
+            await rc.setex(key, SPAM_WINDOW_SEC, JSON.stringify(record));
+            return;
+        } catch (err) {
+            if (err?.statusCode === 403) throw err;
+            // Fall through to local in-memory tracker if Redis errors transiently
+        }
+    }
+
     let record = userSpamMap.get(userId);
 
     if (record && record.banUntil && record.banUntil > now) {
@@ -79,14 +125,14 @@ const checkSpam = (userId, content) => {
     if (!record || record.message !== content) {
         record = { message: content, timestamps: [now], banUntil: null };
     } else {
-        record.timestamps = record.timestamps.filter(t => now - t < 30000);
+        record.timestamps = record.timestamps.filter(t => now - t < SPAM_WINDOW_SEC * 1000);
         record.timestamps.push(now);
 
-        if (record.timestamps.length >= 5) {
-            record.banUntil = now + 30 * 60 * 1000;
+        if (record.timestamps.length >= SPAM_THRESHOLD) {
+            record.banUntil = now + SPAM_BAN_SEC * 1000;
             userSpamMap.set(userId, record);
             throw Object.assign(
-                new Error(`Spam detected. You have been banned from the forum for 30 minutes.`),
+                new Error('Spam detected. You have been banned from the forum for 30 minutes.'),
                 { statusCode: 403 }
             );
         }
@@ -139,7 +185,7 @@ const createThread = async (data, user) => {
     if (!title || !String(title).trim() || !content || !String(content).trim()) {
         throw Object.assign(new Error('Title and content are required'), { statusCode: 400 });
     }
-    checkSpam(user._id.toString(), String(content).trim());
+    await checkSpam(user._id.toString(), String(content).trim());
 
     const thread = await Forum.create({
         title: String(title).trim(),
@@ -170,7 +216,7 @@ const addReply = async (threadId, content, user) => {
         if (author) assertNotBlocked(actor, author, 'Cannot reply to a thread by a blocked user');
     }
 
-    checkSpam(actor._id.toString(), cleanContent);
+    await checkSpam(actor._id.toString(), cleanContent);
 
     thread.replies.push({ author: actor._id, content: cleanContent });
     thread.replyCount = thread.replies.length;

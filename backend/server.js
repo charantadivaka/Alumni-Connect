@@ -184,7 +184,7 @@ app.get('/metrics', metricsLimiter, metricsAuthGuard, metricsHandler);
 try {
     const { swaggerUi, specs } = require('./config/swagger');
     const swaggerAuthGuard = (req, res, next) => {
-        if (!config.server.isProduction || process.env.ENABLE_SWAGGER === 'true') {
+        if (!config.server.isProduction || config.server.enableSwagger) {
             return next();
         }
         const { protect, roleCheck } = require('./middleware/authMiddleware');
@@ -224,7 +224,7 @@ if (!config.cloudinary.isConfigured) {
     console.warn('   This is NOT suitable for production. Set Cloudinary credentials in .env.');
 }
 
-if (!config.redis.url && !process.env.REDIS_HOST) {
+if (!config.redis.url && !config.redis.hostConfigured) {
     console.warn('⚠️  [WARNING] Redis is not configured. OTP store is in-memory (not scalable).');
 } else if (config.server.isProduction && !config.workers.runEmbedded) {
     console.warn('⚠️  [WARNING] Redis is configured with RUN_EMBEDDED_WORKERS=false.');

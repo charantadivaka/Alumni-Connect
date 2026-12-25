@@ -10,7 +10,7 @@ const config = require('../shared/config');
  * @returns {string} Signed JWT token
  */
 const generateToken = (userId) => {
-    return jwt.sign({ id: userId }, config.jwt.secret || process.env.JWT_SECRET, {
+    return jwt.sign({ id: userId }, config.jwt.secret, {
         expiresIn: config.jwt.expiresIn || '30d',
     });
 };
@@ -23,7 +23,7 @@ const generateToken = (userId) => {
 const generateSocketToken = (userId) => {
     return jwt.sign(
         { id: userId, purpose: 'socket' },
-        config.jwt.secret || process.env.JWT_SECRET,
+        config.jwt.secret,
         { expiresIn: '2m' }
     );
 };

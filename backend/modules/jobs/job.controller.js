@@ -16,7 +16,7 @@ const resolveOptionalUser = async (req) => {
             token = req.cookies.jwt;
         }
         if (!token) return null;
-        const decoded = jwt.verify(token, jwtConfig.secret || process.env.JWT_SECRET);
+        const decoded = jwt.verify(token, jwtConfig.secret);
         if (decoded.purpose === 'socket') return null;
 
         const user = await User.findById(decoded.id)

@@ -135,7 +135,7 @@ const initSocketManager = (server) => {
                 return next(new Error('Unauthorized: authentication token required'));
             }
 
-            const secret = jwtConfig.secret || process.env.JWT_SECRET;
+            const secret = jwtConfig.secret;
             const decoded = jwt.verify(token, secret);
             if (decoded.purpose && decoded.purpose !== 'socket') {
                 return next(new Error('Unauthorized: invalid token purpose'));

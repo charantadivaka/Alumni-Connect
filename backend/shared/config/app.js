@@ -39,6 +39,8 @@ const config = {
         port: parseInt(process.env.PORT, 10) || 5000,
         nodeEnv: process.env.NODE_ENV || 'development',
         clientUrl: normalizedClientUrl,
+        apiPublicUrl: normalizeOrigin(process.env.API_PUBLIC_URL || ''),
+        enableSwagger: process.env.ENABLE_SWAGGER === 'true',
         allowedOrigins: buildAllowedOrigins({
             clientUrl: normalizedClientUrl,
             clientOriginsRaw: process.env.CLIENT_ORIGINS,
@@ -76,6 +78,7 @@ const config = {
     redis: {
         url: process.env.REDIS_URL || null,
         host: process.env.REDIS_HOST || 'localhost',
+        hostConfigured: Boolean(process.env.REDIS_HOST),
         port: parseInt(process.env.REDIS_PORT, 10) || 6379,
     },
 

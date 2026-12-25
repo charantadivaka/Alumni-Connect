@@ -90,7 +90,7 @@ const initElasticsearch = async () => {
         esClient = client;
         isConnected = true;
     } catch (error) {
-        if (!process.env.ELASTICSEARCH_NODE && process.env.NODE_ENV !== 'production') {
+        if (!esConfig.node && !serverConfig.isProduction) {
             console.log('📦 Elasticsearch not configured. Search sync is disabled for development.');
         } else {
             console.error('⚠️ Elasticsearch initialization failed. Is it running?', error.message);

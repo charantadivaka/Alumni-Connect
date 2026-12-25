@@ -105,7 +105,7 @@ const metricsMiddleware = (req, res, next) => {
  * or an authenticated `admin` JWT session.
  */
 const metricsAuthGuard = (req, res, next) => {
-    const expectedToken = metricsConfig.token || process.env.METRICS_TOKEN;
+    const expectedToken = metricsConfig.token;
     const authHeader = req.headers?.authorization || '';
 
     if (expectedToken && authHeader.startsWith('Bearer ')) {
