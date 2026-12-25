@@ -97,12 +97,10 @@ const canUsersCommunicate = async (senderId, receiverId) => {
 };
 
 const initSocketManager = (server) => {
+    const allowedOrigins = serverConfig.allowedOrigins || [serverConfig.clientUrl].filter(Boolean);
     const io = new Server(server, {
         cors: {
-            origin: [
-                serverConfig.clientUrl,
-                'http://127.0.0.1:5173',
-            ],
+            origin: allowedOrigins,
             methods: ['GET', 'POST'],
             credentials: true,
         },

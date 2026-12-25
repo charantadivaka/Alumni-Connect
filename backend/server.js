@@ -100,10 +100,7 @@ const globalLimiter = rateLimit({
 app.use('/api/', globalLimiter);
 
 // ── CORS ─────────────────────────────────────────────────────────────────────
-const allowedOrigins = [
-    config.server.clientUrl,
-    'http://127.0.0.1:5173',
-];
+const allowedOrigins = config.server.allowedOrigins || [config.server.clientUrl].filter(Boolean);
 app.use(cors({
     origin: (origin, cb) => {
         if (!origin || allowedOrigins.includes(origin)) cb(null, true);
@@ -229,15 +226,46 @@ if (!config.cloudinary.isConfigured) {
 
 if (!config.redis.url && !process.env.REDIS_HOST) {
     console.warn('⚠️  [WARNING] Redis is not configured. OTP store is in-memory (not scalable).');
+} else if (config.server.isProduction && !config.workers.runEmbedded) {
+    console.warn('⚠️  [WARNING] Redis is configured with RUN_EMBEDDED_WORKERS=false.');
+    console.warn('   Ensure a dedicated background worker (`node worker.js`) is running,');
+    console.warn('   otherwise BullMQ emails and search sync jobs will remain queued.');
 }
 
 if (config.server.isDevelopment) {
     console.warn('⚠️  [WARNING] Running in development mode.');
 }
 
+// ── Optional Embedded BullMQ Workers (single-service deploys) ────────────────
+let embeddedEmailWorker = null;
+let embeddedSearchSyncWorker = null;
+const startEmbeddedWorkers = () => {
+    let started = false;
+    const start = () => {
+        if (started) return;
+        started = true;
+        embeddedEmailWorker = require('./shared/jobs/email.worker');
+        embeddedSearchSyncWorker = require('./shared/jobs/searchSync.worker');
+        (logger || console).info('[Server] Embedded BullMQ workers started');
+    };
+    const { getRedisClient } = require('./config/redis');
+    const rc = getRedisClient();
+    if (rc && !rc.isDummy && rc.status !== 'ready' && typeof rc.once === 'function') {
+        const timer = setTimeout(start, 5000);
+        if (timer.unref) timer.unref();
+        rc.once('ready', () => { clearTimeout(timer); start(); });
+        rc.once('end', () => { clearTimeout(timer); start(); });
+    } else {
+        start();
+    }
+};
+
 // ── Start server & graceful shutdown ──────────────────────────────────────────
 const PORT = config.server.port;
 if (require.main === module) {
+    if (config.workers.runEmbedded) {
+        startEmbeddedWorkers();
+    }
     server.listen(PORT, () => console.log(`🚀 Server: http://localhost:${PORT}`));
 }
 
@@ -267,6 +295,17 @@ const shutdown = async (signal) => {
         if (typeof initSocketManager.closeSocketAdapter === 'function') {
             await initSocketManager.closeSocketAdapter();
             log.info('[Server] Socket.IO Redis adapter closed.');
+        }
+        if (embeddedEmailWorker || embeddedSearchSyncWorker) {
+            await Promise.all([
+                embeddedEmailWorker?.emailWorker?.close?.().catch(() => {}),
+                embeddedSearchSyncWorker?.searchSyncWorker?.close?.().catch(() => {}),
+            ]);
+            await Promise.all([
+                embeddedEmailWorker?.emailWorkerConnection?.quit?.().catch(() => {}),
+                embeddedSearchSyncWorker?.searchSyncWorkerConnection?.quit?.().catch(() => {}),
+            ]);
+            log.info('[Server] Embedded BullMQ workers closed.');
         }
         if (mongoose.connection.readyState !== 0) {
             await mongoose.connection.close();

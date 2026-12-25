@@ -13,17 +13,49 @@
 
 const path = require('path');
 
+const normalizeOrigin = (origin) => String(origin || '').trim().replace(/\/+$/, '');
+
+const buildAllowedOrigins = ({ clientUrl, clientOriginsRaw, isProduction }) => {
+    const origins = [
+        normalizeOrigin(clientUrl),
+        ...String(clientOriginsRaw || '')
+            .split(',')
+            .map(normalizeOrigin),
+    ].filter(Boolean);
+
+    if (!isProduction) {
+        origins.push('http://localhost:5173', 'http://127.0.0.1:5173');
+    }
+
+    return [...new Set(origins)];
+};
+
+const isProductionEnv = process.env.NODE_ENV === 'production';
+const normalizedClientUrl = normalizeOrigin(process.env.CLIENT_URL || 'http://localhost:5173');
+
 const config = {
     // ── Server ──────────────────────────────────────────────────────────────────
     server: {
         port: parseInt(process.env.PORT, 10) || 5000,
         nodeEnv: process.env.NODE_ENV || 'development',
-        clientUrl: process.env.CLIENT_URL || 'http://localhost:5173',
+        clientUrl: normalizedClientUrl,
+        allowedOrigins: buildAllowedOrigins({
+            clientUrl: normalizedClientUrl,
+            clientOriginsRaw: process.env.CLIENT_ORIGINS,
+            isProduction: isProductionEnv,
+        }),
         trustProxyHops: Number.isNaN(parseInt(process.env.TRUST_PROXY_HOPS, 10))
             ? 1
             : Math.max(0, parseInt(process.env.TRUST_PROXY_HOPS, 10)),
-        isProduction: process.env.NODE_ENV === 'production',
-        isDevelopment: process.env.NODE_ENV !== 'production',
+        isProduction: isProductionEnv,
+        isDevelopment: !isProductionEnv,
+    },
+
+    // ── Background Workers ───────────────────────────────────────────────────────
+    // Set RUN_EMBEDDED_WORKERS=true on single-service hosts (e.g. Render Web Service
+    // without a dedicated `node worker.js` Background Worker) so BullMQ jobs drain.
+    workers: {
+        runEmbedded: process.env.RUN_EMBEDDED_WORKERS === 'true',
     },
 
     // ── Database ─────────────────────────────────────────────────────────────────
@@ -149,5 +181,7 @@ if (errors.length > 0) {
 if (!config.database.uri) {
     console.warn('⚠️  [Config] MONGO_URI is not set — database connection will fail.');
 }
+
+config.buildAllowedOrigins = buildAllowedOrigins;
 
 module.exports = config;

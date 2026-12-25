@@ -106,4 +106,25 @@ describe('Performance & Scalability Unit Suite', () => {
         expect(csp).toContain('https://checkout.razorpay.com');
         expect(csp).toContain('https://api.cloudinary.com');
     });
+
+    it('H-07: buildAllowedOrigins normalizes origins, supports CLIENT_ORIGINS, and excludes localhost in prod', () => {
+        const { buildAllowedOrigins } = require('../../shared/config');
+
+        const prodOrigins = buildAllowedOrigins({
+            clientUrl: 'https://alumni.vercel.app/',
+            clientOriginsRaw: 'https://www.alumni.edu/, https://alumni.vercel.app',
+            isProduction: true,
+        });
+        expect(prodOrigins).toEqual(['https://alumni.vercel.app', 'https://www.alumni.edu']);
+        expect(prodOrigins).not.toContain('http://127.0.0.1:5173');
+        expect(prodOrigins).not.toContain('http://localhost:5173');
+
+        const devOrigins = buildAllowedOrigins({
+            clientUrl: 'http://localhost:5173/',
+            clientOriginsRaw: '',
+            isProduction: false,
+        });
+        expect(devOrigins).toContain('http://localhost:5173');
+        expect(devOrigins).toContain('http://127.0.0.1:5173');
+    });
 });
