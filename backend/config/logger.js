@@ -30,17 +30,22 @@ const logger = winston.createLogger({
     ),
     defaultMeta: { service: 'alumni-network-backend' },
     transports: [
-        new winston.transports.File({
-            filename: path.join(LOGS_DIR, 'error.log'),
-            level: 'error',
-            maxsize: 5 * 1024 * 1024,
-            maxFiles: 5,
-        }),
-        new winston.transports.File({
-            filename: path.join(LOGS_DIR, 'combined.log'),
-            maxsize: 10 * 1024 * 1024,
-            maxFiles: 5,
-        }),
+        // File logs are only useful locally; Docker / Render / K8s capture stdout/stderr
+        ...(!serverConfig.isProduction
+            ? [
+                new winston.transports.File({
+                    filename: path.join(LOGS_DIR, 'error.log'),
+                    level: 'error',
+                    maxsize: 5 * 1024 * 1024,
+                    maxFiles: 5,
+                }),
+                new winston.transports.File({
+                    filename: path.join(LOGS_DIR, 'combined.log'),
+                    maxsize: 10 * 1024 * 1024,
+                    maxFiles: 5,
+                }),
+            ]
+            : []),
         // Always emit to Console so Docker / Render / Kubernetes capture stdout/stderr
         new winston.transports.Console({
             format: serverConfig.isProduction

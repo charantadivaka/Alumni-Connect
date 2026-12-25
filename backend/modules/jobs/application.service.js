@@ -41,6 +41,12 @@ const applyForJob = async (data, applicantUser) => {
     if (!job || job.status !== 'Active') {
         throw Object.assign(new Error('Job not found or closed'), { statusCode: 404 });
     }
+    if (applicantUser?.role !== 'admin' && job.college) {
+        const userCollegeId = applicantUser?.college ? applicantUser.college.toString() : null;
+        if (!userCollegeId || job.college.toString() !== userCollegeId) {
+            throw Object.assign(new Error('You can only apply to jobs posted for your college.'), { statusCode: 403 });
+        }
+    }
     if (job.deadline && new Date(job.deadline).getTime() < Date.now()) {
         throw Object.assign(new Error('Application deadline for this job has passed.'), { statusCode: 400 });
     }

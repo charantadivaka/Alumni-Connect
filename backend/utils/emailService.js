@@ -385,11 +385,15 @@ const sendMentorshipAcceptedEmail = async (studentEmail, studentName, alumniName
     const queue = emailQueueModule.emailQueue;
     if (queue) {
         try {
-            await queue.add('sendMentorshipAcceptedEmail', {
-                type: 'MENTORSHIP_ACCEPTED',
-                payload: { studentEmail, studentName, alumniName, topic },
-                requestId: getRequestId(),
-            });
+            await queue.add(
+                'sendMentorshipAcceptedEmail',
+                {
+                    type: 'MENTORSHIP_ACCEPTED',
+                    payload: { studentEmail, studentName, alumniName, topic },
+                    requestId: getRequestId(),
+                },
+                { removeOnComplete: true, removeOnFail: true }
+            );
             return;
         } catch (err) {
             console.error('[Email Queue] Failed to queue mentorship email. Falling back to direct send.', err.message);
@@ -406,11 +410,15 @@ const sendJobApplicationEmail = async (alumniEmail, alumniName, studentName, job
     const queue = emailQueueModule.emailQueue;
     if (queue) {
         try {
-            await queue.add('sendJobApplicationEmail', {
-                type: 'JOB_APPLICATION',
-                payload: { alumniEmail, alumniName, studentName, jobTitle },
-                requestId: getRequestId(),
-            });
+            await queue.add(
+                'sendJobApplicationEmail',
+                {
+                    type: 'JOB_APPLICATION',
+                    payload: { alumniEmail, alumniName, studentName, jobTitle },
+                    requestId: getRequestId(),
+                },
+                { removeOnComplete: true, removeOnFail: true }
+            );
             return;
         } catch (err) {
             console.error('[Email Queue] Failed to queue job application email. Falling back to direct send.', err.message);

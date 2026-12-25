@@ -24,6 +24,7 @@ const jobSchema = new mongoose.Schema({
     status:             { type: String, enum: ['Active', 'Paused', 'Closed', 'Scheduled'], default: 'Active' },
     deadline:           { type: Date },
     postedBy:           { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    college:            { type: mongoose.Schema.Types.ObjectId, ref: 'College', default: null },
     reports: [{
         reportedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
         reason: { type: String, required: true },
@@ -39,6 +40,7 @@ const jobSchema = new mongoose.Schema({
 
 // Indexes for performance
 jobSchema.index({ status: 1, createdAt: -1 });
+jobSchema.index({ college: 1, status: 1, createdAt: -1 });
 jobSchema.index({ postedBy: 1, createdAt: -1 });
 jobSchema.index({ status: 1, deadline: 1 });
 jobSchema.index(

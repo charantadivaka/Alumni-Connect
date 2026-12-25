@@ -20,7 +20,7 @@ const resolveOptionalUser = async (req) => {
         if (decoded.purpose === 'socket') return null;
 
         const user = await User.findById(decoded.id)
-            .select('_id role isSuspended passwordChangedAt')
+            .select('_id role college isSuspended passwordChangedAt')
             .lean();
         if (!user || user.isSuspended) return null;
 
@@ -37,7 +37,8 @@ const resolveOptionalUser = async (req) => {
 
 const getJobs = async (req, res, next) => {
     try {
-        const result = await jobService.getAllJobs(req.query);
+        const optionalUser = await resolveOptionalUser(req);
+        const result = await jobService.getAllJobs(req.query, optionalUser);
         sendSuccess(res, result);
     } catch (err) {
         next(err);

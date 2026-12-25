@@ -131,7 +131,10 @@ describe('Task 2.2 Jobs & Applications Reliability Unit Suite (HIGH-12)', () => 
             }),
         });
 
-        await jobService.getAllJobs({ search: 'react', type: 'Internship', location: 'Remote', skill: 'JS' });
+        await jobService.getAllJobs(
+            { search: 'react', type: 'Internship', location: 'Remote', skill: 'JS' },
+            { _id: 'admin1', role: 'admin' }
+        );
         expect(mockEsSearch).toHaveBeenCalledWith(
             expect.objectContaining({
                 index: 'jobs',
@@ -290,6 +293,95 @@ describe('Task 2.2 Jobs & Applications Reliability Unit Suite (HIGH-12)', () => 
         JobApplication.findById.mockReturnValueOnce(makeLean(appDoc));
         await expect(
             applicationService.getApplicationCv('app_cv_1', { _id: 'stranger', role: 'student' })
+        ).rejects.toMatchObject({ statusCode: 403 });
+    });
+
+    it('I-04: scopes jobs per college across listing, detail, applications, and bookmarks', async () => {
+        const bookmarkService = require('../../modules/bookmarks/bookmark.service');
+
+        // createJob stamps author's college and ignores client-supplied college
+        Job.create.mockImplementationOnce(async (doc) => ({ _id: 'job_c1', ...doc }));
+        const created = await jobService.createJob(
+            { title: 'SWE', company: 'Acme', description: 'Build great things', college: 'other_college' },
+            { _id: 'alum_c1', role: 'alumni', company: 'Acme', college: 'col_1' }
+        );
+        expect(created.college).toBe('col_1');
+
+        // getAllJobs scopes ES filter for student
+        mockEsSearch.mockResolvedValueOnce({ hits: { hits: [] } });
+        Job.countDocuments.mockResolvedValueOnce(0);
+        Job.find.mockReturnValueOnce({
+            populate: jest.fn().mockReturnValue({
+                sort: jest.fn().mockReturnValue({
+                    skip: jest.fn().mockReturnValue({ limit: jest.fn().mockResolvedValue([]) }),
+                }),
+            }),
+        });
+        await jobService.getAllJobs({ search: 'swe' }, { _id: 'stu_c1', role: 'student', college: 'col_1' });
+        expect(mockEsSearch).toHaveBeenCalledWith(
+            expect.objectContaining({
+                body: expect.objectContaining({
+                    query: {
+                        bool: expect.objectContaining({
+                            filter: expect.arrayContaining([
+                                expect.objectContaining({
+                                    bool: expect.objectContaining({
+                                        should: expect.arrayContaining([{ term: { college: 'col_1' } }]),
+                                    }),
+                                }),
+                            ]),
+                        }),
+                    },
+                }),
+            })
+        );
+
+        // getJobById blocks cross-college student (403)
+        Job.findById.mockReturnValueOnce({
+            select: jest.fn().mockReturnValue({
+                populate: jest.fn().mockResolvedValue({
+                    _id: 'job_c2',
+                    status: 'Active',
+                    college: 'col_2',
+                    postedBy: { _id: 'alum_c2' },
+                }),
+            }),
+        });
+        await expect(
+            jobService.getJobById('job_c2', { _id: 'stu_c1', role: 'student', college: 'col_1' })
+        ).rejects.toMatchObject({ statusCode: 403 });
+
+        // applyForJob blocks cross-college student (403)
+        Job.findById.mockReturnValueOnce({
+            populate: jest.fn().mockResolvedValue({
+                _id: 'job_c2',
+                title: 'Role',
+                status: 'Active',
+                college: 'col_2',
+                postedBy: null,
+            }),
+        });
+        await expect(
+            applicationService.applyForJob({ jobId: 'job_c2' }, { _id: 'stu_c1', role: 'student', college: 'col_1' })
+        ).rejects.toMatchObject({ statusCode: 403 });
+
+        // toggleBookmark blocks cross-college job (403)
+        Bookmark.findOne.mockResolvedValueOnce(null);
+        Job.findById.mockReturnValueOnce({
+            select: jest.fn().mockReturnValue({
+                lean: jest.fn().mockResolvedValue({
+                    _id: '507f1f77bcf86cd799439011',
+                    status: 'Active',
+                    college: 'col_2',
+                }),
+            }),
+        });
+        await expect(
+            bookmarkService.toggleBookmark(
+                '507f1f77bcf86cd799439011',
+                'Job',
+                { _id: 'stu_c1', role: 'student', college: 'col_1' }
+            )
         ).rejects.toMatchObject({ statusCode: 403 });
     });
 });

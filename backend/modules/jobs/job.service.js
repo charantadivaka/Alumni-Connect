@@ -63,14 +63,38 @@ const buildJobFilter = ({ search, type, location, skill }) => {
     return filter;
 };
 
+const buildCollegeScopeClause = (requestingUser) => {
+    if (requestingUser?.role === 'admin') return null;
+    if (requestingUser?.college) {
+        return {
+            $or: [
+                { college: requestingUser.college },
+                { college: null },
+                { college: { $exists: false } },
+            ],
+        };
+    }
+    return {
+        $or: [
+            { college: null },
+            { college: { $exists: false } },
+        ],
+    };
+};
+
 /**
  * Fetch paginated list of active jobs.
  * Uses Elasticsearch for text search (fast, fuzzy), falls back to MongoDB regex if ES errors.
+ * Scoped to the requester's college for non-admins (legacy college: null jobs stay visible).
  */
-const getAllJobs = async (query) => {
+const getAllJobs = async (query, requestingUser = null) => {
     const { page, limit, skip } = parsePagination(query, 50, 100);
 
     const filter = buildJobFilter(query);
+    const collegeClause = buildCollegeScopeClause(requestingUser);
+    if (collegeClause) {
+        filter.$and = [...(filter.$and || []), collegeClause];
+    }
     const esClient = getEsClient();
 
     // Override text-search part with ES results if ES is available
@@ -92,6 +116,21 @@ const getAllJobs = async (query) => {
             if (query.type) filterClauses.push({ term: { jobType: query.type } });
             if (query.location) filterClauses.push({ match: { location: query.location } });
             if (query.skill) filterClauses.push({ match: { skills: query.skill } });
+            if (requestingUser?.role !== 'admin') {
+                if (requestingUser?.college) {
+                    filterClauses.push({
+                        bool: {
+                            should: [
+                                { term: { college: requestingUser.college.toString() } },
+                                { bool: { must_not: { exists: { field: 'college' } } } },
+                            ],
+                            minimum_should_match: 1,
+                        },
+                    });
+                } else {
+                    filterClauses.push({ bool: { must_not: { exists: { field: 'college' } } } });
+                }
+            }
 
             const { hits } = await esClient.search({
                 index: 'jobs',
@@ -139,9 +178,16 @@ const getJobById = async (id, requestingUser = null) => {
         .populate('postedBy', 'name company designation profilePicture linkedin');
     if (!job) throw Object.assign(new Error('Job not found'), { statusCode: 404 });
 
+    const isAdmin = requestingUser?.role === 'admin';
+    if (!isAdmin && job.college) {
+        const userCollegeId = requestingUser?.college ? requestingUser.college.toString() : null;
+        if (!userCollegeId || job.college.toString() !== userCollegeId) {
+            throw Object.assign(new Error('Access restricted to jobs within your college'), { statusCode: 403 });
+        }
+    }
+
     if (job.status !== 'Active') {
         const reqUserId = requestingUser?._id?.toString();
-        const isAdmin = requestingUser?.role === 'admin';
         const isOwner = Boolean(reqUserId && job.postedBy?._id?.toString() === reqUserId);
         let isApplicant = false;
         if (!isAdmin && !isOwner && reqUserId) {
@@ -184,7 +230,7 @@ const createJob = async (data, user) => {
     }
 
     const safeData = pickJobFields(data);
-    const job = await Job.create({ ...safeData, postedBy: user._id });
+    const job = await Job.create({ ...safeData, postedBy: user._id, college: user.college || null });
     await Promise.all([
         invalidatePattern(JOB_CACHE_PATTERN),
         invalidatePattern(ANALYTICS_CACHE_PATTERN),
@@ -236,6 +282,7 @@ const updateJob = async (jobId, data, user) => {
             jobType: updated.jobType,
             skills: updated.skills,
             status: updated.status,
+            college: updated.college ? updated.college.toString() : null,
         }).catch(() => {});
     }
     await Promise.all([

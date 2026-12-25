@@ -14,6 +14,7 @@ const JOBS_MAPPING = {
         jobType: { type: 'keyword' },
         skills: { type: 'text', fields: { keyword: { type: 'keyword' } } },
         status: { type: 'keyword' },
+        college: { type: 'keyword' },
     },
 };
 

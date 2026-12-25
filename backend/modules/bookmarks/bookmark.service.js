@@ -26,10 +26,15 @@ const MODEL_POLICIES = {
         model: Job,
         select: '-reports',
         filter: { status: 'Active' },
-        checkCollege: false,
+        checkCollege: true,
         canAccess: (doc, user) => {
             if (user.role !== 'admin' && doc.status !== 'Active') {
                 return 'Job is no longer active.';
+            }
+            if (user.role !== 'admin' && doc.college) {
+                if (!user.college || doc.college.toString() !== user.college.toString()) {
+                    return 'Cross-college bookmarking is not permitted.';
+                }
             }
             return null;
         },

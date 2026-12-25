@@ -143,6 +143,7 @@ const buildJobSearchDoc = (doc) => ({
     jobType: doc.jobType || 'Full-time',
     skills: Array.isArray(doc.skills) ? doc.skills : [],
     status: doc.status || 'Active',
+    college: doc.college ? (doc.college._id ? doc.college._id.toString() : doc.college.toString()) : null,
 });
 
 module.exports = {
