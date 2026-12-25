@@ -88,6 +88,17 @@ if (morgan && logger) {
     );
 }
 
+// ── CORS (mounted before globalLimiter so 429 responses include CORS headers) ─
+const allowedOrigins = config.server.allowedOrigins || [config.server.clientUrl].filter(Boolean);
+app.use(cors({
+    origin: (origin, cb) => {
+        if (!origin || allowedOrigins.includes(origin)) cb(null, true);
+        else cb(Object.assign(new Error('CORS not allowed'), { statusCode: 403 }));
+    },
+    credentials: true,
+    exposedHeaders: ['X-CSRF-Token'],
+}));
+
 // ── Rate limiting (Redis-backed when available, graceful local fallback) ───────
 const globalLimiter = rateLimit({
     windowMs: config.rateLimit.windowMs,
@@ -98,17 +109,6 @@ const globalLimiter = rateLimit({
     store: new RedisRateLimitStore('rl:global:'),
 });
 app.use('/api/', globalLimiter);
-
-// ── CORS ─────────────────────────────────────────────────────────────────────
-const allowedOrigins = config.server.allowedOrigins || [config.server.clientUrl].filter(Boolean);
-app.use(cors({
-    origin: (origin, cb) => {
-        if (!origin || allowedOrigins.includes(origin)) cb(null, true);
-        else cb(Object.assign(new Error('CORS not allowed'), { statusCode: 403 }));
-    },
-    credentials: true,
-    exposedHeaders: ['X-CSRF-Token'],
-}));
 
 // ── Webhooks requiring unparsed raw body for HMAC verification ────────────────
 const paymentController = require('./modules/payments/payment.controller');

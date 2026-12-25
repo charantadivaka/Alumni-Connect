@@ -81,6 +81,15 @@ describe('Performance & Scalability Unit Suite', () => {
         expect(app).toBeDefined();
         expect(server).toBeDefined();
         expect(app.get('trust proxy')).toBeGreaterThanOrEqual(0);
+
+        // L-01: CORS middleware must run before global rate limiter so 429s carry CORS headers
+        const stack = app._router?.stack || app.router?.stack || [];
+        const corsIdx = stack.findIndex((l) => l.name === 'corsMiddleware');
+        const limiterIdx = stack.findIndex(
+            (l) => l.regexp && !l.regexp.fast_slash && l.regexp.toString().includes('api') && l.regexp.test('/api/')
+        );
+        expect(corsIdx).toBeGreaterThanOrEqual(0);
+        expect(limiterIdx).toBeGreaterThan(corsIdx);
     });
 
     it('helmet CSP middleware emits strict Content-Security-Policy header matching config', async () => {
