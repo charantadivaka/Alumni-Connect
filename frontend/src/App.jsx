@@ -1,5 +1,5 @@
 import { BrowserRouter, Routes, Route, Navigate, useParams } from 'react-router-dom';
-import { useAuth } from './context/AuthContext';
+import { useAuth, roleHomePath } from './context/AuthContext';
 import { useState, useEffect, Suspense, lazy } from 'react';
 import { Spinner } from './components/ui';
 import { VideoCallProvider } from './context/VideoCallContext';
@@ -48,6 +48,9 @@ const VerificationQueue    = lazy(() => import('./pages/Admin/VerificationQueue'
 const ContentModeration    = lazy(() => import('./pages/Admin/ContentModeration'));
 const Analytics            = lazy(() => import('./pages/Admin/Analytics'));
 const AdminLogin           = lazy(() => import('./pages/Admin/AdminLogin'));
+
+// College Admin pages
+const CollegeAdminLogin    = lazy(() => import('./pages/CollegeAdmin/CollegeAdminLogin'));
 
 // Shared
 const NotFound       = lazy(() => import('./pages/Shared/NotFound'));
@@ -102,6 +105,7 @@ const NetworkRedirect = () => {
   const { user, loading } = useAuth();
   if (loading) return <Spinner />;
   if (!user) return <Navigate to="/login" replace />;
+  if (user.role === 'college_admin') return <Navigate to="/college-admin/users" replace />;
   return <Navigate to={`/${user.role === 'admin' ? 'admin/users' : `${user.role}/network`}`} replace />;
 };
 
@@ -123,7 +127,8 @@ const App = () => {
           {/* ── Public ── */}
           <Route path="/"            element={<Landing />} />
           <Route path="/about"       element={<About />} />
-          <Route path="/login"       element={loading ? <Spinner /> : user ? <Navigate to={`/${user.role}/dashboard`} /> : <Login />} />
+          <Route path="/login"       element={loading ? <Spinner /> : user ? <Navigate to={roleHomePath(user.role)} /> : <Login />} />
+          <Route path="/college-admin/login" element={loading ? <Spinner /> : user?.role === 'college_admin' ? <Navigate to="/college-admin/dashboard" /> : <CollegeAdminLogin />} />
           <Route path="/admin/login" element={loading ? <Spinner /> : user?.role === 'admin' ? <Navigate to="/admin/dashboard" /> : <AdminLogin />} />
           <Route path="/role-select" element={<RoleSelection />} />
           <Route path="/register/student"  element={<StudentRegister />} />

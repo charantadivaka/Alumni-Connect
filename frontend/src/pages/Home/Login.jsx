@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth, roleHomePath } from '../../context/AuthContext';
 import { authService } from '../../services/authService';
 import { PublicNavbar } from '../../components/layout/PublicNavbar';
 import '../../styles/Home/Login.css';
@@ -29,11 +29,11 @@ const Login = () => {
             return;
         }
         login(response.user);
-        navigate(`/${response.user.role}/dashboard`);
+        navigate(roleHomePath(response.user.role));
       } else {
         const response = await authService.verify2FALogin({ email: form.email, otp: form.otp });
         login(response.user);
-        navigate(`/${response.user.role}/dashboard`);
+        navigate(roleHomePath(response.user.role));
       }
     } catch (err) {
       setError(err.message);
@@ -124,6 +124,10 @@ const Login = () => {
           <p className="auth-footer">
             Don't have an account?{' '}
             <Link to="/role-select" className="auth-footer-link">Get started</Link>
+          </p>
+          <p className="auth-footer" style={{ marginTop: 8, fontSize: '0.85rem' }}>
+            College administrator?{' '}
+            <Link to="/college-admin/login" className="auth-footer-link">Sign in with College ID</Link>
           </p>
         </div>
       </div>

@@ -221,6 +221,18 @@ const CollegeRegister = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(null);
+  const [copiedId, setCopiedId] = useState(false);
+
+  const handleCopyCollegeId = async (code) => {
+    if (!code) return;
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopiedId(true);
+      setTimeout(() => setCopiedId(false), 2000);
+    } catch {
+      setCopiedId(false);
+    }
+  };
 
   const [form, setForm] = useState({
     collegeName: '', rollNumberPattern: '', exampleFormat: '',
@@ -291,6 +303,8 @@ const CollegeRegister = () => {
             });
             setSuccess({
               collegeName: verifyData?.name || verifyData?.college?.name || form.collegeName.trim(),
+              collegeCode: verifyData?.collegeCode || verifyData?.college?.collegeCode || null,
+              adminEmail: verifyData?.adminEmail || form.registrantEmail.trim(),
               feePaidUntil: verifyData?.feePaidUntil || verifyData?.college?.feePaidUntil || null,
               paymentId: response.razorpay_payment_id,
             });
@@ -320,6 +334,23 @@ const CollegeRegister = () => {
             <h2 className="cr-success-title">College Registered!</h2>
             <p className="cr-success-sub"><strong>{success.collegeName}</strong> is now live on AlumniConnect.</p>
             <div className="cr-success-details">
+              {success.collegeCode && (
+                <div className="cr-success-row" style={{ alignItems: 'center' }}>
+                  <span className="cr-success-key">🔑 Your College ID</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                    <code className="cr-mono" style={{ fontSize: '1.05rem', fontWeight: 700, letterSpacing: '1px', color: 'var(--clr-primary)' }}>
+                      {success.collegeCode}
+                    </code>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      onClick={() => handleCopyCollegeId(success.collegeCode)}
+                    >
+                      {copiedId ? '✓ Copied' : 'Copy'}
+                    </button>
+                  </div>
+                </div>
+              )}
               <div className="cr-success-row">
                 <span className="cr-success-key">Payment ID</span>
                 <span className="cr-success-val cr-mono">{success.paymentId}</span>
@@ -337,6 +368,13 @@ const CollegeRegister = () => {
                 <span className="cr-success-val cr-success-amount">₹50,000</span>
               </div>
             </div>
+            {success.collegeCode && (
+              <p className="cr-success-note" style={{ marginBottom: 12 }}>
+                We have emailed your College ID and a one-time <strong>Set Password</strong> link
+                (valid for 48 hours) to <strong>{success.adminEmail}</strong>. Set your password
+                first, then sign in on the College Admin Portal to verify your students and alumni.
+              </p>
+            )}
             <p className="cr-success-note">
               Students and alumni from <strong>{success.collegeName}</strong> can now register using
               their college roll numbers. You can check your access status anytime from{' '}
@@ -345,7 +383,10 @@ const CollegeRegister = () => {
               </button>.
             </p>
             <div className="cr-success-actions">
-              <Link to="/" className="btn btn-primary">Go to Home</Link>
+              {success.collegeCode && (
+                <Link to="/college-admin/login" className="btn btn-primary">College Admin Login</Link>
+              )}
+              <Link to="/" className={success.collegeCode ? 'btn btn-outline' : 'btn btn-primary'}>Go to Home</Link>
               <Link to="/role-select" className="btn btn-outline">Register as User</Link>
             </div>
           </div>
