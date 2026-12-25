@@ -29,7 +29,7 @@ const sendRequest = async (senderId, receiverId) => {
         User.findById(receiverId).select('role college blockedUsers isSuspended'),
     ]);
 
-    if (!receiver || receiver.isSuspended || receiver.role === 'admin') {
+    if (!receiver || receiver.isSuspended || receiver.role === 'admin' || receiver.role === 'college_admin') {
         throw Object.assign(new Error('Target user not found.'), { statusCode: 404 });
     }
 

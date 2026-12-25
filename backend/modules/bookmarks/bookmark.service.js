@@ -85,11 +85,11 @@ const MODEL_POLICIES = {
     User: {
         model: User,
         select: USER_PUBLIC_SELECT,
-        filter: { isSuspended: false, role: { $ne: 'admin' } },
+        filter: { isSuspended: false, role: { $nin: ['admin', 'college_admin'] } },
         checkCollege: true,
         canAccess: (doc, user) => {
             if (user.role !== 'admin') {
-                if (doc.role === 'admin' || doc.isSuspended) {
+                if (doc.role === 'admin' || doc.role === 'college_admin' || doc.isSuspended) {
                     return 'User profile is unavailable.';
                 }
                 if (doc.role === 'alumni' && doc.verificationStatus !== 'Verified') {

@@ -80,7 +80,7 @@ const reindexAll = async ({
     };
 
     const userIds = new Set();
-    const userCursor = UserModel.find({ role: { $ne: 'admin' } })
+    const userCursor = UserModel.find({ role: { $nin: ['admin', 'college_admin'] } })
         .select('name company designation industry skills careerInterests department role college verificationStatus isSuspended mentorshipAvailability graduationYear rating')
         .lean()
         .cursor();

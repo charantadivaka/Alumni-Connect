@@ -59,7 +59,7 @@ const getProfileById = async (id, requestingUser = null) => {
     const isSelf = requester?._id && requester._id.toString() === user._id.toString();
 
     if (!isAdmin && !isSelf) {
-        if (user.isSuspended || user.role === 'admin') {
+        if (user.isSuspended || user.role === 'admin' || user.role === 'college_admin') {
             throw Object.assign(new Error('User not found'), { statusCode: 404 });
         }
         assertSameUserCollege(requester, user, 'Access restricted to profiles within your college');
@@ -140,7 +140,7 @@ const updateProfile = async (userId, updates) => {
         throw err;
     }
 
-    if (user && user.role !== 'admin') {
+    if (user && user.role !== 'admin' && user.role !== 'college_admin') {
         syncToElasticsearch('users', user._id, buildUserSearchDoc(user)).catch(() => {});
     }
 

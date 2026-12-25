@@ -202,7 +202,7 @@ const getCollegeDetails = async (id) => {
 
     const [userStats, collegeUsers] = await Promise.all([
         User.aggregate([
-            { $match: { college: collegeObjId } },
+            { $match: { college: collegeObjId, role: { $in: ['student', 'alumni'] } } },
             {
                 $group: {
                     _id: null,
@@ -217,7 +217,7 @@ const getCollegeDetails = async (id) => {
                 },
             },
         ]),
-        User.find({ college: id }).select('_id role').lean(),
+        User.find({ college: id, role: { $in: ['student', 'alumni'] } }).select('_id role').lean(),
     ]);
 
     const summary = userStats[0] || {
