@@ -17,6 +17,7 @@ const { invalidatePattern } = require('../../config/redis');
 const { escapeRegex } = require('../../shared/utils/escapeRegex');
 const { parsePagination } = require('../../shared/utils/pagination');
 const { sendNotification } = require('../../shared/services/notificationService');
+const { recordAuditLog } = require('../../shared/services/auditLog.service');
 
 const ANALYTICS_CACHE_PATTERN = '__express__:*:/api/admin/analytics*';
 const MATCH_CACHE_PATTERN = '__express__:*:/api/match*';
@@ -83,25 +84,16 @@ const writeSubAdminAudit = async ({
     targetModel = 'User',
     details = '',
     ip = '',
-}) => {
-    try {
-        await AuditLog.create({
-            adminId: actor._id,
-            actorRole: 'college_admin',
-            actorName: actor.name || '',
-            actorEmail: actor.email || '',
-            actorCollegeCode: actor.collegeLoginId || '',
-            collegeId,
-            action,
-            targetId,
-            targetModel,
-            details,
-            ip,
-        });
-    } catch (err) {
-        console.error('[CollegeAdminService] Failed to write audit log:', err.message);
-    }
-};
+}) => recordAuditLog({
+    actor,
+    actorRole: 'college_admin',
+    collegeId,
+    action,
+    targetId,
+    targetModel,
+    details,
+    ip,
+});
 
 /**
  * Get college metadata, member verification counts, and recent activity for the sub-admin dashboard.

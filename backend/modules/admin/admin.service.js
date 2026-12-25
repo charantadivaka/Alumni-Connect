@@ -21,6 +21,7 @@ const AuditLog      = require('../../models/AuditLog');
 const { invalidatePattern } = require('../../config/redis');
 const { escapeRegex }       = require('../../shared/utils/escapeRegex');
 const { parsePagination }   = require('../../shared/utils/pagination');
+const { recordAuditLog }    = require('../../shared/services/auditLog.service');
 
 const ANALYTICS_CACHE_PATTERN = '__express__:*:/api/admin/analytics*';
 const GROWTH_CACHE_PATTERN    = '__express__:*:/api/admin/growth*';
@@ -82,15 +83,19 @@ const getAllUsers = async (query = {}) => {
     return { users, page, total, totalPages: Math.max(1, Math.ceil(total / limit)) };
 };
 
-/** Get paginated alumni pending verification (excludes heavy idProof blobs). */
+/** Get paginated users pending verification (defaults to alumni; supports role=student|alumni|all). */
 const getVerificationQueue = async (query = {}) => {
-    const filter = { role: 'alumni', verificationStatus: 'Pending' };
+    const { role = 'alumni' } = query;
+    const roleFilter = role === 'all'
+        ? { $in: ['student', 'alumni'] }
+        : (role === 'student' ? 'student' : 'alumni');
+    const filter = { role: roleFilter, verificationStatus: 'Pending' };
     const { page, limit, skip } = parsePagination(query, 25, 100);
 
     const [total, queue] = await Promise.all([
         User.countDocuments(filter),
         User.find(filter)
-            .select('name email department company designation graduationYear college collegeRollNumber createdAt')
+            .select('name email role department company designation graduationYear currentYear college collegeRollNumber createdAt')
             .populate('college', 'name')
             .sort({ createdAt: 1 })
             .skip(skip)
@@ -118,7 +123,11 @@ const verifyAlumni = async (userId, status, adminUser, ip) => {
 
     const user = await User.findByIdAndUpdate(
         userId,
-        { verificationStatus: status },
+        {
+            verificationStatus: status,
+            verifiedBy: adminUser._id,
+            verifiedAt: new Date(),
+        },
         { new: true }
     ).select('-password');
 
@@ -127,17 +136,19 @@ const verifyAlumni = async (userId, status, adminUser, ip) => {
     await Promise.all([
         invalidatePattern(ANALYTICS_CACHE_PATTERN),
         invalidatePattern(MATCH_CACHE_PATTERN),
-        AuditLog.create({
-            adminId:     adminUser._id,
+        recordAuditLog({
+            actor:       adminUser,
+            actorRole:   'admin',
+            collegeId:   user.college || null,
             action:      status === 'Verified' ? 'VERIFY_ALUMNI' : 'REJECT_ALUMNI',
             targetId:    user._id,
             targetModel: 'User',
-            details:     `Alumni verification status set to ${status}`,
+            details:     `Verification status for ${user.role} set to ${status}`,
             ip,
         }),
     ]);
 
-    if (user.role !== 'admin') {
+    if (user.role !== 'admin' && user.role !== 'college_admin') {
         const { syncToElasticsearch, buildUserSearchDoc } = require('../../shared/services/searchSync');
         syncToElasticsearch('users', user._id, buildUserSearchDoc(user)).catch(() => {});
     }
@@ -160,12 +171,14 @@ const toggleSuspend = async (userId, adminUser, ip) => {
     const sideEffects = [
         invalidatePattern(ANALYTICS_CACHE_PATTERN),
         invalidatePattern(MATCH_CACHE_PATTERN),
-        AuditLog.create({
-            adminId:     adminUser._id,
+        recordAuditLog({
+            actor:       adminUser,
+            actorRole:   'admin',
+            collegeId:   user.college || null,
             action:      user.isSuspended ? 'SUSPEND_USER' : 'UNSUSPEND_USER',
             targetId:    user._id,
             targetModel: 'User',
-            details:     user.isSuspended ? 'Suspended user account' : 'Reactivated user account',
+            details:     user.isSuspended ? `Suspended ${user.role} account` : `Reactivated ${user.role} account`,
             ip,
         }),
     ];
@@ -176,7 +189,7 @@ const toggleSuspend = async (userId, adminUser, ip) => {
 
     await Promise.all(sideEffects);
 
-    if (user.role !== 'admin') {
+    if (user.role !== 'admin' && user.role !== 'college_admin') {
         const { syncToElasticsearch, buildUserSearchDoc } = require('../../shared/services/searchSync');
         syncToElasticsearch('users', user._id, buildUserSearchDoc(user)).catch(() => {});
     }
@@ -548,12 +561,14 @@ const resolveReport = async (type, targetId, reportId, action, adminUser, ip) =>
         invalidatePattern(GROWTH_CACHE_PATTERN),
         invalidatePattern(MATCH_CACHE_PATTERN),
         invalidatePattern(JOB_CACHE_PATTERN),
-        AuditLog.create({
-            adminId: adminUser._id,
-            action: `RESOLVE_REPORT_${action.toUpperCase()}`,
+        recordAuditLog({
+            actor:       adminUser,
+            actorRole:   'admin',
+            collegeId:   target.college || null,
+            action:      `RESOLVE_REPORT_${action.toUpperCase()}`,
             targetId,
             targetModel: modelName,
-            details: `Report ${reportId} resolved with action: ${action}`,
+            details:     `Report ${reportId} resolved with action: ${action}`,
             ip,
         }),
     ]);
