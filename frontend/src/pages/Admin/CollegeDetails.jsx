@@ -118,6 +118,13 @@ const CollegeDetails = () => {
                 {college.subscriptionStatus === 'Suspended' && <span className="badge" style={{ fontSize: '0.9rem', background: 'var(--clr-bg-alt)' }}>⏸️ Suspended</span>}
               </h1>
               <p className="text-muted">Roll Pattern: <code>{college.rollNumberPattern}</code></p>
+              <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginTop: 6 }}>
+                <span className="text-muted" style={{ fontSize: '0.86rem' }}>
+                  College ID: <strong><code>{college.collegeCode || 'Not generated yet'}</code></strong>
+                </span>
+                <Link to={`/admin/sub-admins`} className="btn btn-ghost btn-sm">Manage Sub-Admin</Link>
+                <Link to={`/admin/activity-logs?collegeId=${college._id}&actorRole=college_admin`} className="btn btn-ghost btn-sm">View Sub-Admin Activity</Link>
+              </div>
             </div>
             <div style={{ display: 'flex', gap: '1rem' }}>
               <button className="btn btn-outline" onClick={() => setShowEdit(true)}>Edit Details</button>
