@@ -26,10 +26,19 @@ const alumniLinks = [
   { to: '/alumni/messages',     icon: '💬', label: 'Messages' },
 ];
 
+const collegeAdminLinks = [
+  { to: '/college-admin/dashboard',    icon: '🏠', label: 'Dashboard' },
+  { to: '/college-admin/verification', icon: '✅', label: 'Verifications' },
+  { to: '/college-admin/users',        icon: '👥', label: 'Students & Alumni' },
+  { to: '/college-admin/activity',     icon: '📋', label: 'Activity History' },
+];
+
 const adminLinks = [
   { to: '/admin/dashboard',     icon: '🏠', label: 'Dashboard' },
   { to: '/admin/users',         icon: '👥', label: 'Users' },
   { to: '/admin/colleges',      icon: '🏛️', label: 'Colleges' },
+  { to: '/admin/sub-admins',    icon: '🔑', label: 'Sub-Admins' },
+  { to: '/admin/activity-logs', icon: '📋', label: 'Activity Logs' },
   { to: '/admin/verification',  icon: '✅', label: 'Verification Queue' },
   { to: '/admin/moderation',    icon: '🛡️', label: 'Moderation' },
   { to: '/admin/analytics',     icon: '📊', label: 'Analytics' },
@@ -56,9 +65,16 @@ const SidebarInner = ({ defaultOpen = true }) => {
   const [isMobile, setIsMobile] = useState(window.innerWidth <= MOBILE_BREAKPOINT);
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  const links = user?.role === 'student' ? studentLinks
-              : user?.role === 'alumni'  ? alumniLinks
+  const links = user?.role === 'student'       ? studentLinks
+              : user?.role === 'alumni'        ? alumniLinks
+              : user?.role === 'college_admin' ? collegeAdminLinks
               : adminLinks;
+
+  const profilePath = user?.role === 'admin'         ? '/admin/dashboard'
+                    : user?.role === 'college_admin' ? '/college-admin/dashboard'
+                    : `/${user?.role}/profile`;
+
+  const displayRole = user?.role === 'college_admin' ? 'College Admin' : user?.role;
 
   // Detect mobile screen size
   useEffect(() => {
@@ -206,7 +222,7 @@ const SidebarInner = ({ defaultOpen = true }) => {
         {/* User profile pill (open state) */}
         {showLabel && (
           <Link
-            to={user?.role === 'admin' ? '/admin/dashboard' : `/${user?.role}/profile`}
+            to={profilePath}
             className="sidebar-user-pill-link"
           >
             <div className="sidebar-user-pill">
@@ -215,7 +231,7 @@ const SidebarInner = ({ defaultOpen = true }) => {
               </div>
               <div style={{ overflow: 'hidden' }}>
                 <div className="sidebar-user-name">{user?.name}</div>
-                <div className="sidebar-user-role">{user?.role}</div>
+                <div className="sidebar-user-role">{displayRole}</div>
               </div>
             </div>
           </Link>
@@ -224,7 +240,7 @@ const SidebarInner = ({ defaultOpen = true }) => {
         {/* Collapsed: avatar only */}
         {!showLabel && (
           <Link
-            to={user?.role === 'admin' ? '/admin/dashboard' : `/${user?.role}/profile`}
+            to={profilePath}
             className="sidebar-avatar-link"
           >
             <div className="avatar-placeholder avatar-sm" style={{ width: 32, height: 32, fontSize: '0.75rem' }}>

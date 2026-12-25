@@ -20,4 +20,11 @@ export const adminService = {
   createCollege: (data) => api.post('/colleges/admin', data),
   updateCollege: (id, data) => api.put(`/colleges/admin/${id}`, data),
   renewCollegeSubscription: (id, data) => api.put(`/colleges/admin/${id}/renew`, data),
+  // Sub-admin oversight & activity logs
+  getSubAdmins: (params = '') => api.get(`/admin/sub-admins${params}`),
+  getSubAdminActivity: (id, params = '') => api.get(`/admin/sub-admins/${id}/activity${params}`),
+  toggleSubAdminSuspend: (id) => api.put(`/admin/sub-admins/${id}/toggle-suspend`),
+  deleteSubAdmin: (id) => api.delete(`/admin/sub-admins/${id}`),
+  getActivityLogs: (params = '') => api.get(`/admin/activity-logs${params}`),
+  issueCollegeSubAdmin: (collegeId, data) => api.post(`/admin/colleges/${collegeId}/sub-admin`, data),
 };

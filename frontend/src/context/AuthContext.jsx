@@ -3,6 +3,14 @@ import { refreshSession, ensureCsrfToken, setCsrfToken, clearCsrfToken } from '.
 
 const AuthContext = createContext(null);
 
+export const roleHomePath = (role) => {
+  if (role === 'college_admin') return '/college-admin/dashboard';
+  if (role === 'admin') return '/admin/dashboard';
+  if (role === 'alumni') return '/alumni/dashboard';
+  if (role === 'student') return '/student/dashboard';
+  return '/';
+};
+
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(() => {
     try {
@@ -76,12 +84,13 @@ export const AuthProvider = ({ children }) => {
     });
   }, []);
 
-  const isStudent = user?.role === 'student';
-  const isAlumni  = user?.role === 'alumni';
-  const isAdmin   = user?.role === 'admin';
+  const isStudent      = user?.role === 'student';
+  const isAlumni       = user?.role === 'alumni';
+  const isCollegeAdmin = user?.role === 'college_admin';
+  const isAdmin        = user?.role === 'admin';
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, updateUser, isStudent, isAlumni, isAdmin }}>
+    <AuthContext.Provider value={{ user, loading, login, logout, updateUser, isStudent, isAlumni, isCollegeAdmin, isAdmin }}>
       {children}
     </AuthContext.Provider>
   );
