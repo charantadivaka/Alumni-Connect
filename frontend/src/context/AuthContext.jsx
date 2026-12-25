@@ -38,13 +38,12 @@ export const AuthProvider = ({ children }) => {
           const userData = json?.data ?? json;
           setUser(userData);
           localStorage.setItem('alumni_user', JSON.stringify(userData));
-        } else {
+        } else if (res.status === 401 || res.status === 403) {
           setUser(null);
           localStorage.removeItem('alumni_user');
         }
       } catch {
-        setUser(null);
-        localStorage.removeItem('alumni_user');
+        // Preserve cached session on transient network/cold-start errors
       } finally {
         setLoading(false);
       }
@@ -59,12 +58,21 @@ export const AuthProvider = ({ children }) => {
 
   const logout = useCallback(async () => {
     try {
-      const csrfToken = await ensureCsrfToken();
-      await fetch('/api/auth/logout', {
+      let csrfToken = await ensureCsrfToken();
+      let res = await fetch('/api/auth/logout', {
         method: 'POST',
         credentials: 'include',
         headers: csrfToken ? { 'X-CSRF-Token': csrfToken } : {},
       });
+      if (res.status === 403) {
+        clearCsrfToken();
+        csrfToken = await ensureCsrfToken();
+        await fetch('/api/auth/logout', {
+          method: 'POST',
+          credentials: 'include',
+          headers: csrfToken ? { 'X-CSRF-Token': csrfToken } : {},
+        });
+      }
     } catch {
       // Proceed with local session clearing even if logout request fails
     } finally {

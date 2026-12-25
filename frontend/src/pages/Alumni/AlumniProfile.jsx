@@ -39,6 +39,7 @@ const AlumniProfile = () => {
     locationCountry: '',
     bio: '',
     skills: '',
+    linkedin: '',
     mentorshipAvailability: 'Available',
     college: '',
     collegeRollNumber: '',
@@ -68,6 +69,7 @@ const AlumniProfile = () => {
           locationCountry: data.location?.country || '',
           bio: data.bio || '',
           skills: (data.skills || []).join(', '),
+          linkedin: data.linkedin || '',
           mentorshipAvailability: data.mentorshipAvailability || 'Available',
           college: currentCollege,
           collegeRollNumber: data.collegeRollNumber || '',
@@ -109,8 +111,8 @@ const AlumniProfile = () => {
   const handlePictureChange = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 5 * 1024 * 1024) {
-      setError('Image must be under 5 MB.');
+    if (file.size > 3.5 * 1024 * 1024) {
+      setError('Image must be under 3.5 MB.');
       return;
     }
     try {
@@ -152,8 +154,8 @@ const AlumniProfile = () => {
     setError('');
     setSuccess('');
 
-    // Block submit if college selected but roll number doesn't match
-    if (selectedCollege && rollValidation === false) {
+    // Block submit if college is being linked/edited and roll number doesn't match
+    if (!profile?.college && selectedCollege && rollValidation === false) {
       setError(`Roll number doesn't match the ${selectedCollege.name} format. Expected: ${selectedCollege.exampleFormat}`);
       return;
     }
@@ -164,14 +166,19 @@ const AlumniProfile = () => {
       const updates = {
         ...restForm,
         graduationYear: form.graduationYear ? Number(form.graduationYear) : undefined,
+        linkedin: form.linkedin.trim(),
         location: {
-          ...(profile?.location || {}),
+          ...(profile?.location && typeof profile.location === 'object' ? profile.location : {}),
           city: locationCity.trim(),
           country: locationCountry.trim(),
         },
         skills: form.skills.split(',').map(s => s.trim()).filter(Boolean),
         college: form.college || null,
       };
+      if (profile?.college) {
+        delete updates.college;
+        delete updates.collegeRollNumber;
+      }
       const updated = await profileService.update(updates);
       setProfile(updated);
       updateUser(updated);
@@ -200,11 +207,16 @@ const AlumniProfile = () => {
 
   const handleToggle2FA = async (e) => {
     e.preventDefault();
+    setError('');
     try {
       const newState = !is2FAEnabled;
       await authService.toggle2FA(newState);
       setIs2FAEnabled(newState);
+      setProfile(prev => (prev ? { ...prev, isTwoFactorEnabled: newState } : prev));
+      updateUser({ isTwoFactorEnabled: newState });
       setSuccess(`Two-Factor Authentication is now ${newState ? 'enabled' : 'disabled'}.`);
+      clearTimeout(feedbackTimerRef.current);
+      feedbackTimerRef.current = setTimeout(() => setSuccess(''), 4000);
     } catch (err) {
       setError(err.message || 'Failed to toggle 2FA');
     }
@@ -413,20 +425,26 @@ const AlumniProfile = () => {
                 </div>
                 <div className="form-group">
                   <label className="form-label">Graduation Year</label>
-                  <input type="number" name="graduationYear" className="form-input" value={form.graduationYear} onChange={handleChange} placeholder="e.g. 2022" />
+                  <input type="number" name="graduationYear" className="form-input" value={form.graduationYear} onChange={handleChange} placeholder="e.g. 2022" min="1950" max="2040" />
                 </div>
               </div>
 
               {/* Bio */}
               <div className="form-group">
                 <label className="form-label">Bio</label>
-                <textarea name="bio" className="form-input" rows={4} value={form.bio} onChange={handleChange} placeholder="Tell students a bit about your journey..." />
+                <textarea name="bio" className="form-input" rows={4} maxLength={600} value={form.bio} onChange={handleChange} placeholder="Tell students a bit about your journey..." />
               </div>
 
               {/* Skills */}
               <div className="form-group">
                 <label className="form-label">Skills <span style={{ fontWeight: 400, color: 'var(--clr-text-muted)' }}>(comma-separated)</span></label>
                 <input type="text" name="skills" className="form-input" value={form.skills} onChange={handleChange} placeholder="e.g. Management, Java, UI/UX" />
+              </div>
+
+              {/* LinkedIn */}
+              <div className="form-group">
+                <label className="form-label">LinkedIn URL</label>
+                <input type="url" name="linkedin" className="form-input" value={form.linkedin} onChange={handleChange} placeholder="https://www.linkedin.com/in/your-profile" />
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 8, alignItems: 'center' }}>
