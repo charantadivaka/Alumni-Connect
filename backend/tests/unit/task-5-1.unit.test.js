@@ -101,4 +101,29 @@ describe('Task 5.1 Infra, BullMQ, ES & Metrics Unit Suite (HIGH-10, MED-04, MED-
             emailService._sendMentorshipAcceptedEmail('s@test.com', 'Student', 'Mentor', 'Career')
         ).rejects.toThrow('SMTP 421 busy');
     });
+
+    it('H-06: emailService.createTransporter fails closed in production when SMTP is not configured', async () => {
+        const createTestAccountMock = jest.fn();
+
+        jest.doMock('../../shared/jobs/email.queue', () => ({ emailQueue: null }));
+        jest.doMock('../../shared/config', () => ({
+            email: { isConfigured: false, host: 'smtp.gmail.com', port: 587, secure: false, user: null, pass: null, from: 'noreply@test' },
+            server: { isProduction: true },
+        }));
+        jest.doMock('nodemailer', () => ({
+            createTransport: jest.fn(),
+            createTestAccount: createTestAccountMock,
+        }));
+        jest.doMock('../../config/logger', () => ({
+            getLogContext: () => ({}),
+            info: jest.fn(),
+            error: jest.fn(),
+            warn: jest.fn(),
+            debug: jest.fn(),
+        }));
+
+        const emailService = require('../../utils/emailService');
+        await expect(emailService.createTransporter()).rejects.toThrow(/SMTP email service is not configured in production/i);
+        expect(createTestAccountMock).not.toHaveBeenCalled();
+    });
 });

@@ -1,7 +1,7 @@
 const nodemailer = require('nodemailer');
 
 const emailQueueModule = require('../shared/jobs/email.queue');
-const { email: emailConfig } = require('../shared/config');
+const { email: emailConfig, server: serverConfig } = require('../shared/config');
 const logger = require('../config/logger');
 
 const escapeHtml = (value) => String(value ?? '')
@@ -29,6 +29,11 @@ const createTransporter = async () => {
                 pass: emailConfig.pass,
             },
         });
+    }
+
+    // Never fall back to Ethereal or log OTPs/reset links in production
+    if (serverConfig.isProduction) {
+        throw new Error('SMTP email service is not configured in production. Set SMTP_USER and SMTP_PASS.');
     }
 
     // Development fallback — Ethereal (fake SMTP, preview link is logged)
@@ -123,7 +128,7 @@ const _sendOtpEmail = async (toEmail, otp, name = 'there') => {
         html,
     });
 
-    if (transporter._isEthereal) {
+    if (transporter._isEthereal && !serverConfig.isProduction) {
         // In development, log the preview URL so the developer can see the email
         console.log(`📧 [Dev] OTP email preview: ${nodemailer.getTestMessageUrl(info)}`);
         console.log(`📧 [Dev] OTP for ${toEmail}: ${otp}`);
@@ -203,7 +208,7 @@ const _sendPasswordResetEmail = async (toEmail, resetLink, name = 'there') => {
         html,
     });
 
-    if (transporter._isEthereal) {
+    if (transporter._isEthereal && !serverConfig.isProduction) {
         console.log(`📧 [Dev] Reset email preview: ${nodemailer.getTestMessageUrl(info)}`);
     }
 
@@ -296,7 +301,7 @@ const _sendCollegeAdminWelcomeEmail = async (toEmail, collegeName, collegeCode, 
         html,
     });
 
-    if (transporter._isEthereal) {
+    if (transporter._isEthereal && !serverConfig.isProduction) {
         console.log(`📧 [Dev] College admin welcome preview: ${nodemailer.getTestMessageUrl(info)}`);
         console.log(`📧 [Dev] College ID for ${collegeName}: ${collegeCode}`);
     }

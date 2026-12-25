@@ -92,17 +92,34 @@ const updateProfile = async (userId, updates) => {
         });
     }
 
-    // Validate roll number against selected or stored college pattern
-    if (safeUpdates.college || safeUpdates.collegeRollNumber !== undefined) {
+    // Enforce college & roll-number lock once linked, and validate roll-number pattern
+    const hasCollegeUpdate = Object.prototype.hasOwnProperty.call(safeUpdates, 'college');
+    const hasRollUpdate = safeUpdates.collegeRollNumber !== undefined;
+
+    if (hasCollegeUpdate || hasRollUpdate) {
         const currentUser = await User.findById(userId);
-        const targetCollegeId = safeUpdates.college || currentUser?.college;
+        const isAdmin = currentUser?.role === 'admin';
+        const currentCollegeId = currentUser?.college ? (currentUser.college._id || currentUser.college).toString() : null;
+        const incomingCollegeId = safeUpdates.college ? safeUpdates.college.toString() : null;
+
+        // Once a non-admin user is linked to a college, prevent switching to another college or clearing it
+        if (!isAdmin && currentCollegeId && hasCollegeUpdate && incomingCollegeId !== currentCollegeId) {
+            throw Object.assign(
+                new Error('College cannot be changed once linked. Contact an administrator.'),
+                { statusCode: 403 }
+            );
+        }
+
+        const targetCollegeId = hasCollegeUpdate
+            ? incomingCollegeId
+            : currentCollegeId;
 
         if (targetCollegeId) {
             const collegeDoc = await College.findById(targetCollegeId);
             if (!collegeDoc) throw Object.assign(new Error('Selected college not found'), { statusCode: 400 });
 
             const rollToTest = (
-                safeUpdates.collegeRollNumber !== undefined
+                hasRollUpdate
                     ? safeUpdates.collegeRollNumber
                     : currentUser?.collegeRollNumber || ''
             ).trim();
@@ -121,6 +138,25 @@ const updateProfile = async (userId, updates) => {
                     { statusCode: 400 }
                 );
             }
+        }
+
+        // Prevent changing roll number after a college is already linked (non-admin)
+        if (!isAdmin && currentCollegeId && hasRollUpdate) {
+            const currentRoll = (currentUser?.collegeRollNumber || '').trim();
+            const incomingRoll = String(safeUpdates.collegeRollNumber || '').trim();
+            if (incomingRoll !== currentRoll) {
+                throw Object.assign(
+                    new Error('College roll number cannot be changed once linked. Contact an administrator.'),
+                    { statusCode: 403 }
+                );
+            }
+        }
+
+        // Linking a college for the first time must require re-verification
+        if (!isAdmin && !currentCollegeId && incomingCollegeId) {
+            safeUpdates.verificationStatus = 'Pending';
+            safeUpdates.verifiedBy = null;
+            safeUpdates.verifiedAt = null;
         }
     }
 

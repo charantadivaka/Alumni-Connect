@@ -179,4 +179,68 @@ describe('Task 3.2 — Validation, Magic-Byte Checks, Atomic Updates & Paginatio
         const refPage = await referralService.getMyReferrals({ _id: 'stu_1', role: 'student' }, { page: '1', limit: '5' });
         expect(refPage).toMatchObject({ page: 1, total: 8, totalPages: 2 });
     });
+
+    it('C-02: updateProfile blocks switching/clearing linked college or changing linked roll number for non-admins', async () => {
+        User.findById.mockResolvedValue({
+            _id: 'u1',
+            role: 'student',
+            college: 'col_1',
+            collegeRollNumber: '21CS001',
+            verificationStatus: 'Verified',
+        });
+
+        await expect(
+            profileService.updateProfile('u1', { college: 'col_2' })
+        ).rejects.toMatchObject({ statusCode: 403 });
+
+        await expect(
+            profileService.updateProfile('u1', { college: null })
+        ).rejects.toMatchObject({ statusCode: 403 });
+
+        College.findById.mockResolvedValue({
+            _id: 'col_1',
+            name: 'MIT',
+            rollNumberPattern: '^21CS\\d{3}$',
+            exampleFormat: '21CS001',
+        });
+
+        await expect(
+            profileService.updateProfile('u1', { collegeRollNumber: '21CS999' })
+        ).rejects.toMatchObject({ statusCode: 403 });
+    });
+
+    it('C-02: updateProfile resets verificationStatus to Pending when linking a college for the first time', async () => {
+        User.findById.mockResolvedValue({
+            _id: 'u1',
+            role: 'alumni',
+            college: null,
+            collegeRollNumber: '21CS001',
+            verificationStatus: 'Verified',
+        });
+        College.findById.mockResolvedValue({
+            _id: 'col_1',
+            name: 'MIT',
+            rollNumberPattern: '^21CS\\d{3}$',
+            exampleFormat: '21CS001',
+        });
+        const selectMock = jest.fn().mockResolvedValue({ _id: 'u1', role: 'alumni', verificationStatus: 'Pending' });
+        const populateMock = jest.fn().mockReturnValue({ select: selectMock });
+        User.findByIdAndUpdate.mockReturnValue({ populate: populateMock });
+
+        await profileService.updateProfile('u1', { college: 'col_1', collegeRollNumber: '21CS001' });
+
+        expect(User.findByIdAndUpdate).toHaveBeenCalledWith(
+            'u1',
+            {
+                $set: expect.objectContaining({
+                    college: 'col_1',
+                    collegeRollNumber: '21CS001',
+                    verificationStatus: 'Pending',
+                    verifiedBy: null,
+                    verifiedAt: null,
+                }),
+            },
+            { new: true, runValidators: true }
+        );
+    });
 });
