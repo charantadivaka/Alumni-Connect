@@ -1,0 +1,24 @@
+title = "AlumniConnect Gitleaks Configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Ignore generated/lock files and explicit test placeholder strings"
+paths = [
+  '''node_modules/''',
+  '''coverage/''',
+  '''dist/''',
+  '''package-lock\.json$''',
+  '''backend/tests/''',
+  '''frontend/tests/''',
+  '''tests/''',
+  '''\.env\.example$''',
+  '''docker\.env\.example$''',
+]
+regexes = [
+  '''ci-test-jwt-secret-min-32-chars-here''',
+  '''ci-e2e-jwt-secret-minimum-32-characters-long''',
+  '''REPLACE_WITH_64_CHAR_RANDOM_HEX_SECRET''',
+  '''rzp_test_XXXXXXXXXXXXXXXX''',
+]
