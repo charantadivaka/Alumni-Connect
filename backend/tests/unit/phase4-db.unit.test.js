@@ -52,7 +52,13 @@ describe('Phase 4 Migrations & Transactions Unit Suite (Tasks 20 & 21)', () => {
         expect(sessionOpts(null)).toBeUndefined();
         expect(sessionOpts({ id: 1 })).toEqual({ session: { id: 1 } });
         expect(isStandaloneTransactionError({ code: 20 })).toBe(true);
+        expect(isStandaloneTransactionError({ codeName: 'IllegalOperation' })).toBe(true);
         expect(isStandaloneTransactionError(new Error('Transaction numbers are only allowed on a replica set'))).toBe(true);
+        expect(
+            isStandaloneTransactionError(
+                new Error('This MongoDB deployment does not support retryable writes. Please add retryWrites=false to your connection string.')
+            )
+        ).toBe(true);
         expect(isStandaloneTransactionError(new Error('Duplicate key'))).toBe(false);
 
         const prevState = mongoose.connection._readyState;
@@ -84,6 +90,20 @@ describe('Phase 4 Migrations & Transactions Unit Suite (Tasks 20 & 21)', () => {
             );
             const fallbackRes = await withTransaction(async (s) => (s === null ? 'fallback' : 'tx'));
             expect(fallbackRes).toBe('fallback');
+
+            // Standalone error (retryable writes) -> falls back gracefully
+            fakeSession.withTransaction.mockRejectedValueOnce(
+                new Error('This MongoDB deployment does not support retryable writes. Please add retryWrites=false to your connection string.')
+            );
+            await expect(withTransaction(async (s) => (s === null ? 'fallback-rw' : 'tx'))).resolves.toBe('fallback-rw');
+
+            // Standalone topology ('Single') -> skips starting a session altogether
+            const prevClient = mongoose.connection.client;
+            mongoose.connection.client = { topology: { description: { type: 'Single' } } };
+            startSpy.mockClear();
+            await expect(withTransaction(async (s) => (s === null ? 'skipped-session' : 'tx'))).resolves.toBe('skipped-session');
+            expect(startSpy).not.toHaveBeenCalled();
+            mongoose.connection.client = prevClient;
 
             // Real app error -> rethrows
             fakeSession.withTransaction.mockRejectedValueOnce(new Error('Business rule violation'));

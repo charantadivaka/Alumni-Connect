@@ -7,9 +7,14 @@ let standaloneWarned = false;
 
 const isStandaloneTransactionError = (err) => {
     if (!err) return false;
-    if (err.code === 20) return true;
+    if (err.code === 20 || err.codeName === 'IllegalOperation') return true;
     const msg = String(err.message || '');
-    return /replica set|transactions are not supported|mongos/i.test(msg);
+    return /replica set|transactions are not supported|retryable writes|mongos/i.test(msg);
+};
+
+const isStandaloneTopology = () => {
+    const type = mongoose.connection?.client?.topology?.description?.type;
+    return type === 'Single';
 };
 
 /** Build `{ session }` only when a live transaction session is active. */
@@ -24,7 +29,13 @@ const withTransaction = async (fn, { label = 'db.transaction' } = {}) => {
         typeof mongoose.startSession === 'function' &&
         mongoose.connection?.readyState === 1;
 
-    if (!canStartSession) {
+    if (!canStartSession || isStandaloneTopology()) {
+        if (canStartSession && !standaloneWarned) {
+            standaloneWarned = true;
+            logger.warn('[Transaction] MongoDB is running standalone (no replica set); running without transaction', {
+                label,
+            });
+        }
         return fn(null);
     }
 
