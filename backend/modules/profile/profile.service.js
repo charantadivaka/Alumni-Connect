@@ -15,6 +15,7 @@ const { cloudinary: cloudinaryConfig } = require('../../shared/config');
 const { syncToElasticsearch, removeFromElasticsearch, buildUserSearchDoc } = require('../../shared/services/searchSync');
 const { IMAGE_MIMES, ID_PROOF_MIMES, validateBase64File, validateOptionalAsset } = require('../../shared/utils/fileValidation');
 const { resolveActorContext, assertSameUserCollege, assertNotBlocked } = require('../../shared/utils/tenantGuard');
+const { withTransaction, sessionOpts } = require('../../shared/utils/withTransaction');
 
 const MATCH_CACHE_PATTERN = '__express__:*:/api/match*';
 const JOB_CACHE_PATTERN = '__express__:*:/api/jobs*';
@@ -323,55 +324,60 @@ const deleteAccount = async (userId) => {
         }
     }
 
-    const cleanupOps = [
-        Job.deleteMany({ postedBy: userId }),
-        JobApplication.deleteMany({ $or: [{ applicant: userId }, { job: { $in: userJobIds } }] }),
-        Event.deleteMany({ createdBy: userId }),
-        Mentorship.deleteMany({ $or: [{ student: userId }, { alumni: userId }] }),
-        MockInterview.deleteMany({ $or: [{ student: userId }, { alumni: userId }] }),
-        Story.deleteMany({ author: userId }),
-        Forum.deleteMany({ author: userId }),
-        Connection.deleteMany({ $or: [{ sender: userId }, { receiver: userId }] }),
-        Message.deleteMany({ $or: [{ sender: userId }, { receiver: userId }] }),
-        Notification.deleteMany({ user: userId }),
-        MentorSlot.deleteMany({ alumni: userId }),
-        Resume.deleteMany({ student: userId }),
-        Referral.deleteMany({ $or: [{ student: userId }, { alumni: userId }] }),
-        Bookmark.deleteMany({ $or: bookmarkOr }),
-        PasswordReset.deleteMany({ userId }),
-        RefreshToken.deleteMany({ userId }),
-        // Remove stale userId references & keep denormalized engagement counters accurate
-        User.updateMany({ blockedUsers: userId }, { $pull: { blockedUsers: userId } }),
-        Event.updateMany({ rsvps: userId }, { $pull: { rsvps: userId } }),
-        Forum.updateMany({ upvotes: userId }, { $pull: { upvotes: userId }, $inc: { upvoteCount: -1 } }),
-        Forum.updateMany({ followers: userId }, { $pull: { followers: userId } }),
-        Forum.updateMany(
-            { 'replies.author': userId },
-            [
-                {
-                    $set: {
-                        replies: {
-                            $filter: {
-                                input: '$replies',
-                                as: 'r',
-                                cond: { $ne: ['$$r.author', userIdMatch] },
+    await withTransaction(async (session) => {
+        const opts = sessionOpts(session);
+        const call = (model, method, ...args) => (opts ? model[method](...args, opts) : model[method](...args));
+        const cleanupOps = [
+            call(Job, 'deleteMany', { postedBy: userId }),
+            call(JobApplication, 'deleteMany', { $or: [{ applicant: userId }, { job: { $in: userJobIds } }] }),
+            call(Event, 'deleteMany', { createdBy: userId }),
+            call(Mentorship, 'deleteMany', { $or: [{ student: userId }, { alumni: userId }] }),
+            call(MockInterview, 'deleteMany', { $or: [{ student: userId }, { alumni: userId }] }),
+            call(Story, 'deleteMany', { author: userId }),
+            call(Forum, 'deleteMany', { author: userId }),
+            call(Connection, 'deleteMany', { $or: [{ sender: userId }, { receiver: userId }] }),
+            call(Message, 'deleteMany', { $or: [{ sender: userId }, { receiver: userId }] }),
+            call(Notification, 'deleteMany', { user: userId }),
+            call(MentorSlot, 'deleteMany', { alumni: userId }),
+            call(Resume, 'deleteMany', { student: userId }),
+            call(Referral, 'deleteMany', { $or: [{ student: userId }, { alumni: userId }] }),
+            call(Bookmark, 'deleteMany', { $or: bookmarkOr }),
+            call(PasswordReset, 'deleteMany', { userId }),
+            call(RefreshToken, 'deleteMany', { userId }),
+            // Remove stale userId references & keep denormalized engagement counters accurate
+            call(User, 'updateMany', { blockedUsers: userId }, { $pull: { blockedUsers: userId } }),
+            call(Event, 'updateMany', { rsvps: userId }, { $pull: { rsvps: userId } }),
+            call(Forum, 'updateMany', { upvotes: userId }, { $pull: { upvotes: userId }, $inc: { upvoteCount: -1 } }),
+            call(Forum, 'updateMany', { followers: userId }, { $pull: { followers: userId } }),
+            call(
+                Forum,
+                'updateMany',
+                { 'replies.author': userId },
+                [
+                    {
+                        $set: {
+                            replies: {
+                                $filter: {
+                                    input: '$replies',
+                                    as: 'r',
+                                    cond: { $ne: ['$$r.author', userIdMatch] },
+                                },
                             },
                         },
                     },
-                },
-                { $set: { replyCount: { $size: '$replies' } } },
-            ]
-        ),
-        Story.updateMany({ likes: userId }, { $pull: { likes: userId }, $inc: { likeCount: -1 } }),
-    ];
+                    { $set: { replyCount: { $size: '$replies' } } },
+                ]
+            ),
+            call(Story, 'updateMany', { likes: userId }, { $pull: { likes: userId }, $inc: { likeCount: -1 } }),
+        ];
 
-    if (bookedSlotIds.length > 0) {
-        cleanupOps.push(MentorSlot.updateMany({ _id: { $in: bookedSlotIds } }, { isBooked: false }));
-    }
+        if (bookedSlotIds.length > 0) {
+            cleanupOps.push(call(MentorSlot, 'updateMany', { _id: { $in: bookedSlotIds } }, { isBooked: false }));
+        }
 
-    await Promise.all(cleanupOps);
-
-    await User.findByIdAndDelete(userId);
+        await Promise.all(cleanupOps);
+        await call(User, 'findByIdAndDelete', userId);
+    }, { label: 'profile.deleteAccount' });
     removeFromElasticsearch('users', userId).catch(() => {});
     if (userJobIds.length > 0) {
         await Promise.all(

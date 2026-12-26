@@ -11,6 +11,7 @@ const { cloudinary: cloudinaryConfig, server: serverConfig } = require('../../sh
 const { BadRequestError, ForbiddenError, NotFoundError } = require('../../shared/utils/AppError');
 const { RESUME_MIMES, validateBase64File } = require('../../shared/utils/fileValidation');
 const { breakers } = require('../../shared/utils/circuitBreaker');
+const { withTransaction, sessionOpts } = require('../../shared/utils/withTransaction');
 const logger = require('../../config/logger');
 
 const MAX_RESUME_BYTES = Math.floor(3.5 * 1024 * 1024); // ~3.5MB decoded (~4.7MB base64)
@@ -235,16 +236,31 @@ const destroyCloudinaryResumeAsset = async (resume) => {
     }
 };
 
-/** Set a resume as default (checks ownership before clearing others). */
-const setDefault = async (resumeId, userId) => {
-    const target = await Resume.findOne({ _id: resumeId, student: userId });
+/** Set a resume as default atomically (checks ownership before clearing others). */
+const setDefault = async (resumeId, userId) => withTransaction(async (session) => {
+    const opts = sessionOpts(session);
+    const findQuery = Resume.findOne({ _id: resumeId, student: userId });
+    const target = opts && typeof findQuery?.session === 'function'
+        ? await findQuery.session(session)
+        : await findQuery;
     if (!target) throw new NotFoundError('Resume not found');
 
-    await Resume.updateMany({ student: userId, _id: { $ne: resumeId }, isDefault: true }, { isDefault: false });
+    if (opts) {
+        await Resume.updateMany(
+            { student: userId, _id: { $ne: resumeId }, isDefault: true },
+            { isDefault: false },
+            opts
+        );
+    } else {
+        await Resume.updateMany(
+            { student: userId, _id: { $ne: resumeId }, isDefault: true },
+            { isDefault: false }
+        );
+    }
     target.isDefault = true;
-    await target.save();
+    await (opts ? target.save(opts) : target.save());
     return target;
-};
+}, { label: 'resume.setDefault' });
 
 /** Delete a resume, auto-promote newest remaining default if needed, and clean up Cloudinary asset. */
 const deleteResume = async (resumeId, userId) => {

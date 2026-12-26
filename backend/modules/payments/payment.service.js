@@ -19,6 +19,7 @@ const { escapeRegex } = require('../../shared/utils/escapeRegex');
 const { generateUniqueCollegeCode } = require('../../shared/utils/collegeCode');
 const { sendCollegeAdminWelcomeEmail } = require('../../utils/emailService');
 const { breakers } = require('../../shared/utils/circuitBreaker');
+const { withTransaction, sessionOpts } = require('../../shared/utils/withTransaction');
 const logger = require('../../config/logger');
 
 // Platform fee: ₹50,000/year (Razorpay amount is in paise, 1 INR = 100 paise)
@@ -356,28 +357,53 @@ const provisionCollegeForOrder = async ({
 
     let college;
     try {
-        college = await College.create({
-            name: collegeData.collegeName.trim(),
-            collegeCode,
-            rollNumberPattern: collegeData.rollNumberPattern,
-            exampleFormat: collegeData.exampleFormat,
-            patternDescription: collegeData.patternDescription || '',
-            registrantEmail: normalizedEmail,
-            isActive: true,
-            feesPaid: true,
-            feePaidUntil,
-            subscriptionStatus: 'Active',
-            subscriptionExpiry: feePaidUntil,
-            subscriptionHistory: [{
-                plan: 'Standard',
-                amount: PLATFORM_FEE_INR,
-                status: 'Paid',
-                paymentDate: new Date(),
-                notes: `Razorpay payment ${paymentId}`,
-            }],
-            razorpayOrderId: orderId,
-            razorpayPaymentId: paymentId,
-        });
+        college = await withTransaction(async (session) => {
+            const opts = sessionOpts(session);
+            const collegeDoc = {
+                name: collegeData.collegeName.trim(),
+                collegeCode,
+                rollNumberPattern: collegeData.rollNumberPattern,
+                exampleFormat: collegeData.exampleFormat,
+                patternDescription: collegeData.patternDescription || '',
+                registrantEmail: normalizedEmail,
+                isActive: true,
+                feesPaid: true,
+                feePaidUntil,
+                subscriptionStatus: 'Active',
+                subscriptionExpiry: feePaidUntil,
+                subscriptionHistory: [{
+                    plan: 'Standard',
+                    amount: PLATFORM_FEE_INR,
+                    status: 'Paid',
+                    paymentDate: new Date(),
+                    notes: `Razorpay payment ${paymentId}`,
+                }],
+                razorpayOrderId: orderId,
+                razorpayPaymentId: paymentId,
+            };
+
+            const created = opts
+                ? (await College.create([collegeDoc], opts))[0]
+                : await College.create(collegeDoc);
+
+            if (orderRecord) {
+                const orderUpdate = {
+                    $set: {
+                        status: 'paid',
+                        paymentId,
+                        collegeId: created._id,
+                        processedAt: new Date(),
+                        failureReason: '',
+                    },
+                };
+                if (opts) {
+                    await PaymentOrder.updateOne({ _id: orderRecord._id }, orderUpdate, opts);
+                } else {
+                    await PaymentOrder.updateOne({ _id: orderRecord._id }, orderUpdate);
+                }
+            }
+            return created;
+        }, { label: 'payment.provisionCollege' });
     } catch (err) {
         if (err?.code === 11000) {
             const raced = await College.findOne({ razorpayOrderId: orderId });
