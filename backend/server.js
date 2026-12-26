@@ -231,6 +231,14 @@ const { createMetricsLimiter } = require('./shared/middleware/rateLimiter');
 const metricsLimiter = createMetricsLimiter();
 app.get('/metrics', metricsLimiter, metricsAuthGuard, metricsHandler);
 
+// ── Admin-only BullMQ Dashboard (Bull Board) ─────────────────────────────────
+try {
+    const { mountBullBoard } = require('./shared/jobs/bullBoard');
+    mountBullBoard(app, '/admin/queues');
+} catch (e) {
+    log.warn('⚠️ Bull Board modules not available; /admin/queues disabled.');
+}
+
 // ── Swagger API Documentation ────────────────────────────────────────────────
 try {
     const { swaggerUi, specs } = require('./config/swagger');

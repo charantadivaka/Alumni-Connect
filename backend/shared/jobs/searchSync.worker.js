@@ -10,6 +10,7 @@ const {
     executeRemoveFromElasticsearch,
 } = require('../services/searchSync');
 const { recordBullmqJob } = require('../../config/metrics');
+const { isJobExhausted, moveToDeadLetter } = require('./dlq.queue');
 const logger = require('../../config/logger');
 
 let searchSyncWorker = null;
@@ -70,6 +71,9 @@ if (liveClient && !liveClient.isDummy) {
                 attemptsMade: job?.attemptsMade,
                 error: err.message,
             });
+            if (isJobExhausted(job)) {
+                moveToDeadLetter('SearchSyncQueue', job, err).catch(() => {});
+            }
         });
 
         logger.info('BullMQ SearchSyncWorker initialized', { queue: 'SearchSyncQueue' });

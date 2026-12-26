@@ -18,6 +18,7 @@ const { compileSafePattern } = require('../../shared/utils/safeRegex');
 const { escapeRegex } = require('../../shared/utils/escapeRegex');
 const { generateUniqueCollegeCode } = require('../../shared/utils/collegeCode');
 const { sendCollegeAdminWelcomeEmail } = require('../../utils/emailService');
+const { breakers } = require('../../shared/utils/circuitBreaker');
 const logger = require('../../config/logger');
 
 // Platform fee: ₹50,000/year (Razorpay amount is in paise, 1 INR = 100 paise)
@@ -98,7 +99,10 @@ const createOrder = async (data) => {
         },
     };
 
-    const order = await razorpay.orders.create(options);
+    const order = await breakers.razorpay.execute(
+        () => razorpay.orders.create(options),
+        { label: 'razorpay.orders.create' }
+    );
 
     await PaymentOrder.create({
         orderId: order.id,
@@ -442,7 +446,10 @@ const verifyPaymentAndRegister = async (data) => {
     let paymentCurrency = null;
     let paymentStatus = null;
     if (typeof razorpay?.payments?.fetch === 'function') {
-        const fetched = await razorpay.payments.fetch(razorpay_payment_id);
+        const fetched = await breakers.razorpay.execute(
+            () => razorpay.payments.fetch(razorpay_payment_id),
+            { label: 'razorpay.payments.fetch' }
+        );
         if (!fetched || fetched.order_id !== razorpay_order_id) {
             throw Object.assign(new Error('Payment does not match the specified order.'), { statusCode: 400 });
         }

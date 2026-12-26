@@ -10,6 +10,7 @@ const Resume = require('../../models/Resume');
 const { cloudinary: cloudinaryConfig, server: serverConfig } = require('../../shared/config');
 const { BadRequestError, ForbiddenError, NotFoundError } = require('../../shared/utils/AppError');
 const { RESUME_MIMES, validateBase64File } = require('../../shared/utils/fileValidation');
+const { breakers } = require('../../shared/utils/circuitBreaker');
 const logger = require('../../config/logger');
 
 const MAX_RESUME_BYTES = Math.floor(3.5 * 1024 * 1024); // ~3.5MB decoded (~4.7MB base64)
@@ -125,11 +126,14 @@ const uploadResume = async (data, studentUser) => {
 
         if (cloudinaryConfig.isConfigured) {
             const cloudinary = require('../../config/cloudinary');
-            const result = await cloudinary.uploader.upload(fileData, {
-                folder: getResumeFolder(studentUser._id),
-                resource_type: 'auto',
-                allowed_formats: ALLOWED_RESUME_FORMATS,
-            });
+            const result = await breakers.cloudinary.execute(
+                () => cloudinary.uploader.upload(fileData, {
+                    folder: getResumeFolder(studentUser._id),
+                    resource_type: 'auto',
+                    allowed_formats: ALLOWED_RESUME_FORMATS,
+                }),
+                { label: 'cloudinary.uploader.upload' }
+            );
             finalFileData = result.secure_url;
             finalPublicId = result.public_id || '';
         }
@@ -198,27 +202,32 @@ const destroyCloudinaryResumeAsset = async (resume) => {
         const parsed = extractCloudinaryPath(resume.fileData);
         const storedId = resume.cloudinaryPublicId || '';
 
+        const destroyAsset = (publicId, resourceType) => breakers.cloudinary.execute(
+            () => cloudinary.uploader.destroy(publicId, { resource_type: resourceType }),
+            { label: 'cloudinary.uploader.destroy' }
+        );
+
         if (storedId) {
-            const res = await cloudinary.uploader.destroy(storedId, { resource_type: 'raw' });
+            const res = await destroyAsset(storedId, 'raw');
             if (res?.result === 'not found') {
                 if (parsed?.isRaw && parsed.withExt && parsed.withExt !== storedId) {
-                    const rawWithExtRes = await cloudinary.uploader.destroy(parsed.withExt, { resource_type: 'raw' });
+                    const rawWithExtRes = await destroyAsset(parsed.withExt, 'raw');
                     if (rawWithExtRes?.result !== 'not found') return;
                 }
-                await cloudinary.uploader.destroy(storedId.replace(/\.[^/.]+$/, ''), { resource_type: 'image' });
+                await destroyAsset(storedId.replace(/\.[^/.]+$/, ''), 'image');
             }
             return;
         }
 
         if (parsed?.isRaw && parsed.withExt) {
-            const res = await cloudinary.uploader.destroy(parsed.withExt, { resource_type: 'raw' });
+            const res = await destroyAsset(parsed.withExt, 'raw');
             if (res?.result === 'not found' && parsed.withoutExt) {
-                await cloudinary.uploader.destroy(parsed.withoutExt, { resource_type: 'image' });
+                await destroyAsset(parsed.withoutExt, 'image');
             }
         } else if (parsed?.withoutExt) {
-            const res = await cloudinary.uploader.destroy(parsed.withoutExt, { resource_type: 'image' });
+            const res = await destroyAsset(parsed.withoutExt, 'image');
             if (res?.result === 'not found' && parsed.withExt) {
-                await cloudinary.uploader.destroy(parsed.withExt, { resource_type: 'raw' });
+                await destroyAsset(parsed.withExt, 'raw');
             }
         }
     } catch (err) {

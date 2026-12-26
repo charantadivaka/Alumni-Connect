@@ -82,6 +82,13 @@ const auditLogFailuresTotal = new client.Counter({
     registers: [register],
 });
 
+const circuitBreakerState = new client.Gauge({
+    name: 'circuit_breaker_state',
+    help: 'Outbound dependency circuit breaker state (0=closed, 1=half_open, 2=open)',
+    labelNames: ['dependency'],
+    registers: [register],
+});
+
 const normalizeRouteLabel = (req, res) => {
     if (req.route?.path) {
         return `${req.baseUrl || ''}${req.route.path}`;
@@ -148,6 +155,7 @@ const setBullmqQueueDepth = (queue, counts = {}) => {
 const getRegisteredBullmqQueues = () => ({
     EmailQueue: globalThis[Symbol.for('alumni.emailQueue')] || null,
     SearchSyncQueue: globalThis[Symbol.for('alumni.searchSyncQueue')] || null,
+    DeadLetterQueue: globalThis[Symbol.for('alumni.deadLetterQueue')] || null,
 });
 
 const withTimeout = (promise, ms) => {
@@ -203,6 +211,8 @@ const recordBullmqJob = (queue, jobName, status, durationSec = 0) => {
 };
 const recordEsFallback = (operation) => elasticsearchFallbackTotal.inc({ operation });
 const recordAuditLogFailure = () => auditLogFailuresTotal.inc();
+const setCircuitBreakerState = (dependency, stateValue) =>
+    circuitBreakerState.set({ dependency }, Number.isFinite(stateValue) ? stateValue : 0);
 
 module.exports = {
     register,
@@ -219,4 +229,5 @@ module.exports = {
     refreshBullmqQueueMetrics,
     recordEsFallback,
     recordAuditLogFailure,
+    setCircuitBreakerState,
 };

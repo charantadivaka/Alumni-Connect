@@ -2,7 +2,11 @@ const nodemailer = require('nodemailer');
 
 const emailQueueModule = require('../shared/jobs/email.queue');
 const { email: emailConfig, server: serverConfig } = require('../shared/config');
+const { breakers } = require('../shared/utils/circuitBreaker');
 const logger = require('../config/logger');
+
+const sendMailWithResilience = (transporter, mailOptions, label = 'smtp.sendMail') =>
+    breakers.smtp.execute(() => transporter.sendMail(mailOptions), { label });
 
 const escapeHtml = (value) => String(value ?? '')
     .replace(/&/g, '&amp;')
@@ -121,12 +125,12 @@ const _sendOtpEmail = async (toEmail, otp, name = 'there') => {
 </body>
 </html>`;
 
-    const info = await transporter.sendMail({
+    const info = await sendMailWithResilience(transporter, {
         from:    emailConfig.from,
         to:      toEmail,
         subject: 'Your AlumniConnect Verification Code',
         html,
-    });
+    }, 'smtp.sendOtpEmail');
 
     if (transporter._isEthereal && !serverConfig.isProduction) {
         // In development, log the preview URL so the developer can view the email (without logging raw OTP)
@@ -203,12 +207,12 @@ const _sendPasswordResetEmail = async (toEmail, resetLink, name = 'there') => {
 </body>
 </html>`;
 
-    const info = await transporter.sendMail({
+    const info = await sendMailWithResilience(transporter, {
         from:    emailConfig.from,
         to:      toEmail,
         subject: 'Reset Your AlumniConnect Password',
         html,
-    });
+    }, 'smtp.sendPasswordResetEmail');
 
     if (transporter._isEthereal && !serverConfig.isProduction) {
         logger.info('[Dev] Reset email preview', {
@@ -299,12 +303,12 @@ const _sendCollegeAdminWelcomeEmail = async (toEmail, collegeName, collegeCode, 
 </body>
 </html>`;
 
-    const info = await transporter.sendMail({
+    const info = await sendMailWithResilience(transporter, {
         from:    emailConfig.from,
         to:      toEmail,
         subject: `Your AlumniConnect College ID — ${collegeName}`,
         html,
-    });
+    }, 'smtp.sendCollegeAdminWelcomeEmail');
 
     if (transporter._isEthereal && !serverConfig.isProduction) {
         logger.info('[Dev] College admin welcome email preview', {
@@ -324,7 +328,7 @@ const _sendCollegeAdminWelcomeEmail = async (toEmail, collegeName, collegeCode, 
 const _sendMentorshipAcceptedEmail = async (studentEmail, studentName, alumniName, topic) => {
     if (!emailConfig.isConfigured) return; // only fire if SMTP is configured
     const transporter = await createTransporter();
-    await transporter.sendMail({
+    await sendMailWithResilience(transporter, {
         from:    emailConfig.from,
         to:      studentEmail,
         subject: `Your mentorship session with ${alumniName} is confirmed!`,
@@ -332,7 +336,7 @@ const _sendMentorshipAcceptedEmail = async (studentEmail, studentName, alumniNam
                <p><strong>${escapeHtml(alumniName)}</strong> has accepted your mentorship request for <em>"${escapeHtml(topic)}"</em>.</p>
                <p>Log in to AlumniConnect to view session details and connect.</p>
                <p>Best,<br/>The AlumniConnect Team</p>`,
-    });
+    }, 'smtp.sendMentorshipAcceptedEmail');
 };
 
 /**
@@ -342,7 +346,7 @@ const _sendMentorshipAcceptedEmail = async (studentEmail, studentName, alumniNam
 const _sendJobApplicationEmail = async (alumniEmail, alumniName, studentName, jobTitle) => {
     if (!emailConfig.isConfigured) return; // only fire if SMTP is configured
     const transporter = await createTransporter();
-    await transporter.sendMail({
+    await sendMailWithResilience(transporter, {
         from:    emailConfig.from,
         to:      alumniEmail,
         subject: `New application for "${jobTitle}"`,
@@ -350,7 +354,7 @@ const _sendJobApplicationEmail = async (alumniEmail, alumniName, studentName, jo
                <p><strong>${escapeHtml(studentName)}</strong> has applied for your job posting: <em>"${escapeHtml(jobTitle)}"</em>.</p>
                <p>Log in to AlumniConnect to review their application.</p>
                <p>Best,<br/>The AlumniConnect Team</p>`,
-    });
+    }, 'smtp.sendJobApplicationEmail');
 };
 
 // ── Wrapper Enqueuer Functions ──────────────────────────────────────────────

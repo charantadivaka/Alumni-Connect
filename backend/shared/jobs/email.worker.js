@@ -4,6 +4,7 @@ const { Worker } = require('bullmq');
 const redisModule = require('../../config/redis');
 const emailService = require('../../utils/emailService');
 const { recordBullmqJob } = require('../../config/metrics');
+const { isJobExhausted, moveToDeadLetter } = require('./dlq.queue');
 const logger = require('../../config/logger');
 
 const readRedisClient = () =>
@@ -72,8 +73,12 @@ if (liveClient && !liveClient.isDummy) {
             logger.error('[BullMQ] Email job failed', {
                 queue: 'EmailQueue',
                 jobId: job?.id,
+                attemptsMade: job?.attemptsMade,
                 error: err.message,
             });
+            if (isJobExhausted(job)) {
+                moveToDeadLetter('EmailQueue', job, err).catch(() => {});
+            }
         });
 
         logger.info('BullMQ EmailWorker initialized', { queue: 'EmailQueue' });

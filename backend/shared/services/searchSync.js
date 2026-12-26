@@ -1,6 +1,7 @@
 'use strict';
 
 const { getEsClient } = require('../../config/elasticsearch');
+const { breakers } = require('../utils/circuitBreaker');
 const logger = require('../../config/logger');
 const searchSyncQueueModule = require('../jobs/searchSync.queue');
 
@@ -20,11 +21,14 @@ const executeSyncToElasticsearch = async (index, id, body, { strict = false } = 
     }
 
     try {
-        await esClient.index({
-            index,
-            id: id.toString(),
-            document: body,
-        });
+        await breakers.elasticsearch.execute(
+            () => esClient.index({
+                index,
+                id: id.toString(),
+                document: body,
+            }),
+            { label: 'elasticsearch.index' }
+        );
         return true;
     } catch (err) {
         if (strict) throw err;
@@ -51,10 +55,13 @@ const executeRemoveFromElasticsearch = async (index, id, { strict = false } = {}
     }
 
     try {
-        await esClient.delete({
-            index,
-            id: id.toString(),
-        });
+        await breakers.elasticsearch.execute(
+            () => esClient.delete({
+                index,
+                id: id.toString(),
+            }),
+            { label: 'elasticsearch.delete' }
+        );
         return true;
     } catch (err) {
         if (err.meta?.statusCode === 404) {

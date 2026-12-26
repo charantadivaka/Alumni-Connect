@@ -21,6 +21,8 @@
     "kill-port": "node -e \"const cp=require('child_process');try{if(process.platform==='win32'){cp.execSync('powershell -Command \\\"Get-NetTCPConnection -LocalPort 5000 -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess | Sort-Object -Unique | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }\\\"');}else{cp.execSync('fuser -k 5000/tcp || true');}}catch{};console.log('Port 5000 cleared');\""
   },
   "dependencies": {
+    "@bull-board/api": "^9.15.1",
+    "@bull-board/express": "^9.15.1",
     "@elastic/elasticsearch": "^8.19.2",
     "@opentelemetry/auto-instrumentations-node": "^0.81.2",
     "@opentelemetry/exporter-trace-otlp-http": "^0.223.3",
