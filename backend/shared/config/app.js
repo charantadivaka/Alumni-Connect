@@ -70,6 +70,7 @@ const envSchema = z.object({
     TRUST_PROXY_HOPS: optionalNonNegativeInt('TRUST_PROXY_HOPS', 1),
     RUN_EMBEDDED_WORKERS: z.string().optional(),
     MONGO_URI: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+    SLOW_QUERY_THRESHOLD_MS: optionalPositiveInt('SLOW_QUERY_THRESHOLD_MS', 200),
     JWT_SECRET: z.preprocess(emptyToUndefined, z.string().optional()),
     JWT_ACCESS_EXPIRES_IN: z.preprocess(emptyToUndefined, z.string().optional()),
     REDIS_URL: optionalRedisUrl,
@@ -231,6 +232,7 @@ const config = {
     // ── Database ─────────────────────────────────────────────────────────────────
     database: {
         uri: process.env.MONGO_URI || 'mongodb://localhost:27017/alumni-network',
+        slowQueryThresholdMs: parseInt(process.env.SLOW_QUERY_THRESHOLD_MS, 10) || 200,
     },
 
     // ── JWT ───────────────────────────────────────────────────────────────────────

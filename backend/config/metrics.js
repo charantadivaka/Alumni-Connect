@@ -60,6 +60,15 @@ const bullmqJobDurationSeconds = new client.Histogram({
     registers: [register],
 });
 
+const bullmqQueueJobs = new client.Gauge({
+    name: 'bullmq_queue_jobs',
+    help: 'Current number of BullMQ jobs per queue and state',
+    labelNames: ['queue', 'state'],
+    registers: [register],
+});
+
+const BULLMQ_TRACKED_STATES = ['waiting', 'active', 'failed', 'delayed'];
+
 const elasticsearchFallbackTotal = new client.Counter({
     name: 'elasticsearch_fallback_total',
     help: 'Count of Elasticsearch query errors falling back to MongoDB',
@@ -129,8 +138,53 @@ const metricsAuthGuard = (req, res, next) => {
     });
 };
 
+const setBullmqQueueDepth = (queue, counts = {}) => {
+    for (const state of BULLMQ_TRACKED_STATES) {
+        const value = Number(counts[state]);
+        bullmqQueueJobs.set({ queue, state }, Number.isFinite(value) ? value : 0);
+    }
+};
+
+const getRegisteredBullmqQueues = () => ({
+    EmailQueue: globalThis[Symbol.for('alumni.emailQueue')] || null,
+    SearchSyncQueue: globalThis[Symbol.for('alumni.searchSyncQueue')] || null,
+});
+
+const withTimeout = (promise, ms) => {
+    let timer;
+    const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('timeout')), ms);
+        if (timer.unref) timer.unref();
+    });
+    return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+};
+
+/**
+ * Refresh BullMQ queue-depth gauges safely (never throws or blocks /metrics if Redis is slow).
+ */
+const refreshBullmqQueueMetrics = async (queues = getRegisteredBullmqQueues(), timeoutMs = 1500) => {
+    const snapshots = {};
+    await Promise.all(
+        Object.entries(queues).map(async ([name, queue]) => {
+            if (!queue || typeof queue.getJobCounts !== 'function') return;
+            try {
+                const counts = await withTimeout(
+                    queue.getJobCounts(...BULLMQ_TRACKED_STATES),
+                    timeoutMs
+                );
+                setBullmqQueueDepth(name, counts);
+                snapshots[name] = counts;
+            } catch (_) {
+                // Keep previous gauge values if Redis temporarily blips
+            }
+        })
+    );
+    return snapshots;
+};
+
 const metricsHandler = async (req, res, next) => {
     try {
+        await refreshBullmqQueueMetrics();
         res.set('Content-Type', register.contentType);
         res.end(await register.metrics());
     } catch (err) {
@@ -161,6 +215,8 @@ module.exports = {
     decSocketConnections,
     recordSocketEvent,
     recordBullmqJob,
+    setBullmqQueueDepth,
+    refreshBullmqQueueMetrics,
     recordEsFallback,
     recordAuditLogFailure,
 };

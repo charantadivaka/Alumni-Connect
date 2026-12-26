@@ -25,13 +25,30 @@ let logger;
 try { logger = require('./config/logger'); } catch (_) { logger = console; }
 
 const WORKER_READY_FILE = path.join(os.tmpdir(), 'worker.ready');
+const HEARTBEAT_INTERVAL_MS = 30 * 1000;
+const startedAtIso = new Date().toISOString();
+
+const writeWorkerHeartbeat = () => {
+    try {
+        fs.writeFileSync(
+            WORKER_READY_FILE,
+            JSON.stringify({
+                pid: process.pid,
+                startedAt: startedAtIso,
+                updatedAt: new Date().toISOString(),
+            })
+        );
+    } catch (_) { /* ignore */ }
+};
 
 // Connect to Redis and Elasticsearch first
 const redisModule = require('./config/redis');
 const { initElasticsearch } = require('./config/elasticsearch');
+const { refreshBullmqQueueMetrics } = require('./config/metrics');
 
 let emailWorkerModule = null;
 let searchSyncWorkerModule = null;
+let heartbeatTimer = null;
 
 const bootstrap = async () => {
     try {
@@ -58,9 +75,23 @@ const bootstrap = async () => {
     emailWorkerModule = require('./shared/jobs/email.worker');
     searchSyncWorkerModule = require('./shared/jobs/searchSync.worker');
 
-    try {
-        fs.writeFileSync(WORKER_READY_FILE, String(process.pid));
-    } catch (_) { /* ignore */ }
+    writeWorkerHeartbeat();
+    heartbeatTimer = setInterval(async () => {
+        writeWorkerHeartbeat();
+        const snapshots = await refreshBullmqQueueMetrics();
+        for (const [queueName, counts] of Object.entries(snapshots)) {
+            if ((counts.failed || 0) > 0 || (counts.waiting || 0) > 100) {
+                logger.warn('[Worker] BullMQ queue depth alert', {
+                    queue: queueName,
+                    waiting: counts.waiting || 0,
+                    active: counts.active || 0,
+                    failed: counts.failed || 0,
+                    delayed: counts.delayed || 0,
+                });
+            }
+        }
+    }, HEARTBEAT_INTERVAL_MS);
+    if (heartbeatTimer.unref) heartbeatTimer.unref();
 
     logger.info('Background worker process started', { pid: process.pid });
 };
@@ -76,6 +107,10 @@ bootstrap().catch((err) => {
 // before exiting, so in-flight jobs are never silently dropped.
 const shutdown = async (signal) => {
     logger.info(`[Worker] ${signal} received — draining in-flight jobs...`);
+    if (heartbeatTimer) {
+        clearInterval(heartbeatTimer);
+        heartbeatTimer = null;
+    }
     try { fs.unlinkSync(WORKER_READY_FILE); } catch (_) { /* ignore */ }
     await Promise.all([
         emailWorkerModule?.emailWorker ? emailWorkerModule.emailWorker.close() : Promise.resolve(),

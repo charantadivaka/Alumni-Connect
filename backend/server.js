@@ -158,6 +158,29 @@ app.get('/api/health', (req, res) => {
         timestamp: new Date().toISOString(),
     });
 });
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const WORKER_READY_FILE = path.join(os.tmpdir(), 'worker.ready');
+const WORKER_HEARTBEAT_STALE_MS = 2 * 60 * 1000;
+
+const checkWorkerStatus = () => {
+    if (embeddedEmailWorker || embeddedSearchSyncWorker) return 'embedded';
+    try {
+        const raw = fs.readFileSync(WORKER_READY_FILE, 'utf8');
+        const parsed = JSON.parse(raw);
+        const updatedMs = parsed?.updatedAt ? new Date(parsed.updatedAt).getTime() : NaN;
+        if (Number.isFinite(updatedMs) && (Date.now() - updatedMs) <= WORKER_HEARTBEAT_STALE_MS) {
+            return 'connected';
+        }
+        return 'stale';
+    } catch (_) {
+        // Standalone worker containers do not share /tmp with the API container
+        return 'external';
+    }
+};
+
 app.get('/api/health/ready', async (req, res) => {
     const dbReady = mongoose.connection.readyState === 1;
     const { getRedisClient } = require('./config/redis');
@@ -171,12 +194,32 @@ app.get('/api/health/ready', async (req, res) => {
             redisStatus = 'error';
         }
     }
+
+    let esStatus = 'disabled';
+    if (config.elasticsearch?.node) {
+        const { getEsClient } = require('./config/elasticsearch');
+        const esClient = getEsClient();
+        if (!esClient) {
+            esStatus = 'degraded';
+        } else {
+            try {
+                await esClient.ping({}, { requestTimeout: 1000 });
+                esStatus = 'connected';
+            } catch {
+                esStatus = 'degraded';
+            }
+        }
+    }
+
+    const workerStatus = checkWorkerStatus();
     const statusCode = dbReady ? 200 : 503;
     return res.status(statusCode).json({
         status: dbReady ? 'ready' : 'not_ready',
         dependencies: {
             mongodb: dbReady ? 'connected' : 'disconnected',
             redis: redisStatus,
+            elasticsearch: esStatus,
+            worker: workerStatus,
         },
         timestamp: new Date().toISOString(),
     });
