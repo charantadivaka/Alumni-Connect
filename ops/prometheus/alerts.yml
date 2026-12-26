@@ -1,0 +1,74 @@
+groups:
+  - name: alumniconnect.rules
+    rules:
+      - alert: BackendDown
+        expr: up{job="alumniconnect-backend"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "AlumniConnect backend scrape target is down"
+          description: "Prometheus cannot scrape backend:5000/metrics for more than 1 minute."
+
+      - alert: HighErrorRate
+        expr: |
+          (
+            sum(rate(http_requests_total{status_code=~"5.."}[5m]))
+            /
+            clamp_min(sum(rate(http_requests_total[5m])), 0.001)
+          ) > 0.05
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "HTTP 5xx error rate above 5%"
+          description: "More than 5% of backend HTTP requests returned 5xx over the last 5 minutes."
+
+      - alert: HighRequestLatencyP95
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum(rate(http_request_duration_seconds_bucket[5m])) by (le)
+          ) > 0.5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "API p95 latency above 500ms"
+          description: "95th percentile HTTP request duration has exceeded 500ms for 5 minutes."
+
+      - alert: BullmqFailuresDetected
+        expr: increase(bullmq_jobs_total{status="failed"}[10m]) > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "BullMQ job failures detected"
+          description: "One or more BullMQ jobs failed in the last 10 minutes ({{ $labels.queue }} / {{ $labels.job_name }})."
+
+      - alert: BullmqBacklogHigh
+        expr: bullmq_queue_jobs{state="waiting"} > 100
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "BullMQ waiting backlog exceeds 100"
+          description: "Queue {{ $labels.queue }} has had more than 100 waiting jobs for 5 minutes."
+
+      - alert: ElasticsearchFallbackSpike
+        expr: increase(elasticsearch_fallback_total[10m]) > 5
+        for: 2m
+        labels:
+          severity: info
+        annotations:
+          summary: "Elasticsearch fallbacks spiking"
+          description: "Backend fell back from Elasticsearch to MongoDB more than 5 times in 10 minutes ({{ $labels.operation }})."
+
+      - alert: AuditLogWriteFailures
+        expr: increase(audit_log_failures_total[5m]) > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "AuditLog persistence failures detected"
+          description: "One or more AuditLog writes failed in the last 5 minutes. Investigate MongoDB health immediately."
