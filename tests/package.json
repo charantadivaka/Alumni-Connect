@@ -5,9 +5,11 @@
   "private": true,
   "scripts": {
     "test": "jest --forceExit",
+    "test:e2e": "playwright test",
     "test:watch": "jest --watch"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "jest": "^29.7.0"
   }
 }

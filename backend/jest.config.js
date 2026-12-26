@@ -18,6 +18,10 @@ module.exports = {
       functions: 58,
       lines: 68,
     },
+    './config/redis.js': { lines: 75 },
+    './config/elasticsearch.js': { lines: 75 },
+    './config/db.js': { lines: 75 },
+    './middleware/errorMiddleware.js': { lines: 80 },
   },
   projects: [
     {
