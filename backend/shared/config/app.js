@@ -165,24 +165,38 @@ if (!config.admin.passwordHash) {
     );
 }
 
+const emitConfigLog = (level, message) => {
+    // logger.js imports shared/config, so write directly to stderr to avoid circular dependency
+    if (config.server.isProduction) {
+        process.stderr.write(`${JSON.stringify({
+            level,
+            service: 'alumni-network-backend',
+            timestamp: new Date().toISOString(),
+            message,
+        })}\n`);
+    } else {
+        process.stderr.write(`${level.toUpperCase()}: ${message}\n`);
+    }
+};
+
 const isWorkerEntrypoint =
     Boolean(require.main?.filename && path.basename(require.main.filename) === 'worker.js');
 
 if (errors.length > 0) {
     if (config.server.isProduction && !isWorkerEntrypoint) {
         // In production web server, crash immediately — running with insecure config is unacceptable
-        errors.forEach(e => console.error(`❌ [Config] FATAL: ${e}`));
+        errors.forEach(e => emitConfigLog('error', `[Config] FATAL: ${e}`));
         process.exit(1);
     } else {
         // In development (or standalone worker processes), warn loudly without blocking startup
-        console.warn('\n⚠️  [Config] Security warnings (would be FATAL in production):');
-        errors.forEach(e => console.warn(`   • ${e}`));
-        console.warn('⚠️  DO NOT deploy with these warnings active.\n');
+        emitConfigLog('warn', '[Config] Security warnings (would be FATAL in production):');
+        errors.forEach(e => emitConfigLog('warn', `[Config] • ${e}`));
+        emitConfigLog('warn', '[Config] DO NOT deploy with these warnings active.');
     }
 }
 
 if (!config.database.uri) {
-    console.warn('⚠️  [Config] MONGO_URI is not set — database connection will fail.');
+    emitConfigLog('warn', '[Config] MONGO_URI is not set — database connection will fail.');
 }
 
 config.buildAllowedOrigins = buildAllowedOrigins;

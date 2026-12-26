@@ -72,7 +72,7 @@ if (liveClient && !liveClient.isDummy) {
             });
         });
 
-        console.log('🔍 BullMQ SearchSyncWorker initialized');
+        logger.info('BullMQ SearchSyncWorker initialized', { queue: 'SearchSyncQueue' });
     };
 
     if (liveClient.status === 'ready') {

@@ -2,6 +2,7 @@
 
 const { Client } = require('@elastic/elasticsearch');
 const { elasticsearch: esConfig, server: serverConfig } = require('../shared/config');
+const logger = require('./logger');
 
 const ELASTICSEARCH_NODE = esConfig.node || 'http://localhost:9200';
 
@@ -47,7 +48,7 @@ const ensureIndex = async (client, index, mapping) => {
             index,
             body: { mappings: mapping },
         });
-        console.log(`✅ Created "${index}" index in Elasticsearch`);
+        logger.info('Created Elasticsearch index', { index });
     } else {
         // Safely apply additive field mappings on existing indices
         try {
@@ -56,7 +57,7 @@ const ensureIndex = async (client, index, mapping) => {
                 properties: mapping.properties,
             });
         } catch (err) {
-            console.warn(`⚠️ Could not update "${index}" ES mapping:`, err.message);
+            logger.warn('Could not update Elasticsearch index mapping', { index, error: err.message });
         }
     }
 };
@@ -67,7 +68,7 @@ const ensureIndex = async (client, index, mapping) => {
 const initElasticsearch = async () => {
     // Skip whenever ELASTICSEARCH_NODE is unset (in dev or split-cloud production)
     if (!esConfig.node) {
-        console.log('📦 Elasticsearch not configured. Search sync is disabled.');
+        logger.info('Elasticsearch not configured; search sync is disabled');
         esClient = null;
         isConnected = false;
         return;
@@ -92,9 +93,9 @@ const initElasticsearch = async () => {
         isConnected = true;
     } catch (error) {
         if (!esConfig.node && !serverConfig.isProduction) {
-            console.log('📦 Elasticsearch not configured. Search sync is disabled for development.');
+            logger.info('Elasticsearch not configured; search sync is disabled for development');
         } else {
-            console.error('⚠️ Elasticsearch initialization failed. Is it running?', error.message);
+            logger.error('Elasticsearch initialization failed', { error: error.message });
         }
         esClient = null;
         isConnected = false;

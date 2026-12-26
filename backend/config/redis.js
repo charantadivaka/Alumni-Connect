@@ -1,5 +1,6 @@
 let redisClient = null;
 const { redis: redisConfig, server: serverConfig } = require('../shared/config');
+const logger = require('./logger');
 
 const createDummyClient = () => {
     return {
@@ -25,7 +26,7 @@ try {
     
     // If no REDIS_URL is provided in development, silently bypass to avoid ECONNREFUSED spam
     if (!redisConfig.url && !isProduction) {
-        console.log('📦 Redis not configured. Caching is disabled for development.');
+        logger.info('Redis not configured; caching disabled for development');
         redisClient = createDummyClient();
     } else {
         let connectionAttempts = 0;
@@ -35,7 +36,7 @@ try {
         const fallbackToDummy = () => {
             if (fallbackTriggered) return;
             fallbackTriggered = true;
-            console.warn('⚠️ Redis connection failed. Caching will be bypassed.');
+            logger.warn('Redis connection failed; caching will be bypassed');
             if (redisClient && typeof redisClient.disconnect === 'function') {
                 try { redisClient.disconnect(); } catch (_) {}
             }
@@ -57,16 +58,19 @@ try {
 
         redisClient.on('error', (err) => {
             if (!fallbackTriggered) {
-                // Comment out or suppress the repeating error spam
-                // console.error(`Redis error (attempt ${connectionAttempts}/${maxAttempts}):`, err.message);
+                logger.debug('Redis connection error', {
+                    attempt: connectionAttempts,
+                    maxAttempts,
+                    error: err.message,
+                });
             }
         });
         
-        redisClient.on('connect', () => console.log('📦 Redis connected successfully'));
+        redisClient.on('connect', () => logger.info('Redis connected successfully'));
         globalThis[Symbol.for('alumni.redisClient')] = redisClient;
     }
 } catch (e) {
-    console.warn('⚠️ ioredis package not available. Caching bypassed.');
+    logger.warn('ioredis package not available; caching bypassed');
     redisClient = createDummyClient();
 }
 
@@ -95,10 +99,10 @@ const invalidatePattern = async (pattern) => {
         });
         if (count > 0) {
             await pipeline.exec();
-            console.log(`📦 Redis: invalidated ${count} key(s) matching "${pattern}"`);
+            logger.debug('Redis cache invalidated', { count, pattern });
         }
     } catch (err) {
-        console.error('Redis invalidation error:', err.message);
+        logger.error('Redis invalidation error', { pattern, error: err.message });
     }
 };
 

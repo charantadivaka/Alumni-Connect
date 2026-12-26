@@ -2,6 +2,7 @@
 
 const { Queue } = require('bullmq');
 const redisModule = require('../../config/redis');
+const logger = require('../../config/logger');
 
 const readRedisClient = () =>
     (typeof redisModule.getRedisClient === 'function' ? redisModule.getRedisClient() : redisModule.redisClient);
@@ -31,7 +32,7 @@ if (liveClient && !liveClient.isDummy) {
                 },
             });
             globalThis[Symbol.for('alumni.emailQueue')] = emailQueue;
-            console.log('📨 BullMQ EmailQueue initialized');
+            logger.info('BullMQ EmailQueue initialized', { queue: 'EmailQueue' });
         }
     };
 

@@ -27,8 +27,10 @@ try {
     morgan = require('morgan');
     logger = require('./config/logger');
 } catch (e) {
-    console.warn('⚠️ Performance/Logging modules not found. Run npm install.');
+    logger = console;
+    logger.warn('⚠️ Performance/Logging modules not found. Run npm install.');
 }
+const log = logger || console;
 
 // ── Controllers that need the io instance ────────────────────────────────────
 // Removed controllers as they no longer need io injection
@@ -206,9 +208,9 @@ try {
         swaggerUi.serve,
         swaggerUi.setup(specs)
     );
-    console.log('📄 Swagger docs available at /api-docs');
+    log.info('📄 Swagger docs available at /api-docs');
 } catch (e) {
-    console.warn('⚠️ Swagger modules not found. Run npm install.');
+    log.warn('⚠️ Swagger modules not found. Run npm install.');
 }
 
 // ── 404 ────────────────────────────────────────────────────────────────────────
@@ -221,21 +223,17 @@ app.use(errorHandler);
 
 // ── Startup Warnings ─────────────────────────────────────────────────────────
 if (!config.cloudinary.isConfigured) {
-    console.warn('⚠️  [WARNING] CLOUDINARY_CLOUD_NAME is not set.');
-    console.warn('   Files (profile pics, resumes) will be stored as base64 in MongoDB.');
-    console.warn('   This is NOT suitable for production. Set Cloudinary credentials in .env.');
+    log.warn('CLOUDINARY_CLOUD_NAME is not set — files (profile pics, resumes) will be stored as base64 in MongoDB (not suitable for production).');
 }
 
 if (!config.redis.url && !config.redis.hostConfigured) {
-    console.warn('⚠️  [WARNING] Redis is not configured. OTP store is in-memory (not scalable).');
+    log.warn('Redis is not configured — OTP store is in-memory (not scalable).');
 } else if (config.server.isProduction && !config.workers.runEmbedded) {
-    console.warn('⚠️  [WARNING] Redis is configured with RUN_EMBEDDED_WORKERS=false.');
-    console.warn('   Ensure a dedicated background worker (`node worker.js`) is running,');
-    console.warn('   otherwise BullMQ emails and search sync jobs will remain queued.');
+    log.warn('Redis is configured with RUN_EMBEDDED_WORKERS=false — ensure a dedicated background worker (`node worker.js`) is running.');
 }
 
 if (config.server.isDevelopment) {
-    console.warn('⚠️  [WARNING] Running in development mode.');
+    log.warn('Running in development mode.');
 }
 
 // ── Optional Embedded BullMQ Workers (single-service deploys) ────────────────
@@ -248,7 +246,7 @@ const startEmbeddedWorkers = () => {
         started = true;
         embeddedEmailWorker = require('./shared/jobs/email.worker');
         embeddedSearchSyncWorker = require('./shared/jobs/searchSync.worker');
-        (logger || console).info('[Server] Embedded BullMQ workers started');
+        log.info('[Server] Embedded BullMQ workers started');
     };
     const { getRedisClient } = require('./config/redis');
     const rc = getRedisClient();
@@ -268,11 +266,10 @@ if (require.main === module) {
     if (config.workers.runEmbedded) {
         startEmbeddedWorkers();
     }
-    server.listen(PORT, () => console.log(`🚀 Server: http://localhost:${PORT}`));
+    server.listen(PORT, () => log.info(`🚀 Server listening`, { url: `http://localhost:${PORT}`, port: PORT }));
 }
 
 const shutdown = async (signal) => {
-    const log = logger || console;
     log.info(`[Server] ${signal} received — shutting down gracefully...`);
     const forceTimer = setTimeout(() => {
         log.error('[Server] Forced shutdown after timeout');
@@ -331,7 +328,7 @@ if (require.main === module) {
     process.on('SIGTERM', () => shutdown('SIGTERM'));
     process.on('SIGINT',  () => shutdown('SIGINT'));
     process.on('unhandledRejection', (reason) => {
-        (logger || console).error('[Server] Unhandled rejection', {
+        log.error('[Server] Unhandled rejection', {
             error: reason?.message || String(reason),
         });
     });

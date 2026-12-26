@@ -11,6 +11,7 @@
 
 const Notification = require('../../models/Notification');
 const { invalidatePattern } = require('../../config/redis');
+const logger = require('../../config/logger');
 
 const eventBus = require('../events/eventBus');
 
@@ -41,7 +42,11 @@ const sendNotification = async (userId, type, message, link = '') => {
         return notification;
     } catch (err) {
         // Notification failure must never crash the main request flow
-        console.error('[NotificationService] Failed to create notification:', err.message);
+        logger.error('[NotificationService] Failed to create notification', {
+            userId: userId ? String(userId) : undefined,
+            type,
+            error: err.message,
+        });
     }
 };
 

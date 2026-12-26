@@ -8,6 +8,7 @@
  */
 
 const AuditLog = require('../../models/AuditLog');
+const logger = require('../../config/logger');
 
 const toId = (val) => {
     if (!val) return null;
@@ -50,7 +51,12 @@ const recordAuditLog = async ({
     try {
         return await AuditLog.create(payload);
     } catch (err) {
-        console.error('[AuditLogService] Failed to record audit log:', err.message);
+        logger.error('[AuditLogService] Failed to record audit log', {
+            action,
+            actorId: actor?._id ? String(actor._id) : undefined,
+            collegeId: resolvedCollegeId ? String(resolvedCollegeId) : undefined,
+            error: err.message,
+        });
         return null;
     }
 };

@@ -1,6 +1,7 @@
 const User = require('../models/User');
 const Mentorship = require('../models/Mentorship');
 const Forum = require('../models/Forum');
+const logger = require('../config/logger');
 
 /**
  * Badge definitions.
@@ -29,7 +30,11 @@ const awardBadge = async (userId, badgeType) => {
         );
     } catch (err) {
         // Badge award is non-critical — log but don't crash
-        console.error(`[Badge] Failed to award ${badgeType} to ${userId}:`, err.message);
+        logger.error('[Badge] Failed to award badge', {
+            badgeType,
+            userId: userId ? String(userId) : undefined,
+            error: err.message,
+        });
     }
 };
 
@@ -79,7 +84,11 @@ const checkAndAwardBadges = async (userId, trigger) => {
                 break;
         }
     } catch (err) {
-        console.error(`[Badge] checkAndAwardBadges error (${trigger}):`, err.message);
+        logger.error('[Badge] checkAndAwardBadges error', {
+            trigger,
+            userId: userId ? String(userId) : undefined,
+            error: err.message,
+        });
     }
 };
 

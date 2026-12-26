@@ -1,15 +1,10 @@
 'use strict';
 
 const { getEsClient } = require('../../config/elasticsearch');
+const logger = require('../../config/logger');
 const searchSyncQueueModule = require('../jobs/searchSync.queue');
 
-const getCurrentRequestId = () => {
-    try {
-        return require('../../config/logger').getLogContext?.().requestId;
-    } catch (_) {
-        return undefined;
-    }
-};
+const getCurrentRequestId = () => logger.getLogContext?.().requestId;
 
 /**
  * Execute an Elasticsearch document upsert directly.
@@ -33,7 +28,11 @@ const executeSyncToElasticsearch = async (index, id, body, { strict = false } = 
         return true;
     } catch (err) {
         if (strict) throw err;
-        console.error(`[Elasticsearch] Failed to index ${index} document ${id}:`, err.message);
+        logger.error('[Elasticsearch] Failed to index document', {
+            index,
+            docId: id.toString(),
+            error: err.message,
+        });
         return false;
     }
 };
@@ -62,7 +61,11 @@ const executeRemoveFromElasticsearch = async (index, id, { strict = false } = {}
             return true;
         }
         if (strict) throw err;
-        console.error(`[Elasticsearch] Failed to delete ${index} document ${id}:`, err.message);
+        logger.error('[Elasticsearch] Failed to delete document', {
+            index,
+            docId: id.toString(),
+            error: err.message,
+        });
         return false;
     }
 };
@@ -86,7 +89,11 @@ const syncToElasticsearch = async (index, id, body) => {
             });
             return true;
         } catch (err) {
-            console.warn(`[SearchSyncQueue] Failed to enqueue upsert for ${index}/${docId}, falling back:`, err.message);
+            logger.warn('[SearchSyncQueue] Failed to enqueue upsert, falling back', {
+                index,
+                docId,
+                error: err.message,
+            });
         }
     }
 
@@ -111,7 +118,11 @@ const removeFromElasticsearch = async (index, id) => {
             });
             return true;
         } catch (err) {
-            console.warn(`[SearchSyncQueue] Failed to enqueue delete for ${index}/${docId}, falling back:`, err.message);
+            logger.warn('[SearchSyncQueue] Failed to enqueue delete, falling back', {
+                index,
+                docId,
+                error: err.message,
+            });
         }
     }
 

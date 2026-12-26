@@ -76,7 +76,7 @@ if (liveClient && !liveClient.isDummy) {
             });
         });
 
-        console.log('📨 BullMQ EmailWorker initialized');
+        logger.info('BullMQ EmailWorker initialized', { queue: 'EmailQueue' });
     };
 
     if (liveClient.status === 'ready') {

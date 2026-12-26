@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const { database } = require('../shared/config');
+const logger = require('./logger');
 
 const DEFAULT_MAX_RETRIES = 5;
 const DEFAULT_BASE_DELAY_MS = 1000;
@@ -18,10 +19,14 @@ const connectDB = async ({
     for (let attempt = 1; attempt <= maxRetries; attempt += 1) {
         try {
             const conn = await mongoose.connect(database.uri, CONNECT_OPTIONS);
-            console.log(`✅ MongoDB connected: ${conn.connection.host}`);
+            logger.info('MongoDB connected', { host: conn.connection.host });
             return conn;
         } catch (err) {
-            console.error(`❌ MongoDB connection error (attempt ${attempt}/${maxRetries}): ${err.message}`);
+            logger.error('MongoDB connection error', {
+                attempt,
+                maxRetries,
+                error: err.message,
+            });
             if (attempt === maxRetries) {
                 process.exit(1);
             }

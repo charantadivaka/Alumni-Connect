@@ -129,9 +129,11 @@ const _sendOtpEmail = async (toEmail, otp, name = 'there') => {
     });
 
     if (transporter._isEthereal && !serverConfig.isProduction) {
-        // In development, log the preview URL so the developer can see the email
-        console.log(`📧 [Dev] OTP email preview: ${nodemailer.getTestMessageUrl(info)}`);
-        console.log(`📧 [Dev] OTP for ${toEmail}: ${otp}`);
+        // In development, log the preview URL so the developer can view the email (without logging raw OTP)
+        logger.info('[Dev] OTP email preview', {
+            previewUrl: nodemailer.getTestMessageUrl(info),
+            toEmail,
+        });
     }
 
     return info;
@@ -209,7 +211,10 @@ const _sendPasswordResetEmail = async (toEmail, resetLink, name = 'there') => {
     });
 
     if (transporter._isEthereal && !serverConfig.isProduction) {
-        console.log(`📧 [Dev] Reset email preview: ${nodemailer.getTestMessageUrl(info)}`);
+        logger.info('[Dev] Reset email preview', {
+            previewUrl: nodemailer.getTestMessageUrl(info),
+            toEmail,
+        });
     }
 
     return info;
@@ -302,8 +307,11 @@ const _sendCollegeAdminWelcomeEmail = async (toEmail, collegeName, collegeCode, 
     });
 
     if (transporter._isEthereal && !serverConfig.isProduction) {
-        console.log(`📧 [Dev] College admin welcome preview: ${nodemailer.getTestMessageUrl(info)}`);
-        console.log(`📧 [Dev] College ID for ${collegeName}: ${collegeCode}`);
+        logger.info('[Dev] College admin welcome email preview', {
+            previewUrl: nodemailer.getTestMessageUrl(info),
+            collegeName,
+            collegeCode,
+        });
     }
 
     return info;
@@ -358,7 +366,7 @@ const sendOtpEmail = async (toEmail, otp, name = 'there') => {
             );
             return;
         } catch (err) {
-            console.error('[Email Queue] Failed to queue OTP email. Falling back to direct send.', err.message);
+            logger.error('[Email Queue] Failed to queue OTP email; falling back to direct send', { error: err.message });
         }
     }
     await _sendOtpEmail(toEmail, otp, name);
@@ -375,7 +383,7 @@ const sendPasswordResetEmail = async (toEmail, resetLink, name = 'there') => {
             );
             return;
         } catch (err) {
-            console.error('[Email Queue] Failed to queue reset email. Falling back to direct send.', err.message);
+            logger.error('[Email Queue] Failed to queue reset email; falling back to direct send', { error: err.message });
         }
     }
     await _sendPasswordResetEmail(toEmail, resetLink, name);
@@ -396,13 +404,13 @@ const sendMentorshipAcceptedEmail = async (studentEmail, studentName, alumniName
             );
             return;
         } catch (err) {
-            console.error('[Email Queue] Failed to queue mentorship email. Falling back to direct send.', err.message);
+            logger.error('[Email Queue] Failed to queue mentorship email; falling back to direct send', { error: err.message });
         }
     }
     try {
         await _sendMentorshipAcceptedEmail(studentEmail, studentName, alumniName, topic);
     } catch (err) {
-        console.error('[Email] sendMentorshipAcceptedEmail failed:', err.message);
+        logger.error('[Email] sendMentorshipAcceptedEmail failed', { error: err.message });
     }
 };
 
@@ -421,13 +429,13 @@ const sendJobApplicationEmail = async (alumniEmail, alumniName, studentName, job
             );
             return;
         } catch (err) {
-            console.error('[Email Queue] Failed to queue job application email. Falling back to direct send.', err.message);
+            logger.error('[Email Queue] Failed to queue job application email; falling back to direct send', { error: err.message });
         }
     }
     try {
         await _sendJobApplicationEmail(alumniEmail, alumniName, studentName, jobTitle);
     } catch (err) {
-        console.error('[Email] sendJobApplicationEmail failed:', err.message);
+        logger.error('[Email] sendJobApplicationEmail failed', { error: err.message });
     }
 };
 
@@ -446,7 +454,7 @@ const sendCollegeAdminWelcomeEmail = async (toEmail, collegeName, collegeCode, s
             );
             return;
         } catch (err) {
-            console.error('[Email Queue] Failed to queue college admin welcome email. Falling back to direct send.', err.message);
+            logger.error('[Email Queue] Failed to queue college admin welcome email; falling back to direct send', { error: err.message });
         }
     }
     await _sendCollegeAdminWelcomeEmail(toEmail, collegeName, collegeCode, setupLink, loginUrl);

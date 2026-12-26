@@ -9,6 +9,7 @@ const User = require('../../models/User');
 const Connection = require('../../models/Connection');
 const Message = require('../../models/Message');
 const { getRedisClient } = require('../../config/redis');
+const logger = require('../../config/logger');
 const { jwt: jwtConfig, server: serverConfig } = require('../config');
 const { authorizeWebRTCCall, createCallRegistry } = require('./webrtcAuth');
 const { createSocketRateLimiter } = require('../middleware/socketRateLimiter');
@@ -36,18 +37,18 @@ const attachRedisAdapter = (io) => {
         const subClient = rc.duplicate();
 
         pubClient.on('error', (err) => {
-            console.warn('[SocketAdapter] Redis pubClient error:', err.message);
+            logger.warn('[SocketAdapter] Redis pubClient error', { error: err.message });
         });
         subClient.on('error', (err) => {
-            console.warn('[SocketAdapter] Redis subClient error:', err.message);
+            logger.warn('[SocketAdapter] Redis subClient error', { error: err.message });
         });
 
         io.adapter(createAdapter(pubClient, subClient));
         adapterClients = { pubClient, subClient };
-        console.log('⚡ Socket.IO Redis adapter attached');
+        logger.info('Socket.IO Redis adapter attached');
         return adapterClients;
     } catch (err) {
-        console.warn('[SocketAdapter] Failed to attach Redis adapter, using in-memory adapter:', err.message);
+        logger.warn('[SocketAdapter] Failed to attach Redis adapter, using in-memory adapter', { error: err.message });
         return null;
     }
 };
@@ -222,7 +223,7 @@ const initSocketManager = (server) => {
     io.on('connection', (socket) => {
         const userId = socket.userId;
         incSocketConnections();
-        console.log(`⚡ Socket connected: ${socket.id} (user ${userId})`);
+        logger.debug('Socket connected', { socketId: socket.id, userId });
 
         // Automatically bind the socket to the verified user's room & distributed presence
         handlePresenceConnect(socket, userId);
@@ -243,7 +244,10 @@ const initSocketManager = (server) => {
                 const senderId = socket.userId;
 
                 if (!(await canUsersCommunicate(senderId, receiverId))) {
-                    console.log(`[Socket] Blocked send_message from ${senderId} to ${receiverId} - not connected or invalid receiver.`);
+                    logger.debug('[Socket] Blocked send_message — not connected or invalid receiver', {
+                        senderId,
+                        receiverId,
+                    });
                     return;
                 }
 
@@ -295,7 +299,12 @@ const initSocketManager = (server) => {
                 recordSocketEvent('send_message', 'ok');
             } catch (error) {
                 recordSocketEvent('send_message', 'error');
-                console.error('[Socket Error] send_message:', error);
+                logger.error('[Socket] send_message failed', {
+                    socketId: socket.id,
+                    userId: socket.userId,
+                    error: error.message,
+                    stack: error.stack,
+                });
             }
         });
 
@@ -363,7 +372,12 @@ const initSocketManager = (server) => {
                     sessionType,
                 });
             } catch (error) {
-                console.error('[Socket Error] call_user:', error);
+                logger.error('[Socket] call_user failed', {
+                    socketId: socket.id,
+                    userId: socket.userId,
+                    error: error.message,
+                    stack: error.stack,
+                });
                 socket.emit('call_error', { code: 'CALL_FAILED', message: 'Unable to initiate call.' });
             }
         });
@@ -445,7 +459,7 @@ const initSocketManager = (server) => {
                 .then(({ wentOffline }) => {
                     if (wentOffline) {
                         io.to(room).emit('presence_delta', { userId, online: false });
-                        console.log(`❌ ${userId} offline`);
+                        logger.debug('Socket user went offline', { socketId: socket.id, userId });
                     }
                 })
                 .catch(() => {});
