@@ -79,10 +79,13 @@ const errorHandler = (err, req, res, next) => {
 
     // ── Log server-side errors ────────────────────────────────────────────────────
     if (statusCode >= 500) {
+        const safeUrl = typeof logger.sanitizeUrlForLog === 'function'
+            ? logger.sanitizeUrlForLog(req.originalUrl)
+            : req.originalUrl;
         logger.error(err.message || 'Unhandled server error', {
             requestId: req.requestId || null,
             method: req.method,
-            url: req.originalUrl,
+            url: safeUrl,
             status: statusCode,
             code,
             stack: err.stack,

@@ -177,4 +177,133 @@ describe('Structured Request-Correlated Winston Logging Unit Suite', () => {
         process.env.NODE_ENV = origEnv;
         spy.mockRestore();
     });
+
+    it('redacts sensitive secrets, nested fields, arrays, and masks emails in emitted logs', () => {
+        const chunks = [];
+        const streamTransport = new winston.transports.Stream({
+            stream: new Writable({
+                write(chunk, _enc, cb) {
+                    chunks.push(JSON.parse(chunk.toString()));
+                    cb();
+                },
+            }),
+        });
+        logger.add(streamTransport);
+
+        const circular = { safe: 'ok', apiKey: 'ak_live_123' };
+        circular.self = circular;
+
+        logger.info('Auth attempt', {
+            password: 'super-secret-password',
+            accessToken: 'jwt-access-123',
+            authorization: 'Bearer eyJhbGciOi...',
+            cookie: 'jwt=abc; refreshToken=def',
+            'set-cookie': ['jwt=abc; HttpOnly'],
+            otp: '654321',
+            secret: 'top-secret',
+            SMTP_PASS: 'mail-pass',
+            email: 'alice@college.edu',
+            passport: 'not-a-secret-key-match',
+            nested: {
+                refreshToken: 'rt-999',
+                razorpay_signature: 'sig_xyz',
+                items: [{ token: 'inner-tok', status: 'active' }],
+            },
+            circular,
+            url: '/api/auth/reset-password?token=reset-abc&mode=setup',
+            status: 200,
+        });
+        logger.remove(streamTransport);
+
+        const log = chunks[0];
+        expect(log.password).toBe('[REDACTED]');
+        expect(log.accessToken).toBe('[REDACTED]');
+        expect(log.authorization).toBe('[REDACTED]');
+        expect(log.cookie).toBe('[REDACTED]');
+        expect(log['set-cookie']).toBe('[REDACTED]');
+        expect(log.otp).toBe('[REDACTED]');
+        expect(log.secret).toBe('[REDACTED]');
+        expect(log.SMTP_PASS).toBe('[REDACTED]');
+        expect(log.email).toBe('a***@college.edu');
+        expect(log.passport).toBe('not-a-secret-key-match');
+        expect(log.nested.refreshToken).toBe('[REDACTED]');
+        expect(log.nested.razorpay_signature).toBe('[REDACTED]');
+        expect(log.nested.items[0]).toEqual({ token: '[REDACTED]', status: 'active' });
+        expect(log.circular.safe).toBe('ok');
+        expect(log.circular.apiKey).toBe('[REDACTED]');
+        expect(log.circular.self).toBe('[Circular]');
+        expect(log.url).toBe('/api/auth/reset-password?token=[REDACTED]&mode=setup');
+        expect(log.status).toBe(200);
+    });
+
+    it('sanitizeUrlForLog redacts sensitive query params and preserves benign params and hashes', () => {
+        expect(logger.sanitizeUrlForLog('/api/jobs?page=1&limit=20')).toBe('/api/jobs?page=1&limit=20');
+        expect(logger.sanitizeUrlForLog('/api/auth/reset?token=abc&otp=123456&mode=setup#top')).toBe(
+            '/api/auth/reset?token=[REDACTED]&otp=[REDACTED]&mode=setup#top'
+        );
+        expect(logger.sanitizeUrlForLog('/api/webhook?api_key=k1&signature=s1&foo=bar')).toBe(
+            '/api/webhook?api_key=[REDACTED]&signature=[REDACTED]&foo=bar'
+        );
+        expect(logger.sanitizeUrlForLog('/api/health')).toBe('/api/health');
+    });
+
+    it('errorHandler sanitizes sensitive query params in logged URL', () => {
+        const spy = jest.spyOn(logger, 'error').mockImplementation(() => {});
+        const req = {
+            requestId: 'req-err-url',
+            method: 'GET',
+            originalUrl: '/api/auth/reset-password?token=secret-tok&foo=bar',
+        };
+        const res = {
+            statusCode: 200,
+            status: jest.fn().mockReturnThis(),
+            json: jest.fn().mockReturnThis(),
+        };
+
+        errorHandler(new Error('Boom'), req, res, jest.fn());
+
+        expect(spy).toHaveBeenCalledWith(
+            'Boom',
+            expect.objectContaining({
+                url: '/api/auth/reset-password?token=[REDACTED]&foo=bar',
+            })
+        );
+        spy.mockRestore();
+    });
+
+    it('logger.setLogContext enriches active context with userId, role, and collegeId', () => {
+        const chunks = [];
+        const streamTransport = new winston.transports.Stream({
+            stream: new Writable({
+                write(chunk, _enc, cb) {
+                    chunks.push(JSON.parse(chunk.toString()));
+                    cb();
+                },
+            }),
+        });
+        logger.add(streamTransport);
+
+        // No-op safely outside context
+        expect(() => logger.setLogContext({ userId: 'outside' })).not.toThrow();
+
+        logger.runWithContext({ requestId: 'req-ctx-42' }, () => {
+            logger.setLogContext({ userId: 'u-101', role: 'student', collegeId: 'col-7', empty: '' });
+            expect(logger.getLogContext()).toEqual({
+                requestId: 'req-ctx-42',
+                userId: 'u-101',
+                role: 'student',
+                collegeId: 'col-7',
+            });
+            logger.info('Authenticated action');
+        });
+        logger.remove(streamTransport);
+
+        expect(chunks[0]).toMatchObject({
+            message: 'Authenticated action',
+            requestId: 'req-ctx-42',
+            userId: 'u-101',
+            role: 'student',
+            collegeId: 'col-7',
+        });
+    });
 });

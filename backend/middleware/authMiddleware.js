@@ -3,6 +3,7 @@ const User = require('../models/User');
 const College = require('../models/College');
 const { jwt: jwtConfig } = require('../shared/config');
 const { getRedisClient } = require('../config/redis');
+const logger = require('../config/logger');
 
 const COLLEGE_STATUS_TTL_SEC = 60;
 
@@ -60,6 +61,14 @@ const protect = async (req, res, next) => {
 
         if (!user) {
             return res.status(401).json({ message: 'User no longer exists' });
+        }
+
+        if (typeof logger.setLogContext === 'function') {
+            logger.setLogContext({
+                userId: user._id ? String(user._id) : undefined,
+                role: user.role,
+                collegeId: user.college ? String(user.college?._id || user.college) : undefined,
+            });
         }
 
         if (user.isSuspended) {

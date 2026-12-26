@@ -270,4 +270,35 @@ describe('Middleware Unit Suite', () => {
         expect(socketSrc).toContain('isCollegeSubscriptionBlocked');
         expect(socketSrc).toContain('getCollegeStatus');
     });
+
+    it('protect populates logger async context with userId, role, and collegeId', async () => {
+        const logger = require('../../config/logger');
+        const req = {
+            headers: { authorization: 'Bearer tok' },
+            cookies: {},
+            originalUrl: '/api/profile',
+        };
+        const res = mockRes();
+        jwt.verify.mockReturnValue({ id: 'u42', iat: 5000 });
+        User.findById.mockReturnValue({
+            select: jest.fn().mockResolvedValue({
+                _id: 'u42',
+                role: 'alumni',
+                college: { _id: 'col9' },
+                isSuspended: false,
+            }),
+        });
+
+        await logger.runWithContext({ requestId: 'req-auth-42' }, async () => {
+            await protect(req, res, next);
+            expect(logger.getLogContext()).toEqual({
+                requestId: 'req-auth-42',
+                userId: 'u42',
+                role: 'alumni',
+                collegeId: 'col9',
+            });
+        });
+
+        expect(next).toHaveBeenCalledTimes(1);
+    });
 });

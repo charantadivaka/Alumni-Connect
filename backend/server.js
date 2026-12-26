@@ -66,7 +66,9 @@ if (morgan && logger) {
             (tokens, req, res) =>
                 JSON.stringify({
                     method: tokens.method(req, res),
-                    url: tokens.url(req, res),
+                    url: typeof logger.sanitizeUrlForLog === 'function'
+                        ? logger.sanitizeUrlForLog(tokens.url(req, res))
+                        : tokens.url(req, res),
                     status: Number(tokens.status(req, res)) || 0,
                     responseTimeMs: Number(tokens['response-time'](req, res)) || 0,
                     requestId: req.requestId || null,
