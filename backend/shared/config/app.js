@@ -93,6 +93,18 @@ const envSchema = z.object({
     RAZORPAY_KEY_SECRET: z.preprocess(emptyToUndefined, z.string().optional()),
     RAZORPAY_WEBHOOK_SECRET: z.preprocess(emptyToUndefined, z.string().optional()),
     METRICS_TOKEN: z.preprocess(emptyToUndefined, z.string().optional()),
+    SENTRY_DSN: z.preprocess(
+        emptyToUndefined,
+        z.string().url('SENTRY_DSN must be a valid URL.').optional()
+    ),
+    SENTRY_ENVIRONMENT: z.preprocess(emptyToUndefined, z.string().optional()),
+    SENTRY_RELEASE: z.preprocess(emptyToUndefined, z.string().optional()),
+    SENTRY_TRACES_SAMPLE_RATE: z.preprocess(
+        emptyToUndefined,
+        z.coerce.number().min(0).max(1).optional()
+    ),
+    OTEL_EXPORTER_OTLP_ENDPOINT: optionalHttpUrl('OTEL_EXPORTER_OTLP_ENDPOINT'),
+    OTEL_SERVICE_NAME: z.preprocess(emptyToUndefined, z.string().optional()),
     RATE_LIMIT_MAX: optionalPositiveInt('RATE_LIMIT_MAX', 300),
     RATE_LIMIT_WINDOW_MS: optionalPositiveInt('RATE_LIMIT_WINDOW_MS', 15 * 60 * 1000),
 }).superRefine((env, ctx) => {
@@ -299,6 +311,17 @@ const config = {
     // ── Observability / Metrics ───────────────────────────────────────────────────
     metrics: {
         token: process.env.METRICS_TOKEN || null,
+    },
+
+    observability: {
+        sentryDsn: process.env.SENTRY_DSN || null,
+        sentryEnvironment: process.env.SENTRY_ENVIRONMENT || process.env.NODE_ENV || 'development',
+        sentryRelease: process.env.SENTRY_RELEASE || null,
+        sentryTracesSampleRate: process.env.SENTRY_TRACES_SAMPLE_RATE !== undefined && process.env.SENTRY_TRACES_SAMPLE_RATE !== ''
+            ? Number(process.env.SENTRY_TRACES_SAMPLE_RATE)
+            : 0.1,
+        otelEndpoint: process.env.OTEL_EXPORTER_OTLP_ENDPOINT || null,
+        otelServiceName: process.env.OTEL_SERVICE_NAME || 'alumni-network-backend',
     },
 
     // ── Rate Limiting ─────────────────────────────────────────────────────────────

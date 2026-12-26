@@ -1,4 +1,5 @@
 import React from 'react';
+import { captureFrontendException } from '../../utils/telemetry';
 
 class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -12,6 +13,7 @@ class ErrorBoundary extends React.Component {
 
   componentDidCatch(error, errorInfo) {
     console.error('[ErrorBoundary]', error, errorInfo);
+    captureFrontendException(error, { componentStack: errorInfo?.componentStack });
   }
 
   handleReload = () => {

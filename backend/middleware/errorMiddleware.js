@@ -2,9 +2,11 @@
 
 const { server } = require('../shared/config');
 
-// Logger is optional — falls back gracefully if Winston is not installed
+// Logger and Sentry are optional — fall back gracefully in isolated environments
 let logger;
 try { logger = require('../config/logger'); } catch (_) { logger = console; }
+let sentry;
+try { sentry = require('../config/sentry'); } catch (_) { sentry = null; }
 
 /**
  * Centralized Error Handler
@@ -90,6 +92,15 @@ const errorHandler = (err, req, res, next) => {
             code,
             stack: err.stack,
         });
+        if (sentry && typeof sentry.captureException === 'function') {
+            sentry.captureException(err, {
+                requestId: req.requestId || null,
+                method: req.method,
+                url: safeUrl,
+                status: statusCode,
+                code,
+            });
+        }
     }
 
     const clientMessage = (statusCode >= 500 && !err.isOperational && server.isProduction)

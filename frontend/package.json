@@ -16,11 +16,13 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "@sentry/react": "^11.29.0",
     "react": "^19.2.6",
     "react-dom": "^19.2.6",
     "react-router-dom": "^7.15.1",
     "recharts": "^3.10.1",
-    "socket.io-client": "^4.8.3"
+    "socket.io-client": "^4.8.3",
+    "web-vitals": "^6.2.3"
   },
   "overrides": {
     "ws": "^8.23.2"

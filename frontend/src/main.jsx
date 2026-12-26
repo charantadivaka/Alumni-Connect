@@ -5,6 +5,10 @@ import './index.css';
 import { AuthProvider } from './context/AuthContext';
 import { SocketProvider } from './context/SocketContext';
 import ErrorBoundary from './components/ui/ErrorBoundary';
+import { initSentry, reportWebVitals } from './utils/telemetry';
+
+initSentry();
+reportWebVitals();
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

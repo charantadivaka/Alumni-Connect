@@ -16,6 +16,9 @@
  */
 
 require('dotenv').config();
+const { shutdownTracing } = require('./tracing');
+const { initSentry, captureException: captureSentryException } = require('./config/sentry');
+initSentry();
 
 const fs = require('fs');
 const os = require('os');
@@ -126,6 +129,7 @@ const shutdown = async (signal) => {
         await client.quit();
         logger.info('[Worker] Redis connection closed.');
     }
+    await shutdownTracing();
     process.exit(0);
 };
 
@@ -137,4 +141,7 @@ process.on('SIGINT',  () => shutdown('SIGINT'));
 // last-resort safety net for unexpected failures outside the job processor.
 process.on('unhandledRejection', (reason) => {
     logger.error('[Worker] Unhandled rejection', { reason: reason?.message || String(reason) });
+    captureSentryException(reason instanceof Error ? reason : new Error(String(reason)), {
+        source: 'worker.unhandledRejection',
+    });
 });

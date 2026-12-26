@@ -9,6 +9,9 @@ const rateLimit = require('express-rate-limit');
 const mongoSanitize = require('express-mongo-sanitize');
 
 dotenv.config();
+const { shutdownTracing } = require('./tracing');
+const { initSentry, captureException: captureSentryException } = require('./config/sentry');
+initSentry();
 
 const config = require('./shared/config');
 const { cspDirectives, swaggerCspHeader } = require('./shared/config/csp');
@@ -360,6 +363,7 @@ const shutdown = async (signal) => {
             await rc.quit();
             log.info('[Server] Redis connection closed.');
         }
+        await shutdownTracing();
     } catch (err) {
         log.error('[Server] Error during graceful shutdown', { error: err.message });
     } finally {
@@ -374,6 +378,9 @@ if (require.main === module) {
     process.on('unhandledRejection', (reason) => {
         log.error('[Server] Unhandled rejection', {
             error: reason?.message || String(reason),
+        });
+        captureSentryException(reason instanceof Error ? reason : new Error(String(reason)), {
+            source: 'unhandledRejection',
         });
     });
 }
