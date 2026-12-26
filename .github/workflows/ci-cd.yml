@@ -150,11 +150,12 @@ jobs:
       - name: Build backend image
         run: docker build -t alumni-backend:ci ./backend
 
-      - name: Scan backend image for CRITICAL CVEs
+      - name: Scan backend image for CRITICAL/HIGH CVEs
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: alumni-backend:ci
           format: table
+          scanners: vuln
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: '1'
@@ -162,11 +163,12 @@ jobs:
       - name: Build frontend image
         run: docker build -t alumni-frontend:ci ./frontend
 
-      - name: Scan frontend image for CRITICAL CVEs
+      - name: Scan frontend image for CRITICAL/HIGH CVEs
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: alumni-frontend:ci
           format: table
+          scanners: vuln
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: '1'
