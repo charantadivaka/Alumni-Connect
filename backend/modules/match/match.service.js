@@ -14,6 +14,7 @@ const {
 } = require('../../utils/matchingAlgorithm');
 const { escapeRegex }       = require('../../shared/utils/escapeRegex');
 const { getEsClient }       = require('../../config/elasticsearch');
+const logger                = require('../../config/logger');
 const { parsePagination }   = require('../../shared/utils/pagination');
 const { resolveActorContext, assertSameUserCollege, assertNotBlocked } = require('../../shared/utils/tenantGuard');
 
@@ -168,7 +169,7 @@ const searchAlumniInES = async ({ collegeId, excludeUserId, query, student = nul
         return { ids, total };
     } catch (err) {
         try { require('../../config/metrics').recordEsFallback('users_search'); } catch (_) {}
-        console.error('[Elasticsearch] Alumni search failed, falling back to MongoDB:', err.message);
+        logger.error('[Elasticsearch] Alumni search failed, falling back to MongoDB', { error: err.message });
         return null;
     }
 };

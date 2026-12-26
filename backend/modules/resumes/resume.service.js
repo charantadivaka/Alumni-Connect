@@ -10,6 +10,7 @@ const Resume = require('../../models/Resume');
 const { cloudinary: cloudinaryConfig, server: serverConfig } = require('../../shared/config');
 const { BadRequestError, ForbiddenError, NotFoundError } = require('../../shared/utils/AppError');
 const { RESUME_MIMES, validateBase64File } = require('../../shared/utils/fileValidation');
+const logger = require('../../config/logger');
 
 const MAX_RESUME_BYTES = Math.floor(3.5 * 1024 * 1024); // ~3.5MB decoded (~4.7MB base64)
 
@@ -221,7 +222,7 @@ const destroyCloudinaryResumeAsset = async (resume) => {
             }
         }
     } catch (err) {
-        console.warn('[Cloudinary] Failed to delete old resume:', err.message);
+        logger.warn('[Cloudinary] Failed to delete old resume', { error: err.message });
     }
 };
 

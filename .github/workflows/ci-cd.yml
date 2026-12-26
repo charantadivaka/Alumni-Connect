@@ -51,6 +51,10 @@ jobs:
         working-directory: backend
         run: npm audit --omit=dev --audit-level=high
 
+      - name: Lint backend
+        working-directory: backend
+        run: npm run lint
+
       - name: Run full backend suite with coverage threshold
         working-directory: backend
         env:

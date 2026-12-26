@@ -13,6 +13,7 @@ const Bookmark = require('../../models/Bookmark');
 const { invalidatePattern } = require('../../config/redis');
 const { escapeRegex }       = require('../../shared/utils/escapeRegex');
 const { getEsClient }       = require('../../config/elasticsearch');
+const logger                = require('../../config/logger');
 const { syncToElasticsearch } = require('../../shared/services/searchSync');
 const { parsePagination }     = require('../../shared/utils/pagination');
 const { DESCRIPTION_FILE_MIMES, validateOptionalAsset } = require('../../shared/utils/fileValidation');
@@ -148,7 +149,7 @@ const getAllJobs = async (query, requestingUser = null) => {
             jobIds = hits.hits.map(h => h._id);
         } catch (err) {
             try { require('../../config/metrics').recordEsFallback('jobs_search'); } catch (_) {}
-            console.error('[Elasticsearch] Job search failed, falling back to MongoDB regex:', err.message);
+            logger.error('[Elasticsearch] Job search failed, falling back to MongoDB regex', { error: err.message });
         }
 
         if (jobIds !== null) {

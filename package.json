@@ -1,0 +1,12 @@
+{
+  "name": "alumniconnect",
+  "private": true,
+  "description": "Root tooling for AlumniConnect pre-commit hooks",
+  "scripts": {
+    "prepare": "husky"
+  },
+  "devDependencies": {
+    "husky": "^9.1.7",
+    "lint-staged": "^16.4.0"
+  }
+}

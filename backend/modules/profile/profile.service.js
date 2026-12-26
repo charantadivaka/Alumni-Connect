@@ -10,6 +10,7 @@
 const User = require('../../models/User');
 const College = require('../../models/College');
 const { invalidatePattern } = require('../../config/redis');
+const logger = require('../../config/logger');
 const { cloudinary: cloudinaryConfig } = require('../../shared/config');
 const { syncToElasticsearch, removeFromElasticsearch, buildUserSearchDoc } = require('../../shared/services/searchSync');
 const { IMAGE_MIMES, ID_PROOF_MIMES, validateBase64File, validateOptionalAsset } = require('../../shared/utils/fileValidation');
@@ -127,7 +128,9 @@ const updateProfile = async (userId, updates) => {
             const { compileSafePattern } = require('../../shared/utils/safeRegex');
             const pattern = compileSafePattern(collegeDoc.rollNumberPattern);
             if (!pattern) {
-                console.error(`[ProfileService] Malformed rollNumberPattern for college ${collegeDoc._id}`);
+                logger.error('[ProfileService] Malformed rollNumberPattern', {
+                    collegeId: String(collegeDoc._id),
+                });
             } else if (!pattern.test(rollToTest)) {
                 throw Object.assign(
                     new Error(
@@ -217,7 +220,7 @@ const uploadPicture = async (userId, imageData) => {
                 }
             } catch (cleanupErr) {
                 // Non-fatal: log but don't block the upload
-                console.warn('[Cloudinary] Failed to delete old profile image:', cleanupErr.message);
+                logger.warn('[Cloudinary] Failed to delete old profile image', { error: cleanupErr.message });
             }
         }
 
@@ -309,7 +312,10 @@ const deleteAccount = async (userId) => {
                     await cloudinary.uploader.destroy(publicId);
                 }
             } catch (err) {
-                console.warn('[Cloudinary] Failed to delete profile picture on account deletion:', err.message);
+                logger.warn('[Cloudinary] Failed to delete profile picture on account deletion', {
+                    userId: String(userId),
+                    error: err.message,
+                });
             }
         }
         if (Array.isArray(userResumes) && userResumes.length > 0) {

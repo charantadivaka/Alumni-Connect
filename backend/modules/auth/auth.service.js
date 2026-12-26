@@ -26,6 +26,7 @@ const { ID_PROOF_MIMES, validateOptionalAsset } = require('../../shared/utils/fi
 const { jwt: jwtConfig, admin: adminConfig, server: serverConfig } = require('../../shared/config');
 const { compileSafePattern } = require('../../shared/utils/safeRegex');
 const { getRedisClient, invalidatePattern } = require('../../config/redis');
+const logger = require('../../config/logger');
 
 const ANALYTICS_CACHE_PATTERN = '__express__:*:/api/admin/analytics*';
 const GROWTH_CACHE_PATTERN = '__express__:*:/api/admin/growth*';
@@ -80,7 +81,7 @@ const storeOtp = async (key, record, preserveTtl = false) => {
             await rc.setex(`otp:${key}`, ttlSec, JSON.stringify(payload));
             return;
         } catch (err) {
-            console.warn('[AuthService] Redis storeOtp failed, using in-memory fallback:', err.message);
+            logger.warn('[AuthService] Redis storeOtp failed, using in-memory fallback', { error: err.message });
         }
     }
     otpStore.set(key, payload);
@@ -94,7 +95,7 @@ const getOtp = async (key) => {
             const raw = await rc.get(`otp:${key}`);
             return raw ? JSON.parse(raw) : null;
         } catch (err) {
-            console.warn('[AuthService] Redis getOtp failed, checking in-memory fallback:', err.message);
+            logger.warn('[AuthService] Redis getOtp failed, checking in-memory fallback', { error: err.message });
         }
     }
     return otpStore.get(key) || null;
@@ -140,7 +141,7 @@ const consumeOtp = async (key, submittedOtp) => {
                 return { status };
             }
         } catch (err) {
-            console.warn('[AuthService] Redis atomic consumeOtp failed, falling back:', err.message);
+            logger.warn('[AuthService] Redis atomic consumeOtp failed, falling back', { error: err.message });
         }
     }
 
@@ -240,7 +241,9 @@ const initiateSendOtp = async (data) => {
         if (collegeRollNumber) {
             const pattern = compileSafePattern(collegeDoc.rollNumberPattern);
             if (!pattern) {
-                console.error(`[AuthService] Unsafe or malformed rollNumberPattern for college ${collegeId}`);
+                logger.error('[AuthService] Unsafe or malformed rollNumberPattern', {
+                    collegeId: String(collegeId),
+                });
             } else if (!pattern.test(collegeRollNumber.trim())) {
                 throw Object.assign(
                     new Error(`Invalid roll number format for ${collegeDoc.name}. Expected: ${collegeDoc.exampleFormat}`),
@@ -369,7 +372,9 @@ const registerDirectly = async (data) => {
 
         const pattern = compileSafePattern(collegeDoc.rollNumberPattern);
         if (!pattern) {
-            console.error(`[AuthService] Unsafe or malformed rollNumberPattern for college ${collegeId}`);
+            logger.error('[AuthService] Unsafe or malformed rollNumberPattern', {
+                collegeId: String(collegeId),
+            });
         } else if (collegeRollNumber && !pattern.test(collegeRollNumber.trim())) {
             throw Object.assign(
                 new Error(`Invalid roll number format for ${collegeDoc.name}. Expected: ${collegeDoc.exampleFormat}`),
@@ -601,7 +606,10 @@ const loginCollegeAdmin = async (rawCollegeId, password, ip = '') => {
             ip,
         });
     } catch (err) {
-        console.error('[AuthService] Failed to write college admin login audit log:', err.message);
+        logger.error('[AuthService] Failed to write college admin login audit log', {
+            collegeId: user.college?._id ? String(user.college._id) : (user.college ? String(user.college) : undefined),
+            error: err.message,
+        });
     }
 
     return { user: sanitizeUser(user) };

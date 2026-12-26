@@ -18,6 +18,7 @@ const { compileSafePattern } = require('../../shared/utils/safeRegex');
 const { escapeRegex } = require('../../shared/utils/escapeRegex');
 const { generateUniqueCollegeCode } = require('../../shared/utils/collegeCode');
 const { sendCollegeAdminWelcomeEmail } = require('../../utils/emailService');
+const logger = require('../../config/logger');
 
 // Platform fee: ₹50,000/year (Razorpay amount is in paise, 1 INR = 100 paise)
 const PLATFORM_FEE_INR = 50000;
@@ -151,7 +152,10 @@ const provisionCollegeSubAdmin = async (college, registrantEmail, paymentId) => 
             const raced = await User.findOne({ college: college._id, role: 'college_admin' });
             if (raced) return raced;
         }
-        console.error(`[PaymentService] Failed to create sub-admin for college ${college._id}:`, err.message);
+        logger.error('[PaymentService] Failed to create sub-admin for college', {
+            collegeId: String(college._id),
+            error: err.message,
+        });
         return null;
     }
 
@@ -178,7 +182,10 @@ const provisionCollegeSubAdmin = async (college, registrantEmail, paymentId) => 
             loginUrl
         );
     } catch (err) {
-        console.error(`[PaymentService] Failed to send welcome email for college ${college._id}:`, err.message);
+        logger.error('[PaymentService] Failed to send welcome email for college', {
+            collegeId: String(college._id),
+            error: err.message,
+        });
     }
 
     try {
@@ -195,7 +202,10 @@ const provisionCollegeSubAdmin = async (college, registrantEmail, paymentId) => 
             details: `College ${college.name} (${collegeCode}) and sub-admin provisioned for payment ${paymentId}`,
         });
     } catch (err) {
-        console.error(`[PaymentService] Failed to write provisioning audit log for college ${college._id}:`, err.message);
+        logger.error('[PaymentService] Failed to write provisioning audit log for college', {
+            collegeId: String(college._id),
+            error: err.message,
+        });
     }
 
     return adminUser;

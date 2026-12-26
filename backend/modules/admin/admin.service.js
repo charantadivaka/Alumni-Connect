@@ -23,6 +23,7 @@ const mongoose      = require('mongoose');
 const College       = require('../../models/College');
 const PasswordReset = require('../../models/PasswordReset');
 const { server: serverConfig } = require('../../shared/config');
+const logger = require('../../config/logger');
 const { generateUniqueCollegeCode } = require('../../shared/utils/collegeCode');
 const { sendCollegeAdminWelcomeEmail } = require('../../utils/emailService');
 const { invalidatePattern } = require('../../config/redis');
@@ -901,7 +902,11 @@ const issueCollegeSubAdmin = async (collegeId, { email, name }, adminUser, ip) =
             `${clientUrl}/college-admin/login`
         );
     } catch (err) {
-        console.error('[AdminService] Failed to send sub-admin welcome email:', err.message);
+        logger.error('[AdminService] Failed to send sub-admin welcome email', {
+            collegeId: college?._id ? String(college._id) : undefined,
+            subAdminId: subAdmin?._id ? String(subAdmin._id) : undefined,
+            error: err.message,
+        });
     }
 
     await recordAuditLog({
