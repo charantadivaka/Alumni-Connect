@@ -21,7 +21,7 @@ npm run reindex:es
 ```
 Or in Docker Compose:
 ```bash
-docker compose exec backend npm run reindex:es
+docker compose exec backend node scripts/reindex-es.js
 ```
 `reindex-es.js` bulk-indexes all non-admin users and active jobs in batches and prunes orphaned ES documents via `deleteByQuery`.
 
