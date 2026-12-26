@@ -220,7 +220,7 @@ jobs:
       - name: Run Playwright browser E2E tests
         working-directory: tests
         env:
-          E2E_BASE_URL: http://127.0.0.1:80
+          E2E_BASE_URL: http://localhost
           API_BASE_URL: http://127.0.0.1:5000
         run: |
           npx playwright install --with-deps chromium
