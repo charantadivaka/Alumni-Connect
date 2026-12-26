@@ -80,9 +80,9 @@ describe('AuthContext stability', () => {
     mockSocketState.setCsrfTokenMock.mockReset();
   });
 
-  it('clears user and localStorage when verify throws and guards null updateUser', async () => {
+  it('clears user and localStorage on 401 verify response and guards null updateUser', async () => {
     localStorage.setItem('alumni_user', JSON.stringify({ _id: 'u1', role: 'student' }));
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('network down')));
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 401 }));
 
     let latestAuth;
     function Probe() {
@@ -107,6 +107,28 @@ describe('AuthContext stability', () => {
     });
     expect(latestAuth.user).toBeNull();
     expect(localStorage.getItem('alumni_user')).toBeNull();
+  });
+
+  it('preserves cached session when verify encounters a transient network error', async () => {
+    localStorage.setItem('alumni_user', JSON.stringify({ _id: 'u1', role: 'student', name: 'Asha' }));
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('network down')));
+
+    let latestAuth;
+    function Probe() {
+      latestAuth = useAuth();
+      return <div data-testid="state">{latestAuth.loading ? 'loading' : (latestAuth.user?.name || 'null')}</div>;
+    }
+
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('state')).toHaveTextContent('Asha');
+    });
+    expect(localStorage.getItem('alumni_user')).not.toBeNull();
   });
 
   it('clears state, storage, and CSRF token in logout finally even if request fails', async () => {

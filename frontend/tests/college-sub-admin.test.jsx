@@ -49,7 +49,7 @@ vi.mock('../src/services/adminService', () => ({
   },
 }));
 
-import { roleHomePath } from '../src/context/AuthContext';
+import { roleHomePath } from '../src/utils/roleHomePath';
 import { authService } from '../src/services/authService';
 import { adminService } from '../src/services/adminService';
 import CollegeAdminLogin from '../src/pages/CollegeAdmin/CollegeAdminLogin';
