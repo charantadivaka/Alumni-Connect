@@ -2,6 +2,22 @@
 
 const rateLimit = require('express-rate-limit');
 const { getRedisClient } = require('../../config/redis');
+const logger = require('../../config/logger');
+
+const createRateLimitHandler = (limiter, message) => (req, res, _next, options) => {
+    const meta = {
+        limiter,
+        method: req.method,
+        url: req.originalUrl || req.url,
+        ip: req.ip,
+    };
+    if (typeof logger.security === 'function') {
+        logger.security('RATE_LIMIT_EXCEEDED', meta);
+    } else if (typeof logger.warn === 'function') {
+        logger.warn('security.event', { event: 'RATE_LIMIT_EXCEEDED', ...meta });
+    }
+    return res.status(options.statusCode || 429).json(message);
+};
 
 const MAX_LOCAL_ENTRIES = 10000;
 const INCR_PEXPIRE_LUA = `
@@ -123,33 +139,51 @@ class RedisRateLimitStore {
 }
 
 /** Create the per-IP auth brute-force limiter (10 req/min) for sensitive public auth routes. */
-const createAuthLimiter = () => rateLimit({
-    windowMs: 1 * 60 * 1000,
-    max: 10,
-    message: { message: 'Too many login attempts. Please wait a minute and try again.' },
-    standardHeaders: true,
-    legacyHeaders: false,
-    store: new RedisRateLimitStore('rl:auth:'),
-});
+const createAuthLimiter = () => {
+    const body = { message: 'Too many login attempts. Please wait a minute and try again.' };
+    return rateLimit({
+        windowMs: 1 * 60 * 1000,
+        max: 10,
+        message: body,
+        handler: createRateLimitHandler('auth', body),
+        standardHeaders: true,
+        legacyHeaders: false,
+        store: new RedisRateLimitStore('rl:auth:'),
+    });
+};
 
 /** Create per-IP payment order rate limiter (10 req / 15 min) for public order creation. */
-const createPaymentLimiter = () => rateLimit({
-    windowMs: 15 * 60 * 1000,
-    max: 10,
-    message: { message: 'Too many payment initialization requests. Please try again later.' },
-    standardHeaders: true,
-    legacyHeaders: false,
-    store: new RedisRateLimitStore('rl:payment:'),
-});
+const createPaymentLimiter = () => {
+    const body = { message: 'Too many payment initialization requests. Please try again later.' };
+    return rateLimit({
+        windowMs: 15 * 60 * 1000,
+        max: 10,
+        message: body,
+        handler: createRateLimitHandler('payment', body),
+        standardHeaders: true,
+        legacyHeaders: false,
+        store: new RedisRateLimitStore('rl:payment:'),
+    });
+};
 
 /** Create per-IP Prometheus /metrics scrape limiter (60 req/min). */
-const createMetricsLimiter = () => rateLimit({
-    windowMs: 1 * 60 * 1000,
-    max: 60,
-    message: { message: 'Too many metrics requests.' },
-    standardHeaders: true,
-    legacyHeaders: false,
-    store: new RedisRateLimitStore('rl:metrics:'),
-});
+const createMetricsLimiter = () => {
+    const body = { message: 'Too many metrics requests.' };
+    return rateLimit({
+        windowMs: 1 * 60 * 1000,
+        max: 60,
+        message: body,
+        handler: createRateLimitHandler('metrics', body),
+        standardHeaders: true,
+        legacyHeaders: false,
+        store: new RedisRateLimitStore('rl:metrics:'),
+    });
+};
 
-module.exports = { RedisRateLimitStore, createAuthLimiter, createPaymentLimiter, createMetricsLimiter };
+module.exports = {
+    RedisRateLimitStore,
+    createRateLimitHandler,
+    createAuthLimiter,
+    createPaymentLimiter,
+    createMetricsLimiter,
+};

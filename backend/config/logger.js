@@ -177,6 +177,9 @@ logger.setLogContext = (updates) => {
 /** Read the current async correlation context (e.g., to propagate requestId into queues). */
 logger.getLogContext = () => logContextStore.getStore() || {};
 
+/** Emit a structured security event (failed logins, token reuse, CSRF/rate-limit blocks). */
+logger.security = (event, meta = {}) => logger.warn('security.event', { event, ...meta });
+
 /** Helpers exposed for HTTP access logging and unit tests. */
 logger.sanitizeUrlForLog = sanitizeUrlForLog;
 logger.redactValue = redactValue;

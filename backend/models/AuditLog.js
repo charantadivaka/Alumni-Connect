@@ -16,6 +16,8 @@ const auditLogSchema = new mongoose.Schema({
     targetModel:      { type: String },                  // e.g. 'User', 'Job', 'Forum'
     details:          { type: String, default: '' },
     ip:               { type: String, default: '' },
+    prevHash:         { type: String, default: '' },
+    entryHash:        { type: String, default: '', index: true },
     expiresAt:        { type: Date, default: () => new Date(Date.now() + 90 * 24 * 60 * 60 * 1000), index: { expires: 0 } },
 }, { timestamps: true });
 

@@ -12,8 +12,176 @@
  */
 
 const path = require('path');
+const { z } = require('zod');
 
 const normalizeOrigin = (origin) => String(origin || '').trim().replace(/\/+$/, '');
+const emptyToUndefined = (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val);
+
+const optionalHttpUrl = (label) => z.preprocess(
+    emptyToUndefined,
+    z.string()
+        .url(`${label} must be a valid URL.`)
+        .refine((v) => /^https?:\/\//i.test(v), `${label} must start with http:// or https://.`)
+        .optional()
+);
+
+const optionalRedisUrl = z.preprocess(
+    emptyToUndefined,
+    z.string()
+        .url('REDIS_URL must be a valid URL.')
+        .refine((v) => /^rediss?:\/\//i.test(v), 'REDIS_URL must start with redis:// or rediss://.')
+        .optional()
+);
+
+const optionalPort = (label, fallback) => z.preprocess(
+    emptyToUndefined,
+    z.coerce.number()
+        .int(`${label} must be an integer.`)
+        .min(1, `${label} must be between 1 and 65535.`)
+        .max(65535, `${label} must be between 1 and 65535.`)
+        .default(fallback)
+);
+
+const optionalNonNegativeInt = (label, fallback) => z.preprocess(
+    emptyToUndefined,
+    z.coerce.number()
+        .int(`${label} must be an integer.`)
+        .min(0, `${label} must be 0 or greater.`)
+        .default(fallback)
+);
+
+const optionalPositiveInt = (label, fallback) => z.preprocess(
+    emptyToUndefined,
+    z.coerce.number()
+        .int(`${label} must be an integer.`)
+        .min(1, `${label} must be at least 1.`)
+        .default(fallback)
+);
+
+const INSECURE_JWT_PLACEHOLDER = 'change_this_to_a_long_random_string_min_32_chars';
+
+const envSchema = z.object({
+    NODE_ENV: z.preprocess(emptyToUndefined, z.enum(['development', 'test', 'production']).default('development')),
+    PORT: optionalPort('PORT', 5000),
+    CLIENT_URL: optionalHttpUrl('CLIENT_URL'),
+    CLIENT_ORIGINS: z.string().optional(),
+    API_PUBLIC_URL: optionalHttpUrl('API_PUBLIC_URL'),
+    ENABLE_SWAGGER: z.string().optional(),
+    TRUST_PROXY_HOPS: optionalNonNegativeInt('TRUST_PROXY_HOPS', 1),
+    RUN_EMBEDDED_WORKERS: z.string().optional(),
+    MONGO_URI: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+    JWT_SECRET: z.preprocess(emptyToUndefined, z.string().optional()),
+    JWT_ACCESS_EXPIRES_IN: z.preprocess(emptyToUndefined, z.string().optional()),
+    REDIS_URL: optionalRedisUrl,
+    REDIS_HOST: z.preprocess(emptyToUndefined, z.string().optional()),
+    REDIS_PORT: optionalPort('REDIS_PORT', 6379),
+    ELASTICSEARCH_NODE: optionalHttpUrl('ELASTICSEARCH_NODE'),
+    ELASTICSEARCH_API_KEY: z.preprocess(emptyToUndefined, z.string().optional()),
+    CLOUDINARY_CLOUD_NAME: z.preprocess(emptyToUndefined, z.string().optional()),
+    CLOUDINARY_API_KEY: z.preprocess(emptyToUndefined, z.string().optional()),
+    CLOUDINARY_API_SECRET: z.preprocess(emptyToUndefined, z.string().optional()),
+    SMTP_HOST: z.preprocess(emptyToUndefined, z.string().optional()),
+    SMTP_PORT: optionalPort('SMTP_PORT', 587),
+    SMTP_SECURE: z.string().optional(),
+    SMTP_USER: z.preprocess(emptyToUndefined, z.string().optional()),
+    SMTP_PASS: z.preprocess(emptyToUndefined, z.string().optional()),
+    ADMIN_USERNAME: z.preprocess(emptyToUndefined, z.string().optional()),
+    ADMIN_PASSWORD_HASH: z.preprocess(emptyToUndefined, z.string().optional()),
+    ADMIN_EMAIL: z.preprocess(emptyToUndefined, z.string().optional()),
+    RAZORPAY_KEY_ID: z.preprocess(emptyToUndefined, z.string().optional()),
+    RAZORPAY_KEY_SECRET: z.preprocess(emptyToUndefined, z.string().optional()),
+    RAZORPAY_WEBHOOK_SECRET: z.preprocess(emptyToUndefined, z.string().optional()),
+    METRICS_TOKEN: z.preprocess(emptyToUndefined, z.string().optional()),
+    RATE_LIMIT_MAX: optionalPositiveInt('RATE_LIMIT_MAX', 300),
+    RATE_LIMIT_WINDOW_MS: optionalPositiveInt('RATE_LIMIT_WINDOW_MS', 15 * 60 * 1000),
+}).superRefine((env, ctx) => {
+    // JWT_SECRET checks
+    if (!env.JWT_SECRET) {
+        ctx.addIssue({
+            code: 'custom',
+            path: ['JWT_SECRET'],
+            message: 'JWT_SECRET is not set — authentication will fail.',
+        });
+    } else if (env.JWT_SECRET === INSECURE_JWT_PLACEHOLDER) {
+        ctx.addIssue({
+            code: 'custom',
+            path: ['JWT_SECRET'],
+            message: 'JWT_SECRET is still the default placeholder value. Set a strong random string (min 32 chars) in your .env file.',
+        });
+    } else if (env.JWT_SECRET.length < 32) {
+        ctx.addIssue({
+            code: 'custom',
+            path: ['JWT_SECRET'],
+            message: `JWT_SECRET is too short (${env.JWT_SECRET.length} chars). Minimum is 32 characters.`,
+        });
+    }
+
+    // Admin credential checks
+    if (!env.ADMIN_PASSWORD_HASH) {
+        ctx.addIssue({
+            code: 'custom',
+            path: ['ADMIN_PASSWORD_HASH'],
+            message: 'ADMIN_PASSWORD_HASH is not set. Generate one with: node -e "require(\'bcrypt\').hash(\'YourPassword\',12).then(console.log)"',
+        });
+    }
+
+    // Paired secret checks
+    const cloudinarySet = [env.CLOUDINARY_CLOUD_NAME, env.CLOUDINARY_API_KEY, env.CLOUDINARY_API_SECRET].filter(Boolean).length;
+    if (cloudinarySet > 0 && cloudinarySet < 3) {
+        ctx.addIssue({
+            code: 'custom',
+            path: ['CLOUDINARY_CLOUD_NAME'],
+            message: 'Cloudinary config is incomplete: set CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET together.',
+        });
+    }
+
+    const rzpSet = [env.RAZORPAY_KEY_ID, env.RAZORPAY_KEY_SECRET].filter(Boolean).length;
+    if (rzpSet === 1) {
+        ctx.addIssue({
+            code: 'custom',
+            path: ['RAZORPAY_KEY_ID'],
+            message: 'Razorpay config is incomplete: set both RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET.',
+        });
+    }
+
+    const smtpSet = [env.SMTP_USER, env.SMTP_PASS].filter(Boolean).length;
+    if (smtpSet === 1) {
+        ctx.addIssue({
+            code: 'custom',
+            path: ['SMTP_USER'],
+            message: 'SMTP config is incomplete: set both SMTP_USER and SMTP_PASS.',
+        });
+    }
+});
+
+/** Validate an environment dictionary using Zod and return normalized values + issues. */
+const validateEnv = (rawEnv = process.env) => {
+    const result = envSchema.safeParse(rawEnv);
+    const errors = [];
+    const warnings = [];
+
+    if (!result.success) {
+        for (const issue of result.error.issues) {
+            const key = issue.path.join('.') || 'ENV';
+            errors.push(`${key}: ${issue.message}`);
+        }
+    }
+
+    const env = result.success ? result.data : rawEnv;
+    if (env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET && !env.RAZORPAY_WEBHOOK_SECRET) {
+        warnings.push('RAZORPAY_WEBHOOK_SECRET is not set — Razorpay webhook signature verification will be disabled.');
+    }
+    if (!env.MONGO_URI) {
+        warnings.push('[Config] MONGO_URI is not set — database connection will fail.');
+    }
+
+    return {
+        success: result.success,
+        data: result.success ? result.data : null,
+        errors,
+        warnings,
+    };
+};
 
 const buildAllowedOrigins = ({ clientUrl, clientOriginsRaw, isProduction }) => {
     const origins = [
@@ -138,32 +306,9 @@ const config = {
     },
 };
 
-// ── Startup validation ────────────────────────────────────────────────────────
-// CRIT-05: Crash hard in production when critical secrets are missing or insecure.
-// In development these produce prominent warnings instead of crashes so the server
-// can still start with partial configuration during local testing.
-const INSECURE_JWT_PLACEHOLDER = 'change_this_to_a_long_random_string_min_32_chars';
-const errors = [];
-
-// JWT_SECRET checks
-if (!config.jwt.secret) {
-    errors.push('JWT_SECRET is not set — authentication will fail.');
-} else if (config.jwt.secret === INSECURE_JWT_PLACEHOLDER) {
-    errors.push(
-        'JWT_SECRET is still the default placeholder value. ' +
-        'Set a strong random string (min 32 chars) in your .env file.'
-    );
-} else if (config.jwt.secret.length < 32) {
-    errors.push(`JWT_SECRET is too short (${config.jwt.secret.length} chars). Minimum is 32 characters.`);
-}
-
-// Admin credential checks
-if (!config.admin.passwordHash) {
-    errors.push(
-        'ADMIN_PASSWORD_HASH is not set. ' +
-        'Generate one with: node -e "require(\'bcrypt\').hash(\'YourPassword\',12).then(console.log)"'
-    );
-}
+// ── Startup validation (Zod) ─────────────────────────────────────────────────
+const envValidation = validateEnv(process.env);
+const { errors, warnings } = envValidation;
 
 const emitConfigLog = (level, message) => {
     // logger.js imports shared/config, so write directly to stderr to avoid circular dependency
@@ -184,21 +329,20 @@ const isWorkerEntrypoint =
 
 if (errors.length > 0) {
     if (config.server.isProduction && !isWorkerEntrypoint) {
-        // In production web server, crash immediately — running with insecure config is unacceptable
+        // In production web server, crash immediately — running with invalid config is unacceptable
         errors.forEach(e => emitConfigLog('error', `[Config] FATAL: ${e}`));
         process.exit(1);
     } else {
         // In development (or standalone worker processes), warn loudly without blocking startup
-        emitConfigLog('warn', '[Config] Security warnings (would be FATAL in production):');
+        emitConfigLog('warn', '[Config] Security/config warnings (would be FATAL in production):');
         errors.forEach(e => emitConfigLog('warn', `[Config] • ${e}`));
         emitConfigLog('warn', '[Config] DO NOT deploy with these warnings active.');
     }
 }
 
-if (!config.database.uri) {
-    emitConfigLog('warn', '[Config] MONGO_URI is not set — database connection will fail.');
-}
+warnings.forEach(w => emitConfigLog('warn', w));
 
 config.buildAllowedOrigins = buildAllowedOrigins;
+config.validateEnv = validateEnv;
 
 module.exports = config;

@@ -16,7 +16,7 @@ const connectDB = require('./config/db');
 const { errorHandler } = require('./middleware/errorMiddleware');
 const requestId = require('./shared/middleware/requestId');
 const { metricsMiddleware, metricsAuthGuard, metricsHandler } = require('./config/metrics');
-const { RedisRateLimitStore } = require('./shared/middleware/rateLimiter');
+const { RedisRateLimitStore, createRateLimitHandler } = require('./shared/middleware/rateLimiter');
 const { csrfProtection } = require('./shared/middleware/csrfProtection');
 const initSocketManager = require('./shared/events/socketManager');
 
@@ -109,6 +109,7 @@ const globalLimiter = rateLimit({
     max: config.rateLimit.globalMax,
     standardHeaders: true,
     legacyHeaders: false,
+    handler: createRateLimitHandler('global', { message: 'Too many requests, please try again later.' }),
     skip: (req) => req.path === '/health' || req.path === '/health/ready',
     store: new RedisRateLimitStore('rl:global:'),
 });

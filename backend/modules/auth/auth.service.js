@@ -28,6 +28,14 @@ const { compileSafePattern } = require('../../shared/utils/safeRegex');
 const { getRedisClient, invalidatePattern } = require('../../config/redis');
 const logger = require('../../config/logger');
 
+const logSecurity = (event, meta = {}) => {
+    if (typeof logger.security === 'function') {
+        logger.security(event, meta);
+    } else if (typeof logger.warn === 'function') {
+        logger.warn('security.event', { event, ...meta });
+    }
+};
+
 const ANALYTICS_CACHE_PATTERN = '__express__:*:/api/admin/analytics*';
 const GROWTH_CACHE_PATTERN = '__express__:*:/api/admin/growth*';
 const {
@@ -410,10 +418,19 @@ const loginUser = async (rawEmail, password) => {
     const user = await User.findOne({ email }).select('+password');
 
     if (!user || !(await user.comparePassword(password))) {
+        logSecurity('LOGIN_FAILED', {
+            reason: user ? 'invalid_password' : 'unknown_user',
+            email,
+        });
         throw Object.assign(new Error('Invalid credentials'), { statusCode: 401 });
     }
 
     if (user.isSuspended) {
+        logSecurity('LOGIN_BLOCKED', {
+            reason: 'account_suspended',
+            userId: String(user._id),
+            role: user.role,
+        });
         throw Object.assign(new Error('Account suspended'), { statusCode: 403 });
     }
 
@@ -444,21 +461,29 @@ const verify2FALogin = async (rawEmail, otp) => {
     const result = await consumeOtp(`2fa:${email}`, otp);
 
     if (result.status === 'MISSING' || result.status === 'EXPIRED') {
+        logSecurity('TWO_FA_FAILED', { reason: result.status.toLowerCase(), email });
         throw Object.assign(new Error('OTP expired or invalid. Please login again.'), { statusCode: 400 });
     }
     if (result.status === 'LOCKED') {
+        logSecurity('TWO_FA_FAILED', { reason: 'locked', email });
         throw Object.assign(
             new Error('Too many incorrect 2FA attempts. Please login again.'),
             { statusCode: 429 }
         );
     }
     if (result.status === 'INVALID') {
+        logSecurity('TWO_FA_FAILED', { reason: 'invalid_otp', email });
         throw Object.assign(new Error('Incorrect OTP. Please try again.'), { statusCode: 400 });
     }
 
     const user = await User.findById(result.record.userId);
     if (!user) throw Object.assign(new Error('User not found'), { statusCode: 404 });
     if (user.isSuspended) {
+        logSecurity('LOGIN_BLOCKED', {
+            reason: 'account_suspended_2fa',
+            userId: String(user._id),
+            role: user.role,
+        });
         throw Object.assign(new Error('Account suspended'), { statusCode: 403 });
     }
 
@@ -480,6 +505,7 @@ const toggle2FA = async (userId, isEnabled) => {
     if (!user) throw Object.assign(new Error('User not found'), { statusCode: 404 });
     user.isTwoFactorEnabled = isEnabled;
     await user.save();
+    logSecurity('TWO_FA_TOGGLED', { userId: String(user._id), enabled: Boolean(isEnabled) });
     return user.isTwoFactorEnabled;
 };
 
@@ -498,6 +524,7 @@ const changePassword = async (userId, currentPassword, newPassword) => {
     }
 
     if (!(await user.comparePassword(currentPassword))) {
+        logSecurity('PASSWORD_CHANGE_FAILED', { userId: String(user._id), reason: 'invalid_current_password' });
         throw Object.assign(new Error('Current password incorrect'), { statusCode: 400 });
     }
 
@@ -506,6 +533,7 @@ const changePassword = async (userId, currentPassword, newPassword) => {
     user.passwordChangedAt = new Date();
     await user.save();
     await RefreshToken.updateMany({ userId: user._id, isRevoked: false }, { isRevoked: true });
+    logSecurity('PASSWORD_CHANGED', { userId: String(user._id) });
 };
 
 /**
@@ -529,6 +557,7 @@ const initiateForgotPassword = async (rawEmail) => {
 
     const resetLink = `${serverConfig.clientUrl}/reset-password?token=${rawToken}`;
     await sendPasswordResetEmail(user.email, resetLink, user.name);
+    logSecurity('PASSWORD_RESET_REQUESTED', { userId: String(user._id), email: user.email });
 };
 
 /**
@@ -557,6 +586,7 @@ const resetPassword = async (token, newPassword) => {
     await user.save();
     await PasswordReset.deleteMany({ userId: user._id });
     await RefreshToken.updateMany({ userId: user._id, isRevoked: false }, { isRevoked: true });
+    logSecurity('PASSWORD_RESET_COMPLETED', { userId: String(user._id) });
 };
 
 /**
@@ -573,6 +603,10 @@ const loginCollegeAdmin = async (rawCollegeId, password, ip = '') => {
         .populate('college', 'name collegeCode subscriptionStatus subscriptionExpiry isActive');
 
     if (!user || !(await user.comparePassword(password))) {
+        logSecurity('COLLEGE_ADMIN_LOGIN_FAILED', {
+            collegeLoginId,
+            reason: user ? 'invalid_password' : 'unknown_college_id',
+        });
         throw Object.assign(new Error('Invalid College ID or password'), { statusCode: 401 });
     }
 
@@ -624,6 +658,7 @@ const loginAdmin = async (username, password) => {
     }
     const isMatch = await bcrypt.compare(password, adminConfig.passwordHash);
     if (username !== adminConfig.username || !isMatch) {
+        logSecurity('ADMIN_LOGIN_FAILED', { username: String(username || '').slice(0, 64) });
         throw Object.assign(new Error('Invalid Admin credentials'), { statusCode: 401 });
     }
 
@@ -689,6 +724,10 @@ const rotateRefreshToken = async (rawToken) => {
         }
         if (stored.isRevoked) {
             await RefreshToken.updateMany({ familyId: stored.familyId }, { isRevoked: true });
+            logSecurity('REFRESH_TOKEN_REUSE', {
+                userId: stored.userId ? String(stored.userId) : undefined,
+                familyId: stored.familyId,
+            });
             throw new UnauthorizedError('Refresh token reuse detected. Please log in again.');
         }
         await RefreshToken.updateOne(

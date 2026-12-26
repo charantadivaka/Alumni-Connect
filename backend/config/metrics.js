@@ -67,6 +67,12 @@ const elasticsearchFallbackTotal = new client.Counter({
     registers: [register],
 });
 
+const auditLogFailuresTotal = new client.Counter({
+    name: 'audit_log_failures_total',
+    help: 'Total failed attempts to persist AuditLog entries',
+    registers: [register],
+});
+
 const normalizeRouteLabel = (req, res) => {
     if (req.route?.path) {
         return `${req.baseUrl || ''}${req.route.path}`;
@@ -142,6 +148,7 @@ const recordBullmqJob = (queue, jobName, status, durationSec = 0) => {
     bullmqJobDurationSeconds.observe(labels, durationSec);
 };
 const recordEsFallback = (operation) => elasticsearchFallbackTotal.inc({ operation });
+const recordAuditLogFailure = () => auditLogFailuresTotal.inc();
 
 module.exports = {
     register,
@@ -155,4 +162,5 @@ module.exports = {
     recordSocketEvent,
     recordBullmqJob,
     recordEsFallback,
+    recordAuditLogFailure,
 };

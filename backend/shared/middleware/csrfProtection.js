@@ -2,6 +2,15 @@
 
 const crypto = require('crypto');
 const { server: serverConfig } = require('../config');
+const logger = require('../../config/logger');
+
+const logSecurity = (event, meta = {}) => {
+    if (typeof logger.security === 'function') {
+        logger.security(event, meta);
+    } else if (typeof logger.warn === 'function') {
+        logger.warn('security.event', { event, ...meta });
+    }
+};
 
 const CSRF_COOKIE_NAME = 'csrfToken';
 const CSRF_HEADER_NAME = 'x-csrf-token';
@@ -55,6 +64,12 @@ const csrfProtection = (allowedOrigins = []) => (req, res, next) => {
 
     const origin = req.headers?.origin;
     if (origin && allowedOrigins.length > 0 && !allowedOrigins.includes(origin)) {
+        logSecurity('CSRF_ORIGIN_FORBIDDEN', {
+            method: req.method,
+            url: req.originalUrl || req.url,
+            origin,
+            ip: req.ip,
+        });
         return res.status(403).json({
             success: false,
             code: 'CSRF_ORIGIN_FORBIDDEN',
@@ -71,6 +86,12 @@ const csrfProtection = (allowedOrigins = []) => (req, res, next) => {
         !cookieToken ||
         cookieToken.length !== headerToken.length
     ) {
+        logSecurity('CSRF_TOKEN_INVALID', {
+            method: req.method,
+            url: req.originalUrl || req.url,
+            reason: 'missing_or_length',
+            ip: req.ip,
+        });
         return res.status(403).json({
             success: false,
             code: 'CSRF_TOKEN_INVALID',
@@ -84,6 +105,12 @@ const csrfProtection = (allowedOrigins = []) => (req, res, next) => {
     );
 
     if (!valid) {
+        logSecurity('CSRF_TOKEN_INVALID', {
+            method: req.method,
+            url: req.originalUrl || req.url,
+            reason: 'mismatch',
+            ip: req.ip,
+        });
         return res.status(403).json({
             success: false,
             code: 'CSRF_TOKEN_INVALID',
